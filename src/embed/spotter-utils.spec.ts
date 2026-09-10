@@ -110,6 +110,16 @@ describe('buildSpotterSidebarAppInitData', () => {
         expect(result).not.toHaveProperty('enableSpotterInstructionAndMoreSettings');
     });
 
+    it('forwards enableConversationSearch in spotterSidebarConfig', () => {
+        const result = buildSpotterSidebarAppInitData({
+            spotterSidebarConfig: {
+                enablePastConversationsSidebar: true,
+                enableConversationSearch: true,
+            },
+        }, noopError);
+        expect(result.spotterSidebarConfig?.enableConversationSearch).toBe(true);
+    });
+
     it('promotes standalone flag into spotterSidebarConfig.enablePastConversationsSidebar', () => {
         const result = buildSpotterSidebarAppInitData({ enablePastConversationsSidebar: true }, noopError);
         expect(result.spotterSidebarConfig?.enablePastConversationsSidebar).toBe(true);
