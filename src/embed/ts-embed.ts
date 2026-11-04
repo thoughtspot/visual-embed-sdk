@@ -647,11 +647,6 @@ export class TsEmbed {
         const eventPort = this.getEventPort(event);
         const eventData = this.formatEventData(event, eventType);
         if (isMessageFromIframe(event, this.iFrame, this.thoughtSpotHost)) {
-            emitDebugEvent('embed', 'embed.event', eventType === EmbedEvent.Error ? 'error' : 'info', {
-                embedId: embedIdOf(this),
-                event: eventType,
-                payloadShape: shapeOf(eventData?.data),
-            });
             const processedEventData = processEventData(
                 eventType,
                 eventData,
@@ -1518,6 +1513,7 @@ export class TsEmbed {
         data: any,
         eventPort?: MessagePort | void,
     ): void {
+        this.recordEmbedEventForDiagnostics(eventType, data);
         if (this.shouldSkipEvent(eventType, data)) return;
         const eventHandlers = this.eventHandlerMap.get(eventType) || [];
         const allHandlers = this.eventHandlerMap.get(EmbedEvent.ALL) || [];
@@ -1913,6 +1909,29 @@ export class TsEmbed {
             });
         } catch (e) {
             // Diagnostics must never affect rendering.
+        }
+    }
+
+    /**
+     * Records an embed event for full page diagnostics. Hooked here rather
+     * than on the message listener so SDK-generated events (Init, Load,
+     * Error) are included. The app's "<event> Subscribed" handshakes are
+     * high-volume and not useful for diagnosis, so they are skipped.
+     * @param eventType
+     * @param data
+     */
+    private recordEmbedEventForDiagnostics(eventType: EmbedEvent, data: any): void {
+        try {
+            if (!eventType || (typeof eventType === 'string' && / Subscribed$/.test(eventType))) return;
+            const payload: Record<string, unknown> = { embedId: embedIdOf(this), event: eventType };
+            // Computed only if a consented session serialises the event.
+            Object.defineProperty(payload, 'payloadShape', {
+                enumerable: true,
+                get: () => shapeOf(data?.data ?? data),
+            });
+            emitDebugEvent('embed', 'embed.event', eventType === EmbedEvent.Error ? 'error' : 'info', payload);
+        } catch (e) {
+            // Diagnostics must never affect event handling.
         }
     }
 
