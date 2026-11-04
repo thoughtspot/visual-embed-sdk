@@ -159,12 +159,22 @@ export async function requestFullPageDiagnostics(
     transport.start();
 
     let stopCollector: () => void = () => undefined;
+    let stopCommands: () => void = () => undefined;
+    // Native fetch, captured before the collector wraps it, so the session's
+    // own traffic never shows up as captured network calls.
+    const nativeFetch = window.fetch.bind(window);
     try {
-        const { startCollector } = await import('./collector');
+        const [{ startCollector }, { startCommandPoller }] = await Promise.all([
+            import('./collector'),
+            import('./commands'),
+        ]);
         stopCollector = startCollector({
             thoughtSpotHost: rt.thoughtSpotHost,
             consoleLevels: rt.config.consoleLevels ?? ['log', 'info', 'warn', 'error'],
         });
+        if (rt.config.liveInspect !== false) {
+            stopCommands = startCommandPoller({ endpoint: rt.config.endpoint, sessionId, fetchImpl: nativeFetch });
+        }
     } catch (e) {
         emit('sdk', 'diagnostics.collector-failed', 'error', { message: String((e as Error)?.message || e) });
     }
@@ -177,6 +187,7 @@ export async function requestFullPageDiagnostics(
         ended = true;
         clearTimeout(expiry);
         emit('sdk', 'diagnostics.ended', 'info', { sessionId });
+        stopCommands();
         stopCollector();
         unsubscribe();
         removeBanner();

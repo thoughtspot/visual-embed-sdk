@@ -428,6 +428,13 @@ export interface FullPageDiagnosticsConfig {
     loadTimeoutMs?: number;
     /** Console methods to capture. @default ['log', 'info', 'warn', 'error'] */
     consoleLevels?: Array<'log' | 'info' | 'warn' | 'error' | 'debug'>;
+    /**
+     * Lets the support agent run read-only inspect commands (element styles,
+     * matched CSS rules, DOM structure, storage keys) on the live page while
+     * a session is active. No text content, form values or code execution.
+     * @default true
+     */
+    liveInspect?: boolean;
 }
 
 export interface EmbedConfig {
