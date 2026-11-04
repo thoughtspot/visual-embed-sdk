@@ -94,7 +94,7 @@ import { processEventData, processAuthFailure } from '../utils/processData';
 import {
     emit as emitDebugEvent, embedIdOf, recordSdkCall, describeElement,
 } from '../debug/bus';
-import { redactValue, shapeOf } from '../debug/redact';
+import { redactText, redactValue, shapeOf } from '../debug/redact';
 import { version } from '../utils/sdk-version';
 import {
     getAuthPromise,
@@ -1924,6 +1924,16 @@ export class TsEmbed {
         try {
             if (!eventType || (typeof eventType === 'string' && / Subscribed$/.test(eventType))) return;
             const payload: Record<string, unknown> = { embedId: embedIdOf(this), event: eventType };
+            if (eventType === EmbedEvent.Error) {
+                // Error payloads describe the failure, not customer data, so
+                // keep their (redacted) details for diagnosis.
+                const details = data?.data ?? data ?? {};
+                payload.errorType = details.errorType;
+                payload.code = details.code;
+                payload.message = typeof details.message === 'string'
+                    ? redactText(details.message).slice(0, 500)
+                    : undefined;
+            }
             // Computed only if a consented session serialises the event.
             Object.defineProperty(payload, 'payloadShape', {
                 enumerable: true,
