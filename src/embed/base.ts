@@ -296,7 +296,9 @@ export const init = (embedConfig: EmbedConfig): AuthEventEmitter | null => {
     getValueFromWindow<InitFlagStore>(initFlagKey).isInitCalled = true;
 
     if (embedConfig.enableDebugAgent) {
-        mountDebugAgent();
+        // The panel talks to the same service as full page diagnostics when
+        // that is configured, so one endpoint (or dev proxy) covers both.
+        mountDebugAgent(embedConfig.fullPageDiagnostics?.endpoint);
     }
 
     debugInitCount += 1;
@@ -316,7 +318,7 @@ const DEBUG_AGENT_MOUNT_ID = 'ts-debug-agent-root';
  * peer dependencies of this package and are only imported here, lazily —
  * consumers using the vanilla (non-React) embed APIs never pull them in.
  */
-const mountDebugAgent = (): void => {
+const mountDebugAgent = (agentApiUrl?: string): void => {
     if (document.getElementById(DEBUG_AGENT_MOUNT_ID)) return;
 
     const container = document.createElement('div');
@@ -335,7 +337,7 @@ const mountDebugAgent = (): void => {
     // < 18 peers where `react-dom/client` does not exist.
     Promise.all([import('react'), import('../react/DebugAgent')])
         .then(([React, { DebugAgent }]) => {
-            const element = React.createElement(DebugAgent);
+            const element = React.createElement(DebugAgent, agentApiUrl ? { agentApiUrl } : {});
             return import('react-dom/client')
                 .then((ReactDOMClient) => {
                     ReactDOMClient.createRoot(container).render(element);
