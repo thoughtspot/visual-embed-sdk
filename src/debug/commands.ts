@@ -245,7 +245,10 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
         }
         return {
             body: stylesOf(document.body, ['fontFamily', 'fontSize', 'lineHeight', 'color', 'backgroundColor']),
-            colorScheme: typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+            // The page's declared scheme (CSS color-scheme) and, separately,
+            // the visitor's OS/browser preference.
+            colorScheme: (root as unknown as Record<string, string>).colorScheme || 'normal',
+            userPrefersColorScheme: typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
             cssVariables: variables,
             fonts,
             stylesheets: sheets.slice(0, 60),
