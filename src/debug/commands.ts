@@ -10,6 +10,9 @@
 import { describeElement, emit } from './bus';
 import { redactText, redactUrl } from './redact';
 import { sourceContext } from './sourcemap';
+import {
+    EMBED_COMMANDS, embedFrames, embedSupportsDiagnostics, sendEmbedCommand,
+} from './embed-bridge';
 
 export interface InspectCommand {
     id: string;
@@ -145,36 +148,61 @@ const resolve = (args: Record<string, unknown>): Element[] => {
     return Array.from(document.querySelectorAll(selector));
 };
 
-/** fetch used by commands that read the page's own files (set by the poller). */
-let commandFetch: typeof fetch | null = null;
+/** Set by the poller: fetch for reading the page's own files, and session info. */
+let commandContext: { fetch: typeof fetch; thoughtSpotHost: string; sessionId: string } | null = null;
 
 const PICK_HOST_ID = 'ts-diagnostics-picker';
 
+export type PickRound =
+    | { kind: 'element'; el: Element }
+    | { kind: 'frame'; frame: HTMLIFrameElement }
+    | { kind: 'left' }
+    | { kind: 'cancel' };
+
+export interface PickRoundOptions {
+    /** Iframes that hand the pick off when the pointer enters them. */
+    frames?: HTMLIFrameElement[];
+    /** End the round when the pointer leaves this document (in-app picker). */
+    handBackOnLeave?: boolean;
+    tip?: string;
+    /** Where the instruction tip sits. @default 'top' */
+    tipPosition?: 'top' | 'bottom';
+}
+
 /**
- * Lets the user click an element on the page; resolves with its description.
- * Esc or the timeout cancels.
+ * One round of picking in this document: resolves on a click (element),
+ * when the pointer enters a hand-off iframe (frame), when it leaves the
+ * document (left, in-app only), or on Esc/timeout (cancel).
+ * @param deadline
+ * @param options
  */
-const pickElement = (timeoutMs: number): Promise<Element | null> => new Promise((done) => {
+export const pickRound = (deadline: number, options: PickRoundOptions = {}): Promise<PickRound> => new Promise((done) => {
     const host = document.createElement('div');
     host.id = PICK_HOST_ID;
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
         .box { position: fixed; pointer-events: none; z-index: 2147483646; border: 2px solid #2770ef;
-          background: rgba(39,112,239,.12); border-radius: 3px; transition: all .05s; }
-        .tip { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
+          background: rgba(39,112,239,.12); border-radius: 3px; transition: all .05s; display: none; }
+        .tip { position: fixed; left: 50%; transform: translateX(-50%); z-index: 2147483647;
           background: #1d232f; color: #fff; padding: 8px 14px; border-radius: 999px; pointer-events: none;
           font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-      </style><div class="box"></div><div class="tip">ThoughtSpot Support: click the element you mean (Esc to cancel)</div>`;
+      </style><div class="box"></div><div class="tip"></div>`;
+    const tipEl = root.querySelector('.tip') as HTMLElement;
+    tipEl.textContent = options.tip || 'ThoughtSpot Support: click the element you mean (Esc to cancel)';
+    tipEl.style[options.tipPosition === 'bottom' ? 'bottom' : 'top'] = '12px';
     document.body.appendChild(host);
     const box = root.querySelector('.box') as HTMLElement;
     let current: Element | null = null;
-    const finish = (el: Element | null) => {
+    const frames = options.frames || [];
+    const finish = (result: PickRound) => {
         clearTimeout(timer);
         document.removeEventListener('mousemove', onMove, true);
         document.removeEventListener('click', onClick, true);
         document.removeEventListener('keydown', onKey, true);
+        document.documentElement.removeEventListener('mouseleave', onLeave);
+        frames.forEach((f) => f.removeEventListener('mouseenter', onEnterFrame));
         host.remove();
-        done(el);
+        done(result);
     };
     const onMove = (e: MouseEvent) => {
         const el = document.elementFromPoint(e.clientX, e.clientY);
@@ -182,21 +210,40 @@ const pickElement = (timeoutMs: number): Promise<Element | null> => new Promise(
         current = el;
         const r = el.getBoundingClientRect();
         Object.assign(box.style, {
-            left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+            display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
         });
     };
     const onClick = (e: MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        finish(document.elementFromPoint(e.clientX, e.clientY) || current);
+        const el = document.elementFromPoint(e.clientX, e.clientY) || current;
+        if (el) finish({ kind: 'element', el });
     };
     const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') finish(null);
+        if (e.key === 'Escape') finish({ kind: 'cancel' });
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    const onLeave = () => finish({ kind: 'left' });
+    const onEnterFrame = (e: Event) => finish({ kind: 'frame', frame: e.currentTarget as HTMLIFrameElement });
+    const timer = setTimeout(() => finish({ kind: 'cancel' }), Math.max(0, deadline - Date.now()));
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
+    if (options.handBackOnLeave) document.documentElement.addEventListener('mouseleave', onLeave);
+    frames.forEach((f) => f.addEventListener('mouseenter', onEnterFrame));
+});
+
+/** Waits until the pointer leaves `frame` (true) or the deadline passes (false). */
+const waitForLeave = (frame: HTMLIFrameElement, deadline: number): Promise<boolean> => new Promise((done) => {
+    const onLeave = () => {
+        clearTimeout(timer);
+        frame.removeEventListener('mouseleave', onLeave);
+        done(true);
+    };
+    const timer = setTimeout(() => {
+        frame.removeEventListener('mouseleave', onLeave);
+        done(false);
+    }, Math.max(0, deadline - Date.now()));
+    frame.addEventListener('mouseleave', onLeave);
 });
 
 /** A unique-enough CSS selector for an element, for follow-up commands. */
@@ -333,21 +380,68 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
      * and line via the page's source map, with surrounding source lines.
      */
     source_context: (args) => {
-        if (!commandFetch) throw new Error('source lookup is not available');
+        if (!commandContext) throw new Error('source lookup is not available');
         if (!str(args.url)) throw new Error('url is required (script URL from a stack frame)');
         return sourceContext({
             url: str(args.url),
             line: num(args.line, 1),
             column: num(args.column, 1),
             context: num(args.context, 8),
-        }, commandFetch);
+        }, commandContext.fetch);
     },
-    /** The user clicks an element; returns the same details as inspect_element. */
+    /**
+     * The user clicks an element; returns the same details as inspect_element.
+     * target 'any' (default) picks across the host page and, when the app
+     * supports it, inside the ThoughtSpot iframe: the pick hands off when the
+     * pointer enters the embed and back when it leaves.
+     */
     pick_element: async (args) => {
-        const el = await pickElement(Math.min(num(args.timeoutMs, 60000), 120000));
-        if (!el) return { picked: false, reason: 'cancelled or timed out' };
-        const selector = selectorFor(el);
-        return { picked: true, selector, ...(COMMAND_HANDLERS.inspect_element({ selector }) as object) };
+        const deadline = Date.now() + Math.min(num(args.timeoutMs, 60000), 120000);
+        const target = str(args.target, 'any');
+        const ctx = commandContext;
+        const frames = target !== 'page' && ctx ? embedFrames(ctx.thoughtSpotHost) : [];
+        if (target === 'embed' && !frames.length) throw new Error('no ThoughtSpot iframe on the page');
+        while (Date.now() < deadline) {
+            const round: PickRound = target === 'embed'
+                ? { kind: 'frame', frame: frames[num(args.frame, 0)] || frames[0] }
+                : await pickRound(deadline, { frames });
+            if (round.kind === 'element') {
+                const selector = selectorFor(round.el);
+                return {
+                    picked: true, target: 'page', selector, ...(COMMAND_HANDLERS.inspect_element({ selector }) as object),
+                };
+            }
+            if (round.kind !== 'frame' || !ctx) return { picked: false, reason: 'cancelled or timed out' };
+            const { frame } = round;
+            if (!(await embedSupportsDiagnostics(frame, ctx.thoughtSpotHost, ctx.sessionId))) {
+                if (target === 'embed') {
+                    return { picked: false, target: 'embed', reason: 'this ThoughtSpot version cannot pick inside the embed' };
+                }
+                // Keep the host picker usable: wait for the pointer to leave the embed.
+                if (!(await waitForLeave(frame, deadline))) {
+                    return {
+                        picked: false,
+                        target: 'embed',
+                        frame: describeElement(frame),
+                        reason: 'pointer stayed in the embed; this ThoughtSpot version cannot pick inside it',
+                    };
+                }
+                continue;
+            }
+            const remaining = deadline - Date.now();
+            const inner = await sendEmbedCommand(
+                frame, ctx.thoughtSpotHost, 'pick_element',
+                { timeoutMs: remaining, handBackOnLeave: target !== 'embed' }, ctx.sessionId, remaining + 3000,
+            ) as Record<string, unknown>;
+            if (inner && inner.picked) {
+                return {
+                    ...inner, picked: true, target: 'embed', frame: describeElement(frame), frameRect: rectOf(frame),
+                };
+            }
+            if (inner && inner.reason === 'left') continue;
+            return { picked: false, target: 'embed', reason: inner?.reason || 'cancelled or timed out' };
+        }
+        return { picked: false, reason: 'timed out' };
     },
     /** Storage keys and sizes (never values). */
     storage_keys: () => {
@@ -381,6 +475,23 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
  * @param command
  */
 export async function runCommand(command: InspectCommand): Promise<{ result?: unknown; error?: string }> {
+    const args = command.args || {};
+    // Read-only commands can also run inside the ThoughtSpot iframe, answered
+    // by the app's diagnostics responder (pick_element handles target itself).
+    if (args.target === 'embed' && command.name !== 'pick_element'
+        && (EMBED_COMMANDS as readonly string[]).includes(command.name)) {
+        try {
+            const ctx = commandContext;
+            const frames = ctx ? embedFrames(ctx.thoughtSpotHost) : [];
+            const frame = frames[num(args.frame, 0)];
+            if (!ctx || !frame) throw new Error('no ThoughtSpot iframe on the page');
+            const { target, frame: _frame, ...rest } = args;
+            const result = await sendEmbedCommand(frame, ctx.thoughtSpotHost, command.name, rest, ctx.sessionId, 10000);
+            return { result: { target: 'embed', frame: describeElement(frame), ...(result as object) } };
+        } catch (e) {
+            return { error: String((e as Error)?.message || e) };
+        }
+    }
     const handler = COMMAND_HANDLERS[command.name];
     if (!handler) return { error: `Unknown command "${command.name}". Allowed: ${Object.keys(COMMAND_HANDLERS).join(', ')}` };
     try {
@@ -394,6 +505,8 @@ export interface CommandPollerOptions {
     endpoint: string;
     sessionId: string;
     fetchImpl: typeof fetch;
+    /** Lets commands reach the ThoughtSpot iframe (target: 'embed'). */
+    thoughtSpotHost?: string;
 }
 
 /**
@@ -402,7 +515,9 @@ export interface CommandPollerOptions {
  */
 export function startCommandPoller(options: CommandPollerOptions): () => void {
     const base = options.endpoint.replace(/\/$/, '');
-    commandFetch = options.fetchImpl;
+    commandContext = {
+        fetch: options.fetchImpl, thoughtSpotHost: options.thoughtSpotHost || '', sessionId: options.sessionId,
+    };
     let stopped = false;
     let busy = false;
     const tick = async () => {
@@ -441,7 +556,7 @@ export function startCommandPoller(options: CommandPollerOptions): () => void {
     tick();
     return () => {
         stopped = true;
-        commandFetch = null;
+        commandContext = null;
         clearInterval(timer);
     };
 }

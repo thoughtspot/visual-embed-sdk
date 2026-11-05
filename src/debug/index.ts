@@ -206,7 +206,9 @@ export async function requestFullPageDiagnostics(
             stopCollector = collector.stop;
         }
         if (rt.config.liveInspect !== false) {
-            stopCommands = startCommandPoller({ endpoint: rt.config.endpoint, sessionId, fetchImpl: nativeFetch });
+            stopCommands = startCommandPoller({
+                endpoint: rt.config.endpoint, sessionId, fetchImpl: nativeFetch, thoughtSpotHost: rt.thoughtSpotHost,
+            });
         }
     } catch (e) {
         emit('sdk', 'diagnostics.collector-failed', 'error', { message: String((e as Error)?.message || e) });
