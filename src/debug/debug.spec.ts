@@ -99,7 +99,7 @@ describe('collector', () => {
         const originalLog = console.log;
         const originalFetch = jest.fn().mockResolvedValue({ status: 500 });
         (window as any).fetch = originalFetch;
-        const stop = startCollector({ thoughtSpotHost: HOST, consoleLevels: ['log'] });
+        const { stop } = startCollector({ thoughtSpotHost: HOST, consoleLevels: ['log'] });
         console.log('hello', { authorization: 'secret' });
         await window.fetch(`${HOST}/api?token=abc`);
         document.getElementById('container')!.remove();
@@ -115,14 +115,51 @@ describe('collector', () => {
     });
     test('reports fetch failures with status 0', async () => {
         (window as any).fetch = jest.fn().mockRejectedValue(new Error('net down'));
-        const stop = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
+        const { stop } = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
         await expect(window.fetch('/x')).rejects.toThrow('net down');
         const network = getBufferedEvents().find((e) => e.type === 'network')!;
         expect(network.data).toMatchObject({ status: 0, error: 'net down' });
         stop();
     });
+    test('captures headers always and bodies only when enabled, redacted', async () => {
+        const headers = new Headers({ 'content-type': 'application/json', 'set-cookie': 'sid=1', 'x-request-id': 'r1' });
+        (window as any).fetch = jest.fn().mockResolvedValue({
+            status: 200,
+            type: 'cors',
+            headers,
+            clone: () => ({ text: async () => JSON.stringify({ rows: [1], password: 'hunter2', note: 'token=abcdefghijklmnop' }) }),
+        });
+        const { stop } = startCollector({ thoughtSpotHost: HOST, consoleLevels: [], networkBodies: true });
+        await window.fetch('/api/data', { method: 'POST', headers: { Authorization: 'Bearer x', 'X-Trace': 't' }, body: '{"q":"sales","apiKey":"k"}' });
+        await flush();
+        await flush();
+        const net = getBufferedEvents().filter((e) => e.type === 'network').pop()!;
+        expect(net.data.requestHeaders).toEqual({ authorization: '[REDACTED]', 'x-trace': 't' });
+        expect(net.data.responseHeaders).toMatchObject({ 'set-cookie': '[REDACTED]', 'x-request-id': 'r1' });
+        expect(String(net.data.requestBody)).toContain('sales');
+        expect(String(net.data.responseBody)).toContain('"rows":[1]');
+        expect(JSON.stringify(net.data)).not.toMatch(/hunter2|abcdefghijklmnop|"k"/);
+        stop();
+        resetBus();
+        const second = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
+        await window.fetch('/api/data');
+        await flush();
+        const plain = getBufferedEvents().filter((e) => e.type === 'network').pop()!;
+        expect(plain.data.responseBody).toBeUndefined();
+        expect(plain.data.responseHeaders).toBeDefined();
+        second.stop();
+    });
+
+    test('snapshot() re-takes page snapshots', () => {
+        const c = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
+        resetBus();
+        c.snapshot('again');
+        expect(getBufferedEvents().filter((e) => e.type === 'embed-neighbourhood')[0].data.reason).toBe('again');
+        c.stop();
+    });
+
     test('records SPA navigation', () => {
-        const stop = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
+        const { stop } = startCollector({ thoughtSpotHost: HOST, consoleLevels: [] });
         history.pushState({}, '', '/next');
         expect(getBufferedEvents().some((e) => e.type === 'navigation')).toBe(true);
         stop();
@@ -218,6 +255,29 @@ describe('full page diagnostics flow', () => {
         expect(types).toContain('embed.render');
         expect(bodies[bodies.length - 1].status).toBe('ended');
     });
+    test('earlyCapture records from init and keeps hooks after the session', async () => {
+        const fetchMock = (window as any).fetch as jest.Mock;
+        setupFullPageDiagnostics({
+            enabled: true, endpoint: 'http://svc', prompt: 'manual', earlyCapture: true,
+        }, HOST);
+        await flush();
+        await flush();
+        console.warn('before consent');
+        expect(getBufferedEvents().some((e) => e.type === 'console' && e.data.message === 'before consent')).toBe(true);
+        expect(fetchMock.mock.calls.length).toBe(0);
+        const pending = requestFullPageDiagnostics('manual');
+        clickConsent('allow');
+        await pending;
+        await endFullPageDiagnostics();
+        const bodies = fetchMock.mock.calls
+            .filter((c) => String(c[0]).endsWith('/debug-session/ingest'))
+            .map((c) => JSON.parse(c[1].body));
+        const events = bodies.flatMap((b) => b.events);
+        expect(events.map((e: any) => e.data.message)).toContain('before consent');
+        // The session's own uploads are never captured as page network calls.
+        expect(events.some((e: any) => e.type === 'network' && String(e.data.url).includes('/debug-session/'))).toBe(false);
+    });
+
     test('auth failure event triggers the prompt', async () => {
         setupFullPageDiagnostics({ enabled: true, endpoint: 'http://svc' }, HOST);
         emit('embed', 'embed.event', 'info', { embedId: 'embed-9', event: 'ThoughtspotAuthFailure' });

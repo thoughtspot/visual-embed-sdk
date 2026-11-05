@@ -429,6 +429,24 @@ export interface FullPageDiagnosticsConfig {
     /** Console methods to capture. @default ['log', 'info', 'warn', 'error'] */
     consoleLevels?: Array<'log' | 'info' | 'warn' | 'error' | 'debug'>;
     /**
+     * Start capturing (console, errors, network) at init() instead of at
+     * consent. Data stays in the page's memory until the user allows a
+     * session, so the session includes everything since the app started.
+     * Off by default because wrapping console makes DevTools show the SDK as
+     * the source of console messages.
+     * @default false
+     */
+    earlyCapture?: boolean;
+    /** Capture request/response headers (sensitive ones redacted). @default true */
+    networkHeaders?: boolean;
+    /**
+     * Capture text/JSON request and response bodies of the page's own API
+     * calls (8 KB cap, secrets and sensitive keys redacted). Can contain
+     * customer data, so off by default.
+     * @default false
+     */
+    networkBodies?: boolean;
+    /**
      * Lets the support agent run read-only inspect commands (element styles,
      * matched CSS rules, DOM structure, storage keys) on the live page while
      * a session is active. No text content, form values or code execution.

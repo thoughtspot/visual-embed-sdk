@@ -10,7 +10,15 @@
 import { DebugEvent, DebugLayer, DebugLevel } from './types';
 import { redactText, redactUrl } from './redact';
 
-const MAX_BUFFERED = 400;
+let maxBuffered = 400;
+
+/**
+ * Raises the local buffer size (early capture keeps more history).
+ * @param limit
+ */
+export function setBufferLimit(limit: number): void {
+    maxBuffered = Math.max(100, Math.min(limit, 5000));
+}
 
 type Listener = (event: DebugEvent) => void;
 
@@ -42,7 +50,7 @@ export function emit(
             ts: nowMs(), layer, type, level, data,
         };
         buffer.push(event);
-        if (buffer.length > MAX_BUFFERED) buffer.shift();
+        if (buffer.length > maxBuffered) buffer.shift();
         listeners.forEach((listener) => {
             try {
                 listener(event);

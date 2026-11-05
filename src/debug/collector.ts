@@ -7,12 +7,56 @@
  * disables that hook. `stop()` restores every patched global it still owns.
  */
 import { emit, describeElement } from './bus';
-import { redactText, redactUrl, serializeArgs } from './redact';
+import {
+    redactText, redactUrl, redactValue, serializeArgs,
+} from './redact';
 
 export interface CollectorOptions {
     thoughtSpotHost: string;
     consoleLevels: Array<'log' | 'info' | 'warn' | 'error' | 'debug'>;
+    /** Request/response headers (sensitive ones redacted). @default true */
+    networkHeaders?: boolean;
+    /** Request/response bodies of text/JSON calls, size-capped and redacted. @default false */
+    networkBodies?: boolean;
 }
+
+export interface Collector {
+    stop: () => void;
+    /** Re-takes the page snapshots (context, styles, DOM outline, embed layout). */
+    snapshot: (reason: string) => void;
+}
+
+const MAX_BODY_CHARS = 8000;
+const SENSITIVE_HEADERS = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-csrf-token|x-xsrf-token)$/i;
+
+const redactHeaderMap = (entries: Array<[string, string]>): Record<string, string> => {
+    const out: Record<string, string> = {};
+    entries.slice(0, 60).forEach(([k, v]) => {
+        out[k.toLowerCase()] = SENSITIVE_HEADERS.test(k) ? '[REDACTED]' : redactText(String(v)).slice(0, 300);
+    });
+    return out;
+};
+
+const headersToEntries = (h: unknown): Array<[string, string]> => {
+    if (!h) return [];
+    if (typeof Headers !== 'undefined' && h instanceof Headers) return Array.from(h.entries());
+    if (Array.isArray(h)) return h as Array<[string, string]>;
+    return Object.entries(h as Record<string, string>);
+};
+
+/** Redacts a text/JSON body: secret-shaped values and sensitive keys. */
+export function redactBody(body: string): string {
+    const clipped = body.length > MAX_BODY_CHARS ? `${body.slice(0, MAX_BODY_CHARS)}…[truncated ${body.length - MAX_BODY_CHARS} chars]` : body;
+    try {
+        const parsed = JSON.parse(body);
+        const text = JSON.stringify(redactValue(parsed));
+        return text.length > MAX_BODY_CHARS ? `${text.slice(0, MAX_BODY_CHARS)}…[truncated]` : text;
+    } catch (e) {
+        return redactText(clipped);
+    }
+}
+
+const isTextual = (contentType: string | null | undefined) => !!contentType && /json|text|xml|javascript|graphql|x-www-form-urlencoded/i.test(contentType);
 
 type Teardown = () => void;
 
@@ -161,8 +205,10 @@ export function collectRootCssVariables(limit = 150): Record<string, string> {
  * Starts every full-page hook. Returns `stop`.
  * @param options
  */
-export function startCollector(options: CollectorOptions): () => void {
+export function startCollector(options: CollectorOptions): Collector {
     const teardowns: Teardown[] = [];
+    const withHeaders = options.networkHeaders !== false;
+    const withBodies = options.networkBodies === true;
     const clusterOrigin = (() => {
         try {
             return new URL(options.thoughtSpotHost).origin;
@@ -199,6 +245,7 @@ export function startCollector(options: CollectorOptions): () => void {
         });
     });
 
+    const takeSnapshots = (reason: string) => {
     safely(teardowns, 'context', () => {
         const sw = navigator.serviceWorker?.controller;
         emit('snapshot', 'context', 'info', {
@@ -224,12 +271,14 @@ export function startCollector(options: CollectorOptions): () => void {
         emit('snapshot', 'dom-outline', 'info', { outline: outlineDom() });
     });
 
-    const snapshotFrames = (reason: string) => {
+    const snapshotFrames = (why: string) => {
         findEmbedFrames(options.thoughtSpotHost).forEach((frame) => {
-            emit('snapshot', 'embed-neighbourhood', 'info', { reason, ...snapshotEmbedNeighbourhood(frame) });
+            emit('snapshot', 'embed-neighbourhood', 'info', { reason: why, ...snapshotEmbedNeighbourhood(frame) });
         });
     };
-    safely(teardowns, 'embed-neighbourhood', () => snapshotFrames('session-start'));
+    safely(teardowns, 'embed-neighbourhood', () => snapshotFrames(reason));
+    };
+    takeSnapshots('collector-start');
 
     // Console.
     safely(teardowns, 'console', () => {
@@ -260,7 +309,11 @@ export function startCollector(options: CollectorOptions): () => void {
             const started = performance.now();
             const url = typeof input === 'string' ? input : (input as Request).url || String(input);
             const method = (init?.method || (input as Request)?.method || 'GET').toUpperCase();
-            const record = (status: number, error?: string) => {
+            const requestHeaders = withHeaders
+                ? redactHeaderMap(headersToEntries(init?.headers || (input as Request)?.headers))
+                : undefined;
+            const requestBody = withBodies && typeof init?.body === 'string' ? redactBody(init.body) : undefined;
+            const record = (status: number, error?: string, extra: Record<string, unknown> = {}) => {
                 const absolute = new URL(url, window.location.href).toString();
                 emit('host', 'network', status === 0 || status >= 400 ? 'warn' : 'debug', {
                     initiator: 'fetch',
@@ -270,6 +323,9 @@ export function startCollector(options: CollectorOptions): () => void {
                     durationMs: Math.round(performance.now() - started),
                     toCluster: isClusterUrl(absolute),
                     error: error ? redactText(error) : undefined,
+                    requestHeaders,
+                    requestBody,
+                    ...extra,
                 });
             };
             // Observe on a side branch and return the original promise, so
@@ -279,7 +335,19 @@ export function startCollector(options: CollectorOptions): () => void {
             result.then(
                 (response: Response) => {
                     try {
-                        record(response.status);
+                        const extra: Record<string, unknown> = {};
+                        if (withHeaders && response.headers) {
+                            extra.responseHeaders = redactHeaderMap(headersToEntries(response.headers));
+                            extra.responseType = response.type;
+                        }
+                        const contentType = response.headers?.get?.('content-type');
+                        if (withBodies && isTextual(contentType) && typeof response.clone === 'function') {
+                            response.clone().text().then((body) => {
+                                record(response.status, undefined, { ...extra, responseBody: redactBody(body) });
+                            }, () => record(response.status, undefined, extra));
+                        } else {
+                            record(response.status, undefined, extra);
+                        }
                     } catch (e) {
                         // ignore
                     }
@@ -324,6 +392,20 @@ export function startCollector(options: CollectorOptions): () => void {
                             status: this.status,
                             durationMs: Math.round(performance.now() - (info.started || 0)),
                             toCluster: isClusterUrl(absolute),
+                            responseHeaders: withHeaders
+                                ? redactHeaderMap(
+                                    (this.getAllResponseHeaders() || '').trim().split(/[\r\n]+/).filter(Boolean)
+                                        .map((line) => {
+                                            const i = line.indexOf(':');
+                                            return [line.slice(0, i).trim(), line.slice(i + 1).trim()] as [string, string];
+                                        }),
+                                )
+                                : undefined,
+                            requestBody: withBodies && typeof body === 'string' ? redactBody(body) : undefined,
+                            responseBody: withBodies && (this.responseType === '' || this.responseType === 'text')
+                                && isTextual(this.getResponseHeader('content-type'))
+                                ? redactBody(this.responseText)
+                                : undefined,
                         });
                     } catch (e) {
                         // ignore
@@ -543,7 +625,7 @@ export function startCollector(options: CollectorOptions): () => void {
         };
     });
 
-    return () => {
+    const stop = () => {
         teardowns.reverse().forEach((teardown) => {
             try {
                 teardown();
@@ -552,4 +634,5 @@ export function startCollector(options: CollectorOptions): () => void {
             }
         });
     };
+    return { stop, snapshot: takeSnapshots };
 }

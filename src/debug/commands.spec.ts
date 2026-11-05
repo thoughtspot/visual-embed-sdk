@@ -1,7 +1,9 @@
-import { runCommand, matchedRules, startCommandPoller } from './commands';
+import { runCommand, matchedRules, startCommandPoller, selectorFor } from './commands';
 import { resetBus, getBufferedEvents } from './bus';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const run = async (name: string, args: Record<string, unknown> = {}) => runCommand({ id: 'x', name, args });
+const result = async (name: string, args: Record<string, unknown> = {}) => (await run(name, args)).result as any;
 
 describe('live inspect commands', () => {
     beforeEach(() => {
@@ -14,8 +16,8 @@ describe('live inspect commands', () => {
         localStorage.setItem('token', 'abc');
     });
 
-    test('inspect_element returns styles, safe attributes and matched rules, never text or values', () => {
-        const out = runCommand({ id: '1', name: 'inspect_element', args: { selector: '.card' } }).result as any;
+    test('inspect_element returns styles, safe attributes and matched rules, never text or values', async () => {
+        const out = await result('inspect_element', { selector: '.card' });
         expect(out.found).toBe(true);
         expect(out.matchCount).toBe(2);
         expect(out.attributes).toEqual({ id: 'a', class: 'card', role: 'region' });
@@ -26,34 +28,53 @@ describe('live inspect commands', () => {
         expect(JSON.stringify(out)).not.toContain('me@corp.com');
     });
 
-    test('inspect_element reports misses and custom properties', () => {
-        expect((runCommand({ id: '1', name: 'inspect_element', args: { selector: '#nope' } }).result as any).found).toBe(false);
-        const out = runCommand({ id: '2', name: 'inspect_element', args: { selector: '#a', properties: ['color', '--x'], includeRules: false } }).result as any;
+    test('inspect_element reports misses and custom properties', async () => {
+        expect((await result('inspect_element', { selector: '#nope' })).found).toBe(false);
+        const out = await result('inspect_element', { selector: '#a', properties: ['color', '--x'], includeRules: false });
         expect(Object.keys(out.computedStyles)).toEqual(['color', '--x']);
         expect(out.matchedRules).toBeUndefined();
     });
 
-    test('query_dom, dom_subtree, element_at_point, page_styles, storage_keys', () => {
-        expect((runCommand({ id: '1', name: 'query_dom', args: { selector: 'div' } }).result as any).matchCount).toBe(2);
-        const tree = (runCommand({ id: '2', name: 'dom_subtree', args: { selector: '#root', depth: 2 } }).result as any).tree;
+    test('query_dom, dom_subtree, element_at_point, page_styles, storage_keys', async () => {
+        expect((await result('query_dom', { selector: 'div' })).matchCount).toBe(2);
+        const tree = (await result('dom_subtree', { selector: '#root', depth: 2 })).tree;
         expect(tree.el).toBe('main#root');
         expect(JSON.stringify(tree)).not.toContain('hello');
         (document as any).elementsFromPoint = () => [document.getElementById('a')];
-        expect((runCommand({ id: '3', name: 'element_at_point', args: { x: 1, y: 1 } }).result as any).stack[0].el).toBe('div#a.card');
-        expect((runCommand({ id: '4', name: 'page_styles' }).result as any).stylesheets.length).toBeGreaterThan(0);
-        const storage = runCommand({ id: '5', name: 'storage_keys' }).result as any;
+        expect((await result('element_at_point', { x: 1, y: 1 })).stack[0].el).toBe('div#a.card');
+        expect((await result('page_styles')).stylesheets.length).toBeGreaterThan(0);
+        const storage = await result('storage_keys');
         expect(storage.localStorage).toEqual([{ key: 'token', bytes: 3 }]);
         expect(JSON.stringify(storage)).not.toContain('abc');
     });
 
-    test('unknown commands and bad selectors become errors', () => {
-        expect(runCommand({ id: '1', name: 'eval', args: {} }).error).toContain('Unknown command');
-        expect(runCommand({ id: '2', name: 'query_dom', args: { selector: '###' } }).error).toBeTruthy();
-        expect(runCommand({ id: '3', name: 'query_dom', args: {} }).error).toContain('selector is required');
+    test('unknown commands, bad selectors and missing args become errors', async () => {
+        expect((await run('eval')).error).toContain('Unknown command');
+        expect((await run('query_dom', { selector: '###' })).error).toBeTruthy();
+        expect((await run('query_dom')).error).toContain('selector is required');
+        expect((await run('source_context', { url: '/x.js' })).error).toContain('not available');
     });
 
-    test('matchedRules notes unreadable sheets without throwing', () => {
+    test('matchedRules works without matchMedia', () => {
         expect(Array.isArray(matchedRules(document.getElementById('a') as Element))).toBe(true);
+    });
+
+    test('selectorFor builds a selector that finds the element', () => {
+        const second = document.querySelectorAll('div.card')[1];
+        expect(document.querySelector(selectorFor(second))).toBe(second);
+        expect(selectorFor(document.getElementById('a') as Element)).toBe('#a');
+    });
+
+    test('pick_element resolves with the clicked element, or reports a timeout', async () => {
+        (document as any).elementFromPoint = () => document.getElementById('a');
+        const pending = result('pick_element', { timeoutMs: 1000 });
+        await flush();
+        expect(document.getElementById('ts-diagnostics-picker')).not.toBeNull();
+        document.dispatchEvent(new MouseEvent('click', { clientX: 1, clientY: 1, bubbles: true }));
+        const out = await pending;
+        expect(out).toMatchObject({ picked: true, selector: '#a', found: true });
+        expect(document.getElementById('ts-diagnostics-picker')).toBeNull();
+        expect(await result('pick_element', { timeoutMs: 10 })).toMatchObject({ picked: false });
     });
 
     test('poller fetches commands, posts results and stops', async () => {
@@ -61,6 +82,7 @@ describe('live inspect commands', () => {
             .mockResolvedValueOnce({ ok: true, json: async () => ({ commands: [{ id: 'c1', name: 'query_dom', args: { selector: '.card' } }] }) })
             .mockResolvedValue({ ok: true, json: async () => ({ commands: [] as unknown[] }) });
         const stop = startCommandPoller({ endpoint: 'http://svc/', sessionId: 'ABCD-2345', fetchImpl: fetchImpl as any });
+        await flush();
         await flush();
         await flush();
         expect(fetchImpl.mock.calls[0][0]).toBe('http://svc/debug-session/commands?sessionId=ABCD-2345');

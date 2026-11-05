@@ -9,6 +9,7 @@
  */
 import { describeElement, emit } from './bus';
 import { redactText, redactUrl } from './redact';
+import { sourceContext } from './sourcemap';
 
 export interface InspectCommand {
     id: string;
@@ -144,6 +145,79 @@ const resolve = (args: Record<string, unknown>): Element[] => {
     return Array.from(document.querySelectorAll(selector));
 };
 
+/** fetch used by commands that read the page's own files (set by the poller). */
+let commandFetch: typeof fetch | null = null;
+
+const PICK_HOST_ID = 'ts-diagnostics-picker';
+
+/**
+ * Lets the user click an element on the page; resolves with its description.
+ * Esc or the timeout cancels.
+ */
+const pickElement = (timeoutMs: number): Promise<Element | null> => new Promise((done) => {
+    const host = document.createElement('div');
+    host.id = PICK_HOST_ID;
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>
+        .box { position: fixed; pointer-events: none; z-index: 2147483646; border: 2px solid #2770ef;
+          background: rgba(39,112,239,.12); border-radius: 3px; transition: all .05s; }
+        .tip { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
+          background: #1d232f; color: #fff; padding: 8px 14px; border-radius: 999px; pointer-events: none;
+          font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      </style><div class="box"></div><div class="tip">ThoughtSpot Support: click the element you mean (Esc to cancel)</div>`;
+    document.body.appendChild(host);
+    const box = root.querySelector('.box') as HTMLElement;
+    let current: Element | null = null;
+    const finish = (el: Element | null) => {
+        clearTimeout(timer);
+        document.removeEventListener('mousemove', onMove, true);
+        document.removeEventListener('click', onClick, true);
+        document.removeEventListener('keydown', onKey, true);
+        host.remove();
+        done(el);
+    };
+    const onMove = (e: MouseEvent) => {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (!el || el === host) return;
+        current = el;
+        const r = el.getBoundingClientRect();
+        Object.assign(box.style, {
+            left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+        });
+    };
+    const onClick = (e: MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(document.elementFromPoint(e.clientX, e.clientY) || current);
+    };
+    const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') finish(null);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKey, true);
+});
+
+/** A unique-enough CSS selector for an element, for follow-up commands. */
+export function selectorFor(el: Element): string {
+    const parts: string[] = [];
+    let node: Element | null = el;
+    while (node && node !== document.documentElement && parts.length < 6) {
+        if (node.id) {
+            const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(node.id) : node.id.replace(/([^\w-])/g, '\\$1');
+            parts.unshift(`#${esc}`);
+            break;
+        }
+        const tag = node.tagName.toLowerCase();
+        const parent: Element | null = node.parentElement;
+        const sameTag = parent ? Array.from(parent.children).filter((c) => c.tagName === node!.tagName) : [];
+        parts.unshift(sameTag.length > 1 ? `${tag}:nth-of-type(${sameTag.indexOf(node) + 1})` : tag);
+        node = parent;
+    }
+    return parts.join(' > ');
+}
+
 export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) => unknown> = {
     /** Styles, box, attributes, matched CSS rules and ancestors of one element. */
     inspect_element: (args) => {
@@ -254,6 +328,27 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
             stylesheets: sheets.slice(0, 60),
         };
     },
+    /**
+     * Maps a stack position (script URL, line, column) to the original file
+     * and line via the page's source map, with surrounding source lines.
+     */
+    source_context: (args) => {
+        if (!commandFetch) throw new Error('source lookup is not available');
+        if (!str(args.url)) throw new Error('url is required (script URL from a stack frame)');
+        return sourceContext({
+            url: str(args.url),
+            line: num(args.line, 1),
+            column: num(args.column, 1),
+            context: num(args.context, 8),
+        }, commandFetch);
+    },
+    /** The user clicks an element; returns the same details as inspect_element. */
+    pick_element: async (args) => {
+        const el = await pickElement(Math.min(num(args.timeoutMs, 60000), 120000));
+        if (!el) return { picked: false, reason: 'cancelled or timed out' };
+        const selector = selectorFor(el);
+        return { picked: true, selector, ...(COMMAND_HANDLERS.inspect_element({ selector }) as object) };
+    },
     /** Storage keys and sizes (never values). */
     storage_keys: () => {
         const read = (store: Storage | undefined) => {
@@ -285,11 +380,11 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
  * Runs one command. Unknown names and handler errors become `{ error }`.
  * @param command
  */
-export function runCommand(command: InspectCommand): { result?: unknown; error?: string } {
+export async function runCommand(command: InspectCommand): Promise<{ result?: unknown; error?: string }> {
     const handler = COMMAND_HANDLERS[command.name];
     if (!handler) return { error: `Unknown command "${command.name}". Allowed: ${Object.keys(COMMAND_HANDLERS).join(', ')}` };
     try {
-        return { result: handler(command.args || {}) };
+        return { result: await handler(command.args || {}) };
     } catch (e) {
         return { error: String((e as Error)?.message || e) };
     }
@@ -307,6 +402,7 @@ export interface CommandPollerOptions {
  */
 export function startCommandPoller(options: CommandPollerOptions): () => void {
     const base = options.endpoint.replace(/\/$/, '');
+    commandFetch = options.fetchImpl;
     let stopped = false;
     let busy = false;
     const tick = async () => {
@@ -321,7 +417,7 @@ export function startCommandPoller(options: CommandPollerOptions): () => void {
             const { commands = [] } = (await res.json()) as { commands?: InspectCommand[] };
             for (const command of commands) {
                 const started = performance.now();
-                const outcome = runCommand(command);
+                const outcome = await runCommand(command);
                 emit('sdk', 'diagnostics.command', outcome.error ? 'warn' : 'info', {
                     command: command.name,
                     ms: Math.round(performance.now() - started),
@@ -345,6 +441,7 @@ export function startCommandPoller(options: CommandPollerOptions): () => void {
     tick();
     return () => {
         stopped = true;
+        commandFetch = null;
         clearInterval(timer);
     };
 }

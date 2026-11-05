@@ -12,8 +12,9 @@ import { FullPageDiagnosticsConfig } from '../types';
 import { version as sdkVersion } from '../utils/sdk-version';
 import { logger } from '../utils/logger';
 import {
-    emit, getBufferedEvents, subscribe,
+    emit, getBufferedEvents, setBufferLimit, subscribe,
 } from './bus';
+import type { Collector } from './collector';
 import { showConsentPrompt, showSessionBanner } from './consent';
 import { DiagnosticsTransport } from './transport';
 import { DebugEvent, DiagnosticsTrigger } from './types';
@@ -24,6 +25,13 @@ const DEFAULT_LOAD_TIMEOUT_MS = 15000;
 type State = 'off' | 'watching' | 'prompting' | 'streaming';
 
 interface Runtime {
+    /**
+     * The page's fetch before any diagnostics hook wraps it, so the session's
+     * own uploads never show up as captured network calls.
+     */
+    nativeFetch: typeof fetch;
+    /** Collector started at init by earlyCapture (local buffer only until consent). */
+    earlyCollector?: Promise<Collector | null>;
     config: FullPageDiagnosticsConfig;
     thoughtSpotHost: string;
     state: State;
@@ -49,6 +57,13 @@ export function createSessionId(): string {
     const chars = Array.from(bytes).map((b) => alphabet[b % alphabet.length]).join('');
     return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
+
+const collectorOptions = (rt: Runtime) => ({
+    thoughtSpotHost: rt.thoughtSpotHost,
+    consoleLevels: rt.config.consoleLevels ?? ['log', 'info', 'warn', 'error'] as Array<'log' | 'info' | 'warn' | 'error' | 'debug'>,
+    networkHeaders: rt.config.networkHeaders !== false,
+    networkBodies: rt.config.networkBodies === true,
+});
 
 const watchForFailures = (rt: Runtime): (() => void) => {
     const timeoutMs = rt.config.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
@@ -102,9 +117,24 @@ export function setupFullPageDiagnostics(
     }
     if (runtime) runtime.unwatch?.();
     runtime = {
-        config, thoughtSpotHost, state: 'watching', declined: false,
+        config,
+        thoughtSpotHost,
+        state: 'watching',
+        declined: false,
+        nativeFetch: (runtime?.nativeFetch) || window.fetch.bind(window),
+        // A repeated init() (e.g. React StrictMode) reuses the running collector.
+        earlyCollector: runtime?.earlyCollector,
     };
     if (config.prompt !== 'manual') runtime.unwatch = watchForFailures(runtime);
+    if (config.earlyCapture && !runtime.earlyCollector) {
+        // Capture from init: hooks write to the local buffer only; nothing is
+        // sent until the user allows a session.
+        setBufferLimit(2000);
+        const rt = runtime;
+        rt.earlyCollector = import('./collector')
+            .then(({ startCollector }) => startCollector(collectorOptions(rt)))
+            .catch(() => null);
+    }
     if (config.prompt === 'on-init') {
         setTimeout(() => requestFullPageDiagnostics('on-init'), 0);
     }
@@ -143,6 +173,7 @@ export async function requestFullPageDiagnostics(
     const transport = new DiagnosticsTransport({
         endpoint: rt.config.endpoint,
         sessionId,
+        fetchImpl: rt.nativeFetch,
         meta: {
             trigger,
             sdkVersion,
@@ -160,18 +191,20 @@ export async function requestFullPageDiagnostics(
 
     let stopCollector: () => void = () => undefined;
     let stopCommands: () => void = () => undefined;
-    // Native fetch, captured before the collector wraps it, so the session's
-    // own traffic never shows up as captured network calls.
-    const nativeFetch = window.fetch.bind(window);
+    const { nativeFetch } = rt;
     try {
         const [{ startCollector }, { startCommandPoller }] = await Promise.all([
             import('./collector'),
             import('./commands'),
         ]);
-        stopCollector = startCollector({
-            thoughtSpotHost: rt.thoughtSpotHost,
-            consoleLevels: rt.config.consoleLevels ?? ['log', 'info', 'warn', 'error'],
-        });
+        const early = rt.earlyCollector ? await rt.earlyCollector : null;
+        if (early) {
+            // Hooks are already running from init; refresh the snapshots.
+            early.snapshot('session-start');
+        } else {
+            const collector = startCollector(collectorOptions(rt));
+            stopCollector = collector.stop;
+        }
         if (rt.config.liveInspect !== false) {
             stopCommands = startCommandPoller({ endpoint: rt.config.endpoint, sessionId, fetchImpl: nativeFetch });
         }
