@@ -7456,14 +7456,14 @@ export enum HostEvent {
      * saved. The App's saved name is shown again when another App opens or
      * when the App reloads.
      *
-     * The event has no result: do not wait on the promise returned by
-     * `trigger` to learn whether the name was set. When the name can't be
-     * set, the header does not change. The reason is a host event validation
-     * error, with the `errorType` `VALIDATION_ERROR`, the `code`
-     * `HOST_EVENT_VALIDATION` and a `message`: `name` is not a string, is
-     * empty or only white space, or no App is open yet.
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * when the name is shown. When the name can't be set, the header does
+     * not change and the promise rejects with a message: `name` is not a
+     * string, is empty or only white space, or no App is open yet.
      *
-     * The embed emits that error as {@link EmbedEvent.Error}.
+     * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
+     * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
+     * the same `message`.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `name`: **Required.** The name to show in the App header.
@@ -7483,7 +7483,8 @@ export enum HostEvent {
      *
      * embed
      *     .trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' })
-     *     .catch((error) => console.warn(error));
+     *     .then(() => console.log('Name shown'))
+     *     .catch((message) => console.warn(message));
      * ```
      */
     UpdateDataAppName = 'UpdateDataAppName',
