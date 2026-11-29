@@ -1805,6 +1805,36 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
+    describe('when thoughtSpotHost have value and authPromise resolves false', () => {
+        beforeEach(() => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+            });
+            jest.spyOn(logger, 'error').mockImplementation(jest.fn());
+        });
+
+        test('should fire EmbedEvent.Error with LOGIN_FAILED', async () => {
+            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(false);
+            const tsEmbed = new SearchEmbed(getRootEl(), {});
+            const onError = jest.fn();
+            tsEmbed.on(EmbedEvent.Error, onError);
+
+            await tsEmbed.render();
+
+            expect(onError).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    errorType: ErrorDetailsTypes.API,
+                    code: EmbedErrorCodes.LOGIN_FAILED,
+                    severity: EmbedErrorSeverity.SEV1,
+                    message: ERROR_MESSAGE.LOGIN_FAILED,
+                }),
+                expect.anything(),
+            );
+            expect(getIFrameEl()).toBeFalsy();
+        });
+    });
+
     describe('when visible actions are set', () => {
         test('should throw error when there are both visible and hidden actions - pinboard', async () => {
             jest.spyOn(logger, 'error');
