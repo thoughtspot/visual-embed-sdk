@@ -41,6 +41,7 @@ import {
     getIFrameEl,
     getIFrameSrc,
     getRootEl,
+    getRootEl2,
     postMessageToParent,
     defaultParamsForPinboardEmbed,
     waitFor,
@@ -1832,6 +1833,31 @@ describe('Unit test case for ts embed', () => {
                 expect.anything(),
             );
             expect(getIFrameEl()).toBeFalsy();
+        });
+
+        test('should release the render queue when queueMultiRenders is enabled', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                queueMultiRenders: true,
+            });
+            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValue(false);
+            const firstEmbed = new SearchEmbed(getRootEl(), {});
+            const secondEmbed = new SearchEmbed(getRootEl2(), {});
+            const onSecondError = jest.fn();
+            secondEmbed.on(EmbedEvent.Error, onSecondError);
+
+            const timeout = new Promise((res) => setTimeout(() => res('timeout'), 1000));
+            const result = await Promise.race([
+                Promise.all([firstEmbed.render(), secondEmbed.render()]),
+                timeout,
+            ]);
+
+            expect(result).not.toBe('timeout');
+            expect(onSecondError).toHaveBeenCalledWith(
+                expect.objectContaining({ code: EmbedErrorCodes.LOGIN_FAILED }),
+                expect.anything(),
+            );
         });
     });
 
