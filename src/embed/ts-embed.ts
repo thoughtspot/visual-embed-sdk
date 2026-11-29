@@ -1264,6 +1264,7 @@ export class TsEmbed {
                             severity: EmbedErrorSeverity.SEV1,
                             error: ERROR_MESSAGE.LOGIN_FAILED,
                         });
+                        nextInQueue();
                         return;
                     }
 
