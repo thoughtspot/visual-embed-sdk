@@ -7457,10 +7457,10 @@ export enum HostEvent {
      * Send it once the App is open: the App drops values that reach it while
      * it is still opening.
      *
-     * The event has no result: do not wait on the promise returned by
-     * `trigger` to learn whether the values were set. When a value can't be
-     * set, for example because the control ID is unknown, the host is not
-     * told.
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * once the values are sent to the App. It does not mean they were set:
+     * the App applies them afterwards. When a value can't be set, for
+     * example because the control ID is unknown, the host is not told.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `controls`: **Required.** The controls to set, each as `{ id, value }`.
