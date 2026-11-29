@@ -1841,17 +1841,25 @@ describe('Unit test case for ts embed', () => {
                 authType: AuthType.None,
                 queueMultiRenders: true,
             });
-            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValue(false);
+            const authSpy = jest
+                .spyOn(baseInstance, 'getAuthPromise')
+                .mockResolvedValueOnce(false)
+                .mockResolvedValueOnce(false);
             const firstEmbed = new SearchEmbed(getRootEl(), {});
             const secondEmbed = new SearchEmbed(getRootEl2(), {});
             const onSecondError = jest.fn();
             secondEmbed.on(EmbedEvent.Error, onSecondError);
 
-            const timeout = new Promise((res) => setTimeout(() => res('timeout'), 1000));
+            let timer: ReturnType<typeof setTimeout>;
+            const timeout = new Promise((res) => {
+                timer = setTimeout(() => res('timeout'), 1000);
+            });
             const result = await Promise.race([
                 Promise.all([firstEmbed.render(), secondEmbed.render()]),
                 timeout,
             ]);
+            clearTimeout(timer);
+            authSpy.mockRestore();
 
             expect(result).not.toBe('timeout');
             expect(onSecondError).toHaveBeenCalledWith(
