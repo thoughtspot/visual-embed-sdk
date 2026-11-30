@@ -158,6 +158,7 @@ export {
     UpdateFiltersPayload,
     LiveboardRenderedData,
     DataAppRenderedData,
+    DataAppReadyData,
     LiveboardVizInfo,
     LiveboardGroupInfo,
     LiveboardRenderedTabInfo,

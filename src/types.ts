@@ -3226,6 +3226,29 @@ export enum EmbedEvent {
      */
     DataAppRendered = 'DataAppRendered',
     /**
+     * Emitted when the App in `DataAppEmbed` is open: its frame has been
+     * drawn and its session on ThoughtSpot has started. From here on the App
+     * takes host events that change it.
+     *
+     * It comes again for every new session of the App, for example after a
+     * reload or a retry. It does not wait for the App's tiles or their data.
+     * Payload: {@link DataAppReadyData}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     * });
+     * embed.on(EmbedEvent.DataAppReady, payload => {
+     *    console.log('App is ready', payload.data.dataAppId);
+     * });
+     * embed.render();
+     * ```
+     */
+    DataAppReady = 'DataAppReady',
+    /**
      * Emits all events.
      * @version SDK: 1.10.0 | ThoughtSpot: 8.2.0.cl, 8.4.1.sw
      * @example

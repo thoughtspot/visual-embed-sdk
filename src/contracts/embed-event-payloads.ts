@@ -337,6 +337,12 @@ export interface DataAppRenderedData extends EmbedEventPayloadBase {
     dataAppId: string;
 }
 
+/** {@link EmbedEvent.DataAppReady}. */
+export interface DataAppReadyData extends EmbedEventPayloadBase {
+    /** The App whose session is open. */
+    dataAppId: string;
+}
+
 /** {@link EmbedEvent.LiveboardHeaderLoaded}. */
 export interface LiveboardHeaderLoadedPayload extends LiveboardScope {
     name?: string;
@@ -484,6 +490,7 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;
     [EmbedEvent.DataAppRendered]: DataAppRenderedData;
+    [EmbedEvent.DataAppReady]: DataAppReadyData;
     [EmbedEvent.RequestVisibleEmbedCoordinates]: EmptyPayload;
     [EmbedEvent.EmbedIframeCenter]: EmptyPayload;
 

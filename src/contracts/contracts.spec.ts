@@ -284,6 +284,7 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.CustomAction,
                 EmbedEvent.Data,
                 EmbedEvent.DataAppRendered,
+                EmbedEvent.DataAppReady,
                 EmbedEvent.DataSourceSelected,
                 EmbedEvent.Delete,
                 EmbedEvent.DialogClose,
@@ -333,6 +334,7 @@ describe('event contracts (drift guardrails)', () => {
         ).toEqual([
             'AIHighlights',
             'DataAppRendered',
+            'DataAppReady',
             'EmbedIframeCenter',
             'EmbedListenerReady',
             'Error',

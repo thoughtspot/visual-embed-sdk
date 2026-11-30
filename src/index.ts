@@ -177,6 +177,7 @@ import {
 import type {
     LiveboardRenderedData,
     DataAppRenderedData,
+    DataAppReadyData,
     LiveboardVizInfo,
     LiveboardGroupInfo,
     LiveboardRenderedTabInfo,
@@ -424,6 +425,7 @@ export {
     UpdateFiltersPayload,
     LiveboardRenderedData,
     DataAppRenderedData,
+    DataAppReadyData,
     LiveboardVizInfo,
     LiveboardGroupInfo,
     LiveboardRenderedTabInfo,
