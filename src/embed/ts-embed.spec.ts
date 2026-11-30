@@ -41,6 +41,7 @@ import {
     getIFrameEl,
     getIFrameSrc,
     getRootEl,
+    getRootEl2,
     postMessageToParent,
     defaultParamsForPinboardEmbed,
     waitFor,
@@ -1801,6 +1802,69 @@ describe('Unit test case for ts embed', () => {
                 {
                     error: 'false',
                 },
+            );
+        });
+    });
+
+    describe('when thoughtSpotHost have value and authPromise resolves false', () => {
+        beforeEach(() => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+            });
+            jest.spyOn(logger, 'error').mockImplementation(jest.fn());
+        });
+
+        test('should fire EmbedEvent.Error with LOGIN_FAILED', async () => {
+            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(false);
+            const tsEmbed = new SearchEmbed(getRootEl(), {});
+            const onError = jest.fn();
+            tsEmbed.on(EmbedEvent.Error, onError);
+
+            await tsEmbed.render();
+
+            expect(onError).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    errorType: ErrorDetailsTypes.API,
+                    code: EmbedErrorCodes.LOGIN_FAILED,
+                    severity: EmbedErrorSeverity.SEV1,
+                    message: ERROR_MESSAGE.LOGIN_FAILED,
+                }),
+                expect.anything(),
+            );
+            expect(getIFrameEl()).toBeFalsy();
+        });
+
+        test('should release the render queue when queueMultiRenders is enabled', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                queueMultiRenders: true,
+            });
+            const authSpy = jest
+                .spyOn(baseInstance, 'getAuthPromise')
+                .mockResolvedValueOnce(false)
+                .mockResolvedValueOnce(false);
+            const firstEmbed = new SearchEmbed(getRootEl(), {});
+            const secondEmbed = new SearchEmbed(getRootEl2(), {});
+            const onSecondError = jest.fn();
+            secondEmbed.on(EmbedEvent.Error, onSecondError);
+
+            let timer: ReturnType<typeof setTimeout>;
+            const timeout = new Promise((res) => {
+                timer = setTimeout(() => res('timeout'), 1000);
+            });
+            const result = await Promise.race([
+                Promise.all([firstEmbed.render(), secondEmbed.render()]),
+                timeout,
+            ]);
+            clearTimeout(timer);
+            authSpy.mockRestore();
+
+            expect(result).not.toBe('timeout');
+            expect(onSecondError).toHaveBeenCalledWith(
+                expect.objectContaining({ code: EmbedErrorCodes.LOGIN_FAILED }),
+                expect.anything(),
             );
         });
     });
