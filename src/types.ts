@@ -10375,7 +10375,7 @@ export enum Action {
      * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
      * `visibleActions` or `hiddenActions` list that includes it covers this
      * option too.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -10393,7 +10393,7 @@ export enum Action {
      *
      * {@link Action.PersonalizedViewsDropdown} also controls these options, so a
      * `visibleActions` or `hiddenActions` list that includes it covers them too.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -10411,7 +10411,7 @@ export enum Action {
      * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
      * `visibleActions` or `hiddenActions` list that includes it covers this
      * option too.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -10428,7 +10428,7 @@ export enum Action {
      *
      * This option predates this action, so only `hiddenActions` hides it. A
      * `visibleActions` list that doesn't include this action keeps it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -10446,7 +10446,7 @@ export enum Action {
      * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
      * `visibleActions` or `hiddenActions` list that includes it covers this
      * option too.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -10910,13 +10910,13 @@ export enum EmbedErrorCodes {
     /**
      * No Personalized View matches the `viewId` or `viewName`: it was deleted,
      * never existed, or the user can't see it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_FOUND = 'PERSONALIZED_VIEW_NOT_FOUND',
 
     /**
      * The Personalized View exists but belongs to another Liveboard.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_ON_LIVEBOARD = 'PERSONALIZED_VIEW_NOT_ON_LIVEBOARD',
 
@@ -10925,20 +10925,20 @@ export enum EmbedErrorCodes {
      * still selected; pass `viewId` to select a specific view. Sent as the
      * `warning` of {@link EmbedEvent.ChangePersonalizedView}, not as an
      * {@link EmbedEvent.Error}.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_DUPLICATE_NAME = 'PERSONALIZED_VIEW_DUPLICATE_NAME',
 
     /**
      * The user can't share, delete, or change the visibility of the
      * Personalized View. The `errorType` names the action.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_ALLOWED = 'PERSONALIZED_VIEW_NOT_ALLOWED',
 
     /**
      * No Personalized View is applied, so there is nothing to reset.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_ACTIVE = 'PERSONALIZED_VIEW_NOT_ACTIVE',
 }
