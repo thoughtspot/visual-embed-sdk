@@ -6970,7 +6970,9 @@ export enum HostEvent {
      * Saves the Liveboard as it is now, with its filters and parameters, as a
      * new Personalized View, as **Save view** does, whether or not the embed
      * shows that option. The Liveboard then switches to the new view, and the
-     * embed emits {@link EmbedEvent.SavePersonalizedView}.
+     * embed emits {@link EmbedEvent.SavePersonalizedView}. Requires
+     * Personalized View sharing (`isPersonalizedViewsSharingEnabled`). Not
+     * available while the Liveboard is in edit mode or version history.
      *
      * Making the view public needs edit access to the Liveboard, the privilege
      * to create Liveboards, and public Personalized Views allowed on your
@@ -6995,8 +6997,9 @@ export enum HostEvent {
     /**
      * Renames a Personalized View and saves the change at once, as editing its
      * name in the **Manage views** dialog does, whether or not the embed shows
-     * that dialog. Only the view's author or an admin can rename it. The embed
-     * then emits {@link EmbedEvent.UpdatePersonalizedView}.
+     * that dialog. Only the view's author or an admin can rename it. Requires
+     * Personalized View sharing (`isPersonalizedViewsSharingEnabled`). The
+     * embed then emits {@link EmbedEvent.UpdatePersonalizedView}.
      *
      * The promise returned by `trigger` resolves with `{ success: true }` once
      * the view is renamed, and rejects with the reason when it isn't. When the
