@@ -938,7 +938,7 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
      * instance; this flag cannot turn them on by itself.
      *
      * Supported embed types: `AppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @default false
      * @example
      * ```js

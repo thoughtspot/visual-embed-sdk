@@ -1260,6 +1260,14 @@ export class TsEmbed {
                 ?.then((isLoggedIn: boolean) => {
                     if (!isLoggedIn) {
                         this.handleInsertionIntoDOM(this.embedConfig.loginFailedMessage);
+                        this.handleError({
+                            errorType: ErrorDetailsTypes.API,
+                            message: ERROR_MESSAGE.LOGIN_FAILED,
+                            code: EmbedErrorCodes.LOGIN_FAILED,
+                            severity: EmbedErrorSeverity.SEV1,
+                            error: ERROR_MESSAGE.LOGIN_FAILED,
+                        });
+                        nextInQueue();
                         return;
                     }
 
