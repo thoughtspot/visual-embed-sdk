@@ -7589,6 +7589,47 @@ export enum HostEvent {
      * ```
      */
     UpdateDataAppControls = 'UpdateDataAppControls',
+    /**
+     * Sets the name shown in the App header of a `DataAppEmbed`, in place of
+     * the App's saved name. Acts on the App that is open; the payload carries
+     * no App ID.
+     *
+     * Display only: the App is not renamed in ThoughtSpot and nothing is
+     * saved. The App's saved name is shown again when another App opens or
+     * when the App reloads.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * when the name is shown. When the name can't be set, the header does
+     * not change and the promise rejects with a message: `name` is not a
+     * string, is empty or only white space, or no App is open yet.
+     *
+     * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
+     * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
+     * the same `message`.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `name`: **Required.** The name to show in the App header.
+     * Payload: {@link UpdateDataAppNameRequest}.
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *     dataAppId: '<app-id>',
+     * });
+     * embed.render();
+     *
+     * embed.on(EmbedEvent.Error, (error) => {
+     *     if (error.data?.code === 'HOST_EVENT_VALIDATION') {
+     *         console.warn(error.data.message);
+     *     }
+     * });
+     *
+     * embed
+     *     .trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' })
+     *     .then(() => console.log('Name shown'))
+     *     .catch((message) => console.warn(message));
+     * ```
+     */
+    UpdateDataAppName = 'UpdateDataAppName',
 }
 
 /**
@@ -7814,6 +7855,7 @@ export enum Param {
     RadiantThemeEnabled = 'radiantThemeEnabled',
     SpotterExperienceVersion = 'spotterExperienceVersion',
     EnableDataApps = 'enableDataApps',
+    HideDataAppHeader = 'hideDataAppHeader',
 }
 
 /**
@@ -8326,7 +8368,7 @@ export enum Action {
      */
     EditTML = 'editTSL',
     /**
-     * The **Present** menu action for Liveboards and Answers.
+     * The **Present** menu action for Liveboards, Answers and DataApps.
      * Allows presenting a Liveboard or visualization in
      * slideshow mode.
      * @example

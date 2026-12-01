@@ -172,6 +172,7 @@ import {
     UpdateDataAppControlsRequest,
     DataAppControl,
     DataAppControlValue,
+    UpdateDataAppNameRequest,
 } from './contracts/host-event-contracts';
 import type {
     LiveboardRenderedData,
@@ -369,6 +370,7 @@ export {
     UpdateDataAppControlsRequest,
     DataAppControl,
     DataAppControlValue,
+    UpdateDataAppNameRequest,
     LiveboardTab,
     LiveboardGroup,
     ApplicabilityLevel,

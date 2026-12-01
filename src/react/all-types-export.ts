@@ -106,6 +106,7 @@ export {
     UpdateDataAppControlsRequest,
     DataAppControl,
     DataAppControlValue,
+    UpdateDataAppNameRequest,
     LiveboardTab,
     LiveboardGroup,
     ApplicabilityLevel,
