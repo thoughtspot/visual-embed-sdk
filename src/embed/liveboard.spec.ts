@@ -5,6 +5,7 @@ import {
     Action,
     AuthType,
     ContextMenuTriggerOptions,
+    EmbedErrorCodes,
     EmbedEvent,
     HostEvent,
     RuntimeFilterOp,
@@ -299,6 +300,54 @@ describe('Liveboard/viz embed tests', () => {
                 hideAction: JSON.stringify([Action.ReportError, Action.EditLiveboard]),
             });
         });
+    });
+
+    test('should send each Personalized Views control action under the id the app reads', async () => {
+        expect([
+            Action.SwitchPersonalizedView,
+            Action.SavePersonalizedView,
+            Action.ManagePersonalizedViews,
+            Action.RenamePersonalizedView,
+            Action.ResetPersonalizedView,
+        ]).toEqual([
+            'switchPersonalizedView',
+            'savePersonalizedView',
+            'managePersonalizedViews',
+            'renamePersonalizedView',
+            'resetPersonalizedView',
+        ]);
+
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            hiddenActions: [Action.SavePersonalizedView, Action.RenamePersonalizedView],
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                hideAction: JSON.stringify([
+                    Action.ReportError,
+                    Action.SavePersonalizedView,
+                    Action.RenamePersonalizedView,
+                ]),
+            });
+        });
+    });
+
+    test('should name each Personalized Views error code as the app sends it', () => {
+        expect([
+            EmbedErrorCodes.PERSONALIZED_VIEW_NOT_FOUND,
+            EmbedErrorCodes.PERSONALIZED_VIEW_NOT_ON_LIVEBOARD,
+            EmbedErrorCodes.PERSONALIZED_VIEW_DUPLICATE_NAME,
+            EmbedErrorCodes.PERSONALIZED_VIEW_NOT_ALLOWED,
+            EmbedErrorCodes.PERSONALIZED_VIEW_NOT_ACTIVE,
+        ]).toEqual([
+            'PERSONALIZED_VIEW_NOT_FOUND',
+            'PERSONALIZED_VIEW_NOT_ON_LIVEBOARD',
+            'PERSONALIZED_VIEW_DUPLICATE_NAME',
+            'PERSONALIZED_VIEW_NOT_ALLOWED',
+            'PERSONALIZED_VIEW_NOT_ACTIVE',
+        ]);
     });
 
     test('should set visible actions', async () => {
@@ -1062,6 +1111,32 @@ describe('Liveboard/viz embed tests', () => {
         liveboardEmbed.render();
         await executeAfterWait(() => {
             expect(getIFrameSrc()).not.toContain('isPersonalizedViewsSharingEnabled');
+        });
+    });
+
+    test.each([true, false])('should add isProgrammaticFilterParameterUpdateEnabled flag set to %s to the iframe src', async (isEnabled) => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            isProgrammaticFilterParameterUpdateEnabled: isEnabled,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlMatchesWithParams(
+                getIFrameSrc(),
+                `http://${thoughtSpotHost}/?embedApp=true${defaultParams}&isProgrammaticFilterParameterUpdateEnabled=${isEnabled}${prefixParams}#/embed/viz/${liveboardId}`,
+            );
+        });
+    });
+
+    test('should not add isProgrammaticFilterParameterUpdateEnabled flag to the iframe src when undefined', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isProgrammaticFilterParameterUpdateEnabled');
         });
     });
 
@@ -2032,6 +2107,26 @@ describe('Liveboard/viz embed tests', () => {
             expect(mockProcessTrigger).toHaveBeenCalledWith(
                 HostEvent.Navigate,
                 `embed/viz/${liveboardId}/tab/${newActiveTabId}`,
+            );
+        });
+    });
+
+    test('SetActiveTab after navigateToLiveboard navigates to the new liveboard, not the iframe src one', async () => {
+        const mockProcessTrigger = jest.spyOn(tsEmbed.TsEmbed.prototype, 'trigger');
+        const newLiveboardId = 'navigated-liveboard-id';
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        await liveboardEmbed.render();
+        await executeAfterWait(() => {
+            liveboardEmbed.navigateToLiveboard(newLiveboardId);
+            liveboardEmbed.trigger(HostEvent.SetActiveTab, {
+                tabId: newActiveTabId,
+            });
+            expect(mockProcessTrigger).toHaveBeenLastCalledWith(
+                HostEvent.Navigate,
+                `embed/viz/${newLiveboardId}/tab/${newActiveTabId}`,
             );
         });
     });

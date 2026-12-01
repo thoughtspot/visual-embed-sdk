@@ -669,6 +669,21 @@ export interface EmbedConfig {
      * Warning: This option is for advanced use only and is used internally
      * to control embed behavior in non-regular ways. We do not publish the
      * list of supported keys and values associated with each.
+     *
+     * **`excludeConfigFromURL`**
+     *
+     * Keeps the configuration off the iframe URL. The SDK sends it to the
+     * embedded app over `postMessage` instead. Set it in `init` for every
+     * embed, or in an embed's view config.
+     *
+     * Supported from SDK 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
+     *
+     * ```js
+     * init({
+     *   ... // other embed config
+     *   additionalFlags: { excludeConfigFromURL: true }
+     * });
+     * ```
      * @version SDK: 1.33.5 | ThoughtSpot: *
      * @example
      * ```js
@@ -1164,7 +1179,23 @@ export interface BaseViewConfig extends ApiInterceptFlags {
      * to control embed behavior in non-regular ways. We do not publish the
      * list of supported keys and values associated with each.
      *
-     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`,
+     * `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`
+     *
+     * **`excludeConfigFromURL`**
+     *
+     * Keeps this embed's configuration off the iframe URL. The SDK sends it to
+     * the embedded app over `postMessage` instead. Works with every embed type
+     * and overrides the value set in `init`.
+     *
+     * Supported from SDK 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
+     *
+     * ```js
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    ... // other embed view config
+     *   additionalFlags: { excludeConfigFromURL: true },
+     * });
+     * ```
      * @version SDK: 1.9.0 | ThoughtSpot: 8.1.0.cl, 8.4.1.sw
      * @example
      * ```js
@@ -1732,9 +1763,7 @@ export interface BaseViewConfig extends ApiInterceptFlags {
 
     /**
      * Flag to use host events v2. This is used to enable the new host events v2 API.
-     * The host events v1 API is deprecated; setting this to `false` logs a
-     * deprecation warning.
-     * @default true
+     * @default false
      * @version SDK: 1.45.2 | ThoughtSpot: 26.3.0.cl
      * @example
      * ```js
@@ -1794,6 +1823,23 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * @version SDK: 1.51.3
      */
     staleAnswerNoticeText?: string;
+    /**
+     * Text shown in place of an answer from a stored conversation that cannot
+     * be loaded, for example because the conversation is no longer available.
+     * The frame is replaced with this text instead of an embed. Override it to
+     * translate the message or match your own product voice.
+     *
+     * Only affects frames carrying {@link Param.TsmcpConversationId}.
+     * @default 'This answer could not be loaded.'
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.9.0.cl
+     * @example
+     * ```js
+     * startAutoMCPFrameRenderer({
+     *   unresolvedAnswerNoticeText: 'This answer is no longer available.',
+     * });
+     * ```
+     */
+    unresolvedAnswerNoticeText?: string;
 };
 
 /**
@@ -2324,7 +2370,7 @@ export interface LiveboardAppEmbedViewConfig {
      * your ThoughtSpot instance, which is off by default.
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      * @example
      * ```js
      * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
@@ -2335,6 +2381,37 @@ export interface LiveboardAppEmbedViewConfig {
      * ```
      */
     isPersonalizedViewsSharingEnabled?: boolean;
+    /**
+     * This flag is used to enable or disable the Liveboard Filter and Parameter
+     * Overrides feature in the embed. This feature applies the filter and
+     * Parameter overrides set in {@link LiveboardViewConfig.liveboardOverride}
+     * (`LiveboardEmbed`) or {@link AppViewConfig.liveboardOverrides} (`AppEmbed`)
+     * when a Liveboard loads. An override changes the value of a filter or
+     * Parameter that already exists on the Liveboard; it does not add one.
+     *
+     * Setting this flag to `true` does not apply overrides when the feature is
+     * turned off on your ThoughtSpot instance. If this flag is not set, the
+     * embed follows the setting on your ThoughtSpot instance.
+     *
+     * This flag does not affect runtime filters and Parameters set through
+     * `runtimeFilters`, `runtimeParameters`, or {@link HostEvent.UpdateRuntimeFilters}.
+     *
+     * For more information, see
+     * link:https://developers.thoughtspot.com/docs/liveboard-filter-and-parameter-overrides[Liveboard
+     * Filter and Parameter Overrides].
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * @version SDK: 1.54.2 | ThoughtSpot Cloud: 26.11.0.cl
+     * @example
+     * ```js
+     * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
+     * const embed = new <EmbedComponent>('#tsEmbed', {
+     *    ... // other embed view config
+     *    isProgrammaticFilterParameterUpdateEnabled: true,
+     * })
+     * ```
+     */
+    isProgrammaticFilterParameterUpdateEnabled?: boolean;
     /**
      * This flag is used to enable or disable the link parameters in liveboard.
      *
@@ -2708,7 +2785,7 @@ export interface RuntimeParameter {
 
 export enum EmbedEvent {
     /**
-     * Rendering has initialized.
+     * Emitted when rendering has initialized.
      * @example
      * ```js
      * liveboardEmbed.on(EmbedEvent.Init, showLoader)
@@ -2721,7 +2798,7 @@ export enum EmbedEvent {
      */
     Init = 'init',
     /**
-     * Authentication has either succeeded or failed.
+     * Emitted when authentication has either succeeded or failed.
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
      * ```js
@@ -2734,7 +2811,7 @@ export enum EmbedEvent {
      */
     AuthInit = 'authInit',
     /**
-     * The embed object container has loaded.
+     * Emitted when the embed object container has loaded.
      * @returns timestamp - The timestamp when the event was generated.
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -2748,7 +2825,8 @@ export enum EmbedEvent {
      */
     Load = 'load',
     /**
-     * Data pertaining to an Answer, Liveboard or Spotter visualization is received.
+     * Emitted when data pertaining to an Answer, Liveboard or Spotter
+     * visualization is received.
      * The event payload includes the raw data of the object.
      * Payload: {@link DataEventPayload}.
      * @return data -  Answer of Liveboard data
@@ -2763,7 +2841,7 @@ export enum EmbedEvent {
      */
     Data = 'data',
     /**
-     * Search query has been updated by the user.
+     * Emitted when the search query has been updated by the user.
      * Payload: {@link QueryChangedPayload} or a string.
      * @version SDK: 1.4.0 | ThoughtSpot: ts7.sep.cl, 8.4.1.sw
      * @example
@@ -2773,7 +2851,7 @@ export enum EmbedEvent {
      */
     QueryChanged = 'queryChanged',
     /**
-     * A drill-down operation has been performed.
+     * Emitted when a drill-down operation has been performed.
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @returns additionalFilters - Any additional filters applied
      * @returns drillDownColumns - The columns on which drill down was performed
@@ -2811,7 +2889,7 @@ export enum EmbedEvent {
      */
     Drilldown = 'drillDown',
     /**
-     * One or more data sources have been selected.
+     * Emitted when one or more data sources have been selected.
      * @returns dataSourceIds - the list of data sources
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -2824,7 +2902,7 @@ export enum EmbedEvent {
      */
     DataSourceSelected = 'dataSourceSelected',
     /**
-     * One or more data columns have been selected.
+     * Emitted when one or more data columns have been selected.
      * @returns columnIds - the list of columns
      * @version SDK: 1.10.0 | ThoughtSpot: 8.2.0.cl, 8.4.1.sw
      * @example
@@ -2837,7 +2915,7 @@ export enum EmbedEvent {
      */
     AddRemoveColumns = 'addRemoveColumns',
     /**
-     * A custom action has been triggered.
+     * Emitted when a custom action has been triggered.
      * @returns actionId - ID of the custom action
      * @returns payload {@link CustomActionPayload} - Response payload with the
      * Answer or Liveboard data
@@ -2856,7 +2934,7 @@ export enum EmbedEvent {
      */
     CustomAction = 'customAction',
     /**
-     * Listen to double click actions on a visualization.
+     * Emitted when a user double clicks on a visualization.
      * @return ContextMenuInputPoints - Data point that is double-clicked
      * @version SDK: 1.5.0 | ThoughtSpot: ts7.oct.cl, 7.2.1
      * @example
@@ -2869,7 +2947,8 @@ export enum EmbedEvent {
      */
     VizPointDoubleClick = 'vizPointDoubleClick',
     /**
-     * Listen to clicks on a visualization in a Liveboard or Search result.
+     * Emitted when a user clicks on a visualization in a Liveboard or Search
+     * result.
      * @return viz, clickedPoint - metadata about the point that is clicked
      * @version SDK: 1.11.0 | ThoughtSpot: 8.3.0.cl, 8.4.1.sw
      * @important
@@ -2889,7 +2968,7 @@ export enum EmbedEvent {
      */
     VizPointClick = 'vizPointClick',
     /**
-     * Fired when an error occurs in the embedded component.
+     * Emitted when an error occurs in the embedded component.
      *
      * **Important:** This event fires for many reasons — including internal
      * validation warnings (e.g. `HOST_EVENT_VALIDATION`), configuration issues,
@@ -2942,7 +3021,7 @@ export enum EmbedEvent {
      */
     Error = 'Error',
     /**
-     * The embedded object has sent an alert.
+     * Emitted when the embedded object has sent an alert.
      * @returns alert - An alert object
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -2952,7 +3031,7 @@ export enum EmbedEvent {
      */
     Alert = 'alert',
     /**
-     * The ThoughtSpot authentication session has expired.
+     * Emitted when the ThoughtSpot authentication session has expired.
      * @version SDK: 1.4.0 | ThoughtSpot: ts7.sep.cl, 8.4.1.sw
      * @example
      * ```js
@@ -3008,7 +3087,7 @@ export enum EmbedEvent {
      */
     GetDataClick = 'getDataClick',
     /**
-     * Detects the route change.
+     * Emitted when a route change is detected.
      * @version SDK: 1.7.0 | ThoughtSpot: 8.0.0.cl, 8.4.1.sw
      * @example
      * ```js
@@ -3489,6 +3568,17 @@ export enum EmbedEvent {
      */
     APP_INIT = 'appInit',
     /**
+     * Internal event the ThoughtSpot app sends to request the config the
+     * embed was created with. The SDK responds with
+     * `{ initConfig, viewConfig }`: the config passed to `init()` and the
+     * view config passed to the embed constructor, both as the developer wrote
+     * them, before defaults are merged in. The top-level auth keys
+     * (`authType`, `username`, `password`, `authToken`, `getAuthToken`) are
+     * removed.
+     * @hidden
+     */
+    GetEmbedConfig = 'getEmbedConfig',
+    /**
      * Internal event to clear the cached info
      * @hidden
      */
@@ -3796,6 +3886,7 @@ export enum EmbedEvent {
      *   console.log(data.viewId);      // '2a021a12-...' or null (default)
      *   console.log(data.liveboardId); // 'abc123...'
      *   console.log(data.isPublic);    // true | false
+     *   console.log(data.warning?.code); // 'PERSONALIZED_VIEW_DUPLICATE_NAME' or undefined
      * })
      * ```
      * @returns viewName: string - Name of the selected view,
@@ -3804,6 +3895,10 @@ export enum EmbedEvent {
      *   or null when reset to default.
      * @returns liveboardId: string
      * @returns isPublic: boolean
+     * @returns warning?: object - `code` ({@link EmbedErrorCodes}) and
+     *   `message`. Sent only when {@link HostEvent.SelectPersonalizedView}
+     *   matched more than one view by `viewName`; the view still changes.
+     *   From ThoughtSpot Cloud 27.2.0.cl.
      * @version SDK: 1.48.0 | ThoughtSpot: 26.5.0.cl
      */
     ChangePersonalizedView = 'changePersonalisedView',
@@ -3821,7 +3916,7 @@ export enum EmbedEvent {
      *   console.log(payload.data.previous);        // undefined for a new view
      * })
      * ```
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      */
     SharePersonalizedView = 'sharePersonalizedView',
     /**
@@ -3931,7 +4026,7 @@ export enum EmbedEvent {
      */
     ParameterChanged = 'parameterChanged',
     /**
-     * Emits when a table visualization is rendered in
+     * Emitted when a table visualization is rendered in
      * the ThoughtSpot embedded app.
      *
      * You can also use this event as a hook to trigger host events
@@ -4479,7 +4574,8 @@ export enum EmbedEvent {
     RefreshAuthToken = 'RefreshAuthToken',
 
     /**
-     * Triggered whenever the page context changes, returning the current context along with the navigation stack.
+     * Emitted whenever the page context changes, returning the current context
+     * along with the navigation stack.
      * @example
      * ```js
      * embed.on(EmbedEvent.EmbedPageContextChanged, (payload) => {
@@ -4491,7 +4587,7 @@ export enum EmbedEvent {
     EmbedPageContextChanged = 'EmbedPageContextChanged',
 
     /**
-     * Represents a special embed event that is triggered whenever any host event is
+     * Emitted, as a special embed event, whenever any host event is
      * subscribed.
      *
      * You can listen to this event when you need to dispatch a host event during load or
@@ -4740,7 +4836,7 @@ export enum HostEvent {
      */
     Search = 'search',
     /**
-     * Triggers a drill on certain points of the specified column
+     * Drill down on certain points of the specified column.
      * Payload: {@link DrillDownRequest}; in Liveboard context vizId is required
      * ({@link RequiredVizRequest}). trigger() accepts the union now; per-context
      * enforced next release.
@@ -5154,13 +5250,12 @@ export enum HostEvent {
      */
     getExportRequestForCurrentPinboard = 'getExportRequestForCurrentPinboard',
     /**
-     * Trigger **Pin** action on an embedded object.
-     * If no parameters are defined, the pin action is triggered
+     * Add an Answer or visualization to a Liveboard.
+     * If no parameters are defined, the **Pin** action is triggered
      * for the Answer that the user is currently on
      * and a modal opens for Liveboard selection.
-     * To add an Answer or visualization to a Liveboard programmatically without
-     * requiring additional user input via the *Pin to Liveboard* modal, define
-     * the following parameters:
+     * To add it programmatically without requiring additional user input
+     * via the *Pin to Liveboard* modal, define the following parameters:
      *
      * Payload: {@link PinAnswerToLiveboardRequest}.
      * Response: {@link PinAnswerToLiveboardResponse}.
@@ -5261,8 +5356,8 @@ export enum HostEvent {
      */
     Pin = 'pin',
     /**
-     * Trigger the **Show Liveboard details** action
-     * on an embedded Liveboard.
+     * Show the details of an embedded Liveboard, the same as the
+     * **Show Liveboard details** action.
      * @example
      * ```js
      * liveboardEmbed.trigger(HostEvent.LiveboardInfo)
@@ -5293,7 +5388,8 @@ export enum HostEvent {
      */
     Schedule = 'subscription',
     /**
-     * Trigger the **Manage schedule** action on an embedded Liveboard
+     * Manage the schedules of an embedded Liveboard, the same as the
+     * **Manage schedule** action.
      * Payload: {@link VizScopedRequest}.
      * @example
      * ```js
@@ -5309,8 +5405,8 @@ export enum HostEvent {
      */
     SchedulesList = 'schedule-list',
     /**
-     * Trigger the **Export TML** action on an embedded Liveboard or
-     * Answer.
+     * Export the TML of an embedded Liveboard or Answer, the same as the
+     * **Export TML** action.
      * Payload: {@link VizScopedRequest}.
      * @example
      * ```js
@@ -5332,8 +5428,8 @@ export enum HostEvent {
      */
     ExportTML = 'exportTSL',
     /**
-     * Trigger the **Edit TML** action on an embedded Liveboard or
-     * saved Answers in the full application embedding.
+     * Edit the TML of an embedded Liveboard or saved Answers in the full
+     * application embedding, the same as the **Edit TML** action.
      * Payload: {@link VizScopedRequest}.
      * @example
      * ```js
@@ -5355,7 +5451,8 @@ export enum HostEvent {
      */
     EditTML = 'editTSL',
     /**
-     * Trigger the **Update TML** action on an embedded Liveboard.
+     * Update the TML of an embedded Liveboard, the same as the
+     * **Update TML** action.
      * Payload: {@link VizScopedRequest}.
      * @example
      * ```js
@@ -5434,8 +5531,8 @@ export enum HostEvent {
      */
     AIHighlights = 'AIHighlights',
     /**
-     * Trigger the **Make a copy** action on a Liveboard,
-     * visualization, or Answer page.
+     * Make a copy of a Liveboard, visualization, or Answer page, the same
+     * as the **Make a copy** action.
      * @example
      * ```js
      * liveboardEmbed.trigger(HostEvent.MakeACopy)
@@ -5515,8 +5612,8 @@ export enum HostEvent {
      */
     Explore = 'explore',
     /**
-     * Trigger the **Create alert** action on a KPI chart
-     * in a Liveboard or saved Answer.
+     * Create an alert on a KPI chart in a Liveboard or saved Answer, the
+     * same as the **Create alert** action.
      * Payload: {@link VizScopedRequest}.
      * @param - an object with `vizId` as a key
      * @example
@@ -5547,8 +5644,8 @@ export enum HostEvent {
      */
     CreateMonitor = 'createMonitor',
     /**
-     * Trigger the **Manage alerts** action on a KPI chart
-     * in a visualization or saved Answer.
+     * Manage the alerts on a KPI chart in a visualization or saved Answer,
+     * the same as the **Manage alerts** action.
      * Payload: {@link VizScopedRequest}.
      * @param - an object with `vizId` as a key
      * @example
@@ -5810,8 +5907,8 @@ export enum HostEvent {
      */
     GetTML = 'getTML',
     /**
-     * Trigger the **Show underlying data** action on a
-     * chart or table.
+     * Show the underlying data of a chart or table, the same as the
+     * **Show underlying data** action.
      *
      * Payload: {@link VizScopedRequest}.
      * @param - an object with vizId as a key
@@ -5844,9 +5941,8 @@ export enum HostEvent {
      */
     ShowUnderlyingData = 'showUnderlyingData',
     /**
-     * Trigger the **Delete** action for a visualization
-     * in an embedded Liveboard, or a chart or table
-     * generated from Search.
+     * Delete a visualization in an embedded Liveboard, or a chart or table
+     * generated from Search, the same as the **Delete** action.
      * Payload: {@link VizScopedRequest}.
      * @param - Liveboard embed takes an object with `vizId` as a key.
      * Can be left empty if embedding Search or visualization.
@@ -5874,8 +5970,8 @@ export enum HostEvent {
      */
     Delete = 'onDeleteAnswer',
     /**
-     * Trigger the **SpotIQ analyze** action on a
-     * chart or table.
+     * Analyze a chart or table with SpotIQ, the same as the
+     * **SpotIQ analyze** action.
      * Payload: {@link VizScopedRequest}.
      * @param - Liveboard embed takes `vizId` as a
      * key. Can be left undefined when embedding Search or
@@ -5937,8 +6033,8 @@ export enum HostEvent {
      */
     Download = 'downloadAsPng',
     /**
-     * Trigger the **Download** > **PNG** action on
-     * charts in the embedded view.
+     * Download charts in the embedded view as PNG, the same as the
+     * **Download** > **PNG** action.
      * Payload: {@link VizScopedRequest}.
      * @example
      * ```js
@@ -5969,8 +6065,8 @@ export enum HostEvent {
     // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values
     DownloadAsPng = 'downloadAsPng',
     /**
-     * Trigger the **Download** > **CSV**  action on tables in
-     * the embedded view.
+     * Download tables in the embedded view as CSV, the same as the
+     * **Download** > **CSV** action.
      * Payload: {@link VizScopedRequest}.
      * @param - `vizId` refers to the Visualization ID in Spotter embed and is required in Spotter embed.
      * @example
@@ -6009,8 +6105,8 @@ export enum HostEvent {
      */
     DownloadAsCsv = 'downloadAsCSV',
     /**
-     * Trigger the **Download** > **XLSX**  action on tables
-     * in the embedded view.
+     * Download tables in the embedded view as XLSX, the same as the
+     * **Download** > **XLSX** action.
      * Payload: {@link VizScopedRequest}.
      * @param - `vizId` refers to the Visualization ID in Spotter embed and is required in Spotter embed.
      * @example
@@ -6075,8 +6171,8 @@ export enum HostEvent {
      */
     Share = 'share',
     /**
-     * Trigger the **Save** action on a Liveboard, Answer, or Spotter.
-     * Saves the changes.
+     * Save the changes to a Liveboard, Answer, or Spotter, the same as the
+     * **Save** action.
      *
      * Payload: {@link VizScopedRequest}.
      * @param - `vizId` refers to the Spotter Visualization Id used in Spotter embed.
@@ -6128,8 +6224,9 @@ export enum HostEvent {
      */
     Save = 'save',
     /**
-     * Trigger the **Sync to Sheets** action on an embedded visualization or Answer
-     * Sends data from an Answer or Liveboard visualization to a Google sheet.
+     * Send data from an Answer or Liveboard visualization to a Google sheet,
+     * the same as the **Sync to Sheets** action on an embedded visualization
+     * or Answer.
      * Payload: {@link VizScopedRequest}.
      * @param - an object with `vizId` as a key
      * @example
@@ -6158,9 +6255,10 @@ export enum HostEvent {
      */
     SyncToSheets = 'sync-to-sheets',
     /**
-     * Trigger the **Sync to Other Apps** action on an embedded visualization or Answer
-     * Sends data from an Answer or Liveboard visualization to third-party apps such
-     * as Slack, Salesforce, Microsoft Teams, ServiceNow and so on.
+     * Send data from an Answer or Liveboard visualization to third-party apps
+     * such as Slack, Salesforce, Microsoft Teams, ServiceNow and so on, the
+     * same as the **Sync to Other Apps** action on an embedded visualization
+     * or Answer.
      * Payload: {@link VizScopedRequest}.
      * @param - an object with vizId as a key
      * @example
@@ -6189,9 +6287,8 @@ export enum HostEvent {
      */
     SyncToOtherApps = 'sync-to-other-apps',
     /**
-     * Trigger the **Manage pipelines** action on an embedded
-     * visualization or Answer.
-     * Allows users to manage ThoughtSpot Sync pipelines.
+     * Let users manage ThoughtSpot Sync pipelines, the same as the
+     * **Manage pipelines** action on an embedded visualization or Answer.
      * Payload: {@link VizScopedRequest}.
      * @param - an object with `vizId` as a key
      * @example
@@ -6560,7 +6657,7 @@ export enum HostEvent {
      */
     AskSage = 'AskSage',
     /**
-     * Trigger cross filter update action on a Liveboard.
+     * Update the cross filter on a Liveboard.
      *
      * Payload: {@link UpdateCrossFilterRequest}.
      * @example
@@ -6590,7 +6687,10 @@ export enum HostEvent {
      */
     ResetLiveboardPersonalisedView = 'ResetLiveboardPersonalisedView',
     /**
-     * Trigger reset action for a personalized Liveboard view.
+     * Reset a personalized Liveboard view.
+     *
+     * When no view is applied, {@link EmbedEvent.Error} is emitted with the
+     * `code` {@link EmbedErrorCodes.PERSONALIZED_VIEW_NOT_ACTIVE}.
      * @example
      * ```js
      * liveboardEmbed.trigger(HostEvent.ResetLiveboardPersonalizedView);
@@ -6599,8 +6699,8 @@ export enum HostEvent {
      */
     ResetLiveboardPersonalizedView = ResetLiveboardPersonalisedView,
     /**
-     * Triggers an action to update Parameter values on embedded
-     * Answers, Liveboard, and Spotter answer in Edit mode.
+     * Update Parameter values on embedded Answers, Liveboard, and Spotter
+     * answer in Edit mode.
      * Payload: {@link RuntimeParameter}[].
      * @param - Includes the following keys for each item:
      * - `name`: Name of the parameter.
@@ -6650,7 +6750,7 @@ export enum HostEvent {
      */
     UpdateParameters = 'UpdateParameters',
     /**
-     * Triggers GetParameters to fetch the runtime Parameters.
+     * Get the runtime Parameters.
      * Each parameter includes an optional `applicability` attribute
      * indicating the scope of the parameter. It contains a `level`
      * (`LIVEBOARD`, `TAB`, or `GROUP`) and, when `level` is `TAB` or
@@ -6725,12 +6825,20 @@ export enum HostEvent {
      */
     UpdatePersonalizedView = UpdatePersonalisedView,
     /**
-     * Triggers selection of a specific Personalized View on a
-     * Liveboard without reloading the embed. Pass either a
+     * Select a specific Personalized View on a Liveboard without
+     * reloading the embed. Pass either a
      * `viewId` (GUID) or `viewName`. If both are provided, `viewId` takes precedence.
      * If neither is provided, the Liveboard resets to the original/default view.
      * When a `viewName` is provided and multiple views share
-     * the same name, the first match is selected.
+     * the same name, the first match is selected, and
+     * {@link EmbedEvent.ChangePersonalizedView} carries a `warning` with the
+     * `code` {@link EmbedErrorCodes.PERSONALIZED_VIEW_DUPLICATE_NAME}.
+     *
+     * When no view matches, the view doesn't change and
+     * {@link EmbedEvent.Error} is emitted with the `code`
+     * {@link EmbedErrorCodes.PERSONALIZED_VIEW_NOT_FOUND}, or
+     * {@link EmbedErrorCodes.PERSONALIZED_VIEW_NOT_ON_LIVEBOARD} when the
+     * `viewId` belongs to another Liveboard.
      * Payload: {@link PersonalisedViewRequest}.
      * @example
      * ```js
@@ -6769,6 +6877,8 @@ export enum HostEvent {
      * example when sharing is off. When the view isn't found or the user can't
      * share it, {@link EmbedEvent.Error} is also emitted, with the `errorType`
      * `PERSONALISED_VIEW_NOT_FOUND` or `PERSONALIZED_VIEW_SHARE_NOT_ALLOWED`.
+     * See {@link EmbedErrorCodes} for its `code`; a view on another Liveboard
+     * is reported as `PERSONALIZED_VIEW_NOT_ON_LIVEBOARD`.
      * @param - Object parameter. Includes the following keys:
      * - `viewId`: **Required.** GUID of the view to share.
      * Payload: {@link SharePersonalizedViewRequest}.
@@ -6778,7 +6888,7 @@ export enum HostEvent {
      *     viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
      * })
      * ```
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      */
     SharePersonalizedView = 'SharePersonalizedView',
     /**
@@ -6794,7 +6904,9 @@ export enum HostEvent {
      * the view is deleted, and rejects with the reason when it isn't. When the
      * view isn't found or the user can't delete it, {@link EmbedEvent.Error} is
      * also emitted, with the `errorType` `PERSONALISED_VIEW_NOT_FOUND` or
-     * `PERSONALIZED_VIEW_DELETE_NOT_ALLOWED`.
+     * `PERSONALIZED_VIEW_DELETE_NOT_ALLOWED`. See {@link EmbedErrorCodes} for
+     * its `code`; a view on another Liveboard is reported as
+     * `PERSONALIZED_VIEW_NOT_ON_LIVEBOARD`.
      * @param - Object parameter. Includes the following keys:
      * - `viewId`: **Required.** GUID of the view to delete.
      * Payload: {@link DeletePersonalizedViewRequest}.
@@ -6804,7 +6916,7 @@ export enum HostEvent {
      *     viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
      * })
      * ```
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      */
     DeletePersonalizedView = 'DeletePersonalizedView',
     /**
@@ -6823,7 +6935,9 @@ export enum HostEvent {
      * the change is saved, and rejects with the reason when it isn't. When the
      * view isn't found or the user can't change it, {@link EmbedEvent.Error} is
      * also emitted, with the `errorType` `PERSONALISED_VIEW_NOT_FOUND` or
-     * `PERSONALIZED_VIEW_SET_PUBLIC_NOT_ALLOWED`.
+     * `PERSONALIZED_VIEW_SET_PUBLIC_NOT_ALLOWED`. See {@link EmbedErrorCodes}
+     * for its `code`; a view on another Liveboard is reported as
+     * `PERSONALIZED_VIEW_NOT_ON_LIVEBOARD`.
      * @param - Object parameter. Includes the following keys:
      * - `viewId`: **Required.** GUID of the view.
      * - `isPublic`: **Required.** `true` to make the view public, `false` to
@@ -6836,7 +6950,7 @@ export enum HostEvent {
      *     isPublic: true,
      * })
      * ```
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      */
     SetPersonalizedViewPublic = 'SetPersonalizedViewPublic',
     /**
@@ -6849,7 +6963,7 @@ export enum HostEvent {
      */
     InfoSuccess = 'InfoSuccess',
     /**
-     * Trigger the save action for an Answer.
+     * Save an Answer, the same as the save action.
      * To programmatically save an answer without opening the
      * *Describe your Answer* modal, define the `name` and `description`
      * properties.
@@ -6921,7 +7035,7 @@ export enum HostEvent {
      */
     UIPassthrough = 'UiPassthrough',
     /**
-     * Triggers the table visualization re-render with the updated data.
+     * Re-render the table visualization with the updated data.
      * Includes the following properties:
      * @param - `columnDataLite` - an array of object containing the
      * data value modifications retrieved from the `EmbedEvent.TableVizRendered`
@@ -7177,7 +7291,7 @@ export enum HostEvent {
      */
     DestroyEmbed = 'EmbedDestroyed',
     /**
-     * Triggers a new conversation in Spotter embed.
+     * Start a new conversation in Spotter embed.
      *
      * This feature is available only when chat history is enabled on your ThoughtSpot
      * instance. Contact your admin or ThoughtSpot Support to enable chat history on your
@@ -7242,8 +7356,8 @@ export enum HostEvent {
      */
     GetPageContext = 'GetPageContext',
     /**
-     * Trigger the **Send Test Email** action in the Liveboard schedule modal.
-     * Sends a test schedule email to self or all recipients.
+     * Send a test schedule email to self or all recipients, the same as the
+     * **Send Test Email** action in the Liveboard schedule modal.
      * Requires `isSendNowLiveboardSchedulingEnabled` to be enabled.
      * Payload: {@link ScheduleEmailRequest}.
      * @example
@@ -7389,14 +7503,22 @@ export enum Param {
      * analytical session (conversation) identifier, from which the renderer
      * resolves the answer's current session parameters. Stripped before the
      * URL reaches the ThoughtSpot application.
+     *
+     * Set it per answer, to the session that produced that answer. One chat in
+     * the host app can span several sessions: a session belongs to the Org it
+     * was created in, so after an Org switch new answers come from a new
+     * session. An answer whose session is not in the current user's Org cannot
+     * be resolved. From the release that adds
+     * {@link AutoMCPFrameRendererViewConfig.unresolvedAnswerNoticeText}, such an
+     * answer is replaced with that notice text.
      * @version SDK: 1.52.2 | ThoughtSpot Cloud: 26.9.0.cl
      */
     TsmcpConversationId = 'tsmcpConversationId',
     /**
-     * Zero-based position of the answer within the conversation, counting only
-     * non-thinking answer items in message order. Accompanies
-     * {@link TsmcpConversationId}; defaults to 0 when absent. Stripped before
-     * the URL reaches the ThoughtSpot application.
+     * Zero-based position of the answer within its session (see
+     * {@link TsmcpConversationId}), counting only non-thinking answer items in
+     * message order. Defaults to 0 when absent, malformed, fractional or
+     * negative. Stripped before the URL reaches the ThoughtSpot application.
      * @version SDK: 1.52.2 | ThoughtSpot Cloud: 26.9.0.cl
      */
     TsmcpAnswerIndex = 'tsmcpAnswerIndex',
@@ -7538,6 +7660,7 @@ export enum Param {
     isCentralizedLiveboardFilterUXEnabled = 'isCentralizedLiveboardFilterUXEnabled',
     isScopedLiveboardFilteringEnabled = 'isScopedLiveboardFilteringEnabled',
     IsPersonalizedViewsSharingEnabled = 'isPersonalizedViewsSharingEnabled',
+    IsProgrammaticFilterParameterUpdateEnabled = 'isProgrammaticFilterParameterUpdateEnabled',
     isLinkParametersEnabled = 'isLinkParametersEnabled',
     EnablePastConversationsSidebar = 'enablePastConversationsSidebar',
     UpdatedSpotterChatPrompt = 'updatedSpotterChatPrompt',
@@ -7570,6 +7693,7 @@ export enum Param {
     IsDarkMode = 'isDarkMode',
     RadiantThemeEnabled = 'radiantThemeEnabled',
     SpotterExperienceVersion = 'spotterExperienceVersion',
+    EnableDataApps = 'enableDataApps',
 }
 
 /**
@@ -8746,6 +8870,11 @@ export enum Action {
     /**
      * The Liveboard Personalized Views dropdown.
      * Allows navigating to a personalized Liveboard View.
+     *
+     * Controls every option in the dropdown together. To target one option
+     * only, use {@link Action.SwitchPersonalizedView},
+     * {@link Action.SavePersonalizedView}, {@link Action.ManagePersonalizedViews}
+     * or {@link Action.ResetPersonalizedView}.
      *  @example
      * ```js
      * disabledActions: [Action.PersonalizedViewsDropdown]
@@ -10113,7 +10242,7 @@ export enum Action {
      * **Manage views** dialog, and **Specific users or groups** when saving a
      * view. Available when Personalized View sharing is on
      * (`isPersonalizedViewsSharingEnabled`).
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      * @example
      * ```js
      * {
@@ -10128,7 +10257,7 @@ export enum Action {
      * tab in the **Manage views** dialog, which lists the Personalized Views
      * others have shared with the user. Available when Personalized View
      * sharing is on (`isPersonalizedViewsSharingEnabled`).
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      * @example
      * ```js
      * {
@@ -10146,7 +10275,7 @@ export enum Action {
      *
      * These options predate this action, so only `hiddenActions` hides them. A
      * `visibleActions` list that doesn't include this action keeps them.
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      * @example
      * ```js
      * {
@@ -10162,7 +10291,7 @@ export enum Action {
      *
      * This option predates this action, so only `hiddenActions` hides it. A
      * `visibleActions` list that doesn't include this action keeps it.
-     * @version SDK: <TBD> | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
      * @example
      * ```js
      * {
@@ -10172,6 +10301,95 @@ export enum Action {
      * ```
      */
     DeletePersonalizedView = 'deletePersonalizedView',
+    /**
+     * Controls the visibility and disabled state of the list of Personalized
+     * Views in the Liveboard **Personalized Views** dropdown, which switches
+     * between views.
+     *
+     * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
+     * `visibleActions` or `hiddenActions` list that includes it covers this
+     * option too.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.SwitchPersonalizedView],
+     *     disabledActions: [Action.SwitchPersonalizedView],
+     * }
+     * ```
+     */
+    SwitchPersonalizedView = 'switchPersonalizedView',
+    /**
+     * Controls the visibility and disabled state of the options that save a
+     * Personalized View: **Save view** in the Liveboard **Personalized Views**
+     * dropdown, the **Save view** button shown before a Liveboard has views, and
+     * **Update** on a view with unsaved changes.
+     *
+     * {@link Action.PersonalizedViewsDropdown} also controls these options, so a
+     * `visibleActions` or `hiddenActions` list that includes it covers them too.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.SavePersonalizedView],
+     *     disabledActions: [Action.SavePersonalizedView],
+     * }
+     * ```
+     */
+    SavePersonalizedView = 'savePersonalizedView',
+    /**
+     * Controls the visibility and disabled state of **Manage views** in the
+     * Liveboard **Personalized Views** dropdown, which opens the
+     * **Manage views** dialog.
+     *
+     * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
+     * `visibleActions` or `hiddenActions` list that includes it covers this
+     * option too.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.ManagePersonalizedViews],
+     *     disabledActions: [Action.ManagePersonalizedViews],
+     * }
+     * ```
+     */
+    ManagePersonalizedViews = 'managePersonalizedViews',
+    /**
+     * Controls the visibility and disabled state of renaming a Personalized
+     * View in the **Manage views** dialog. When hidden, view names are
+     * read-only.
+     *
+     * This option predates this action, so only `hiddenActions` hides it. A
+     * `visibleActions` list that doesn't include this action keeps it.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.RenamePersonalizedView],
+     *     disabledActions: [Action.RenamePersonalizedView],
+     * }
+     * ```
+     */
+    RenamePersonalizedView = 'renamePersonalizedView',
+    /**
+     * Controls the visibility and disabled state of **Reset Liveboard** in the
+     * Liveboard **Personalized Views** dropdown, which returns the Liveboard to
+     * its original view.
+     *
+     * {@link Action.PersonalizedViewsDropdown} also controls this option, so a
+     * `visibleActions` or `hiddenActions` list that includes it covers this
+     * option too.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.ResetPersonalizedView],
+     *     disabledActions: [Action.ResetPersonalizedView],
+     * }
+     * ```
+     */
+    ResetPersonalizedView = 'resetPersonalizedView',
 }
 
 /**
@@ -10575,6 +10793,9 @@ export enum EmbedErrorCodes {
     /** Required Liveboard ID is missing from configuration */
     LIVEBOARD_ID_MISSING = 'LIVEBOARD_ID_MISSING',
 
+    /** Required App ID (`dataAppId`) is missing from configuration */
+    DATA_APP_ID_MISSING = 'DATA_APP_ID_MISSING',
+
     /** Conflicting action configuration detected */
     CONFLICTING_ACTIONS_CONFIG = 'CONFLICTING_ACTIONS_CONFIG',
 
@@ -10619,6 +10840,41 @@ export enum EmbedErrorCodes {
 
     /** UpdateParameters payload is invalid - malformed applicability */
     UPDATEPARAMETERS_INVALID_PAYLOAD = 'UPDATEPARAMETERS_INVALID_PAYLOAD',
+
+    /**
+     * No Personalized View matches the `viewId` or `viewName`: it was deleted,
+     * never existed, or the user can't see it.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    PERSONALIZED_VIEW_NOT_FOUND = 'PERSONALIZED_VIEW_NOT_FOUND',
+
+    /**
+     * The Personalized View exists but belongs to another Liveboard.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    PERSONALIZED_VIEW_NOT_ON_LIVEBOARD = 'PERSONALIZED_VIEW_NOT_ON_LIVEBOARD',
+
+    /**
+     * More than one Personalized View has the `viewName`. The first one is
+     * still selected; pass `viewId` to select a specific view. Sent as the
+     * `warning` of {@link EmbedEvent.ChangePersonalizedView}, not as an
+     * {@link EmbedEvent.Error}.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    PERSONALIZED_VIEW_DUPLICATE_NAME = 'PERSONALIZED_VIEW_DUPLICATE_NAME',
+
+    /**
+     * The user can't share, delete, or change the visibility of the
+     * Personalized View. The `errorType` names the action.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    PERSONALIZED_VIEW_NOT_ALLOWED = 'PERSONALIZED_VIEW_NOT_ALLOWED',
+
+    /**
+     * No Personalized View is applied, so there is nothing to reset.
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    PERSONALIZED_VIEW_NOT_ACTIVE = 'PERSONALIZED_VIEW_NOT_ACTIVE',
 }
 
 /**

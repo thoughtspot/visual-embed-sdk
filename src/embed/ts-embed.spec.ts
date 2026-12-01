@@ -41,6 +41,7 @@ import {
     getIFrameEl,
     getIFrameSrc,
     getRootEl,
+    getRootEl2,
     postMessageToParent,
     defaultParamsForPinboardEmbed,
     waitFor,
@@ -137,7 +138,7 @@ const getMockAppInitPayload = (data: any) => {
         interceptTimeout: undefined,
         interceptUrls: [],
         shouldBypassPayloadValidation: undefined,
-        useHostEventsV2: true,
+        useHostEventsV2: undefined,
         embedExpiryInAuthToken: true,
     };
     return {
@@ -348,6 +349,51 @@ describe('Unit test case for ts embed', () => {
                     data: { authToken: 'test_auth_token2' },
                 });
                 expect(baseInstance.handleAuth).toHaveBeenCalled();
+            });
+        });
+    });
+
+    describe('GetEmbedConfig event', () => {
+        test('responds with the raw init config and raw view config, without login info', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.Basic,
+                username: 'tsuser',
+                password: 'tspass',
+                customizations: customisations,
+            });
+            const viewConfig: any = {
+                liveboardId,
+                frameParams: { width: 100 },
+            };
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), viewConfig);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedConfig, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedConfig,
+                    data: {
+                        // No CONFIG_DEFAULTS merged in, and no auth info.
+                        initConfig: {
+                            thoughtSpotHost: 'tshost',
+                            customizations: customisations,
+                        },
+                        // No excludeRuntimeFiltersfromURL default.
+                        viewConfig: {
+                            liveboardId,
+                            frameParams: { width: 100 },
+                            embedComponentType: 'LiveboardEmbed',
+                        },
+                    },
+                });
             });
         });
     });
@@ -1756,6 +1802,69 @@ describe('Unit test case for ts embed', () => {
                 {
                     error: 'false',
                 },
+            );
+        });
+    });
+
+    describe('when thoughtSpotHost have value and authPromise resolves false', () => {
+        beforeEach(() => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+            });
+            jest.spyOn(logger, 'error').mockImplementation(jest.fn());
+        });
+
+        test('should fire EmbedEvent.Error with LOGIN_FAILED', async () => {
+            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(false);
+            const tsEmbed = new SearchEmbed(getRootEl(), {});
+            const onError = jest.fn();
+            tsEmbed.on(EmbedEvent.Error, onError);
+
+            await tsEmbed.render();
+
+            expect(onError).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    errorType: ErrorDetailsTypes.API,
+                    code: EmbedErrorCodes.LOGIN_FAILED,
+                    severity: EmbedErrorSeverity.SEV1,
+                    message: ERROR_MESSAGE.LOGIN_FAILED,
+                }),
+                expect.anything(),
+            );
+            expect(getIFrameEl()).toBeFalsy();
+        });
+
+        test('should release the render queue when queueMultiRenders is enabled', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                queueMultiRenders: true,
+            });
+            const authSpy = jest
+                .spyOn(baseInstance, 'getAuthPromise')
+                .mockResolvedValueOnce(false)
+                .mockResolvedValueOnce(false);
+            const firstEmbed = new SearchEmbed(getRootEl(), {});
+            const secondEmbed = new SearchEmbed(getRootEl2(), {});
+            const onSecondError = jest.fn();
+            secondEmbed.on(EmbedEvent.Error, onSecondError);
+
+            let timer: ReturnType<typeof setTimeout>;
+            const timeout = new Promise((res) => {
+                timer = setTimeout(() => res('timeout'), 1000);
+            });
+            const result = await Promise.race([
+                Promise.all([firstEmbed.render(), secondEmbed.render()]),
+                timeout,
+            ]);
+            clearTimeout(timer);
+            authSpy.mockRestore();
+
+            expect(result).not.toBe('timeout');
+            expect(onSecondError).toHaveBeenCalledWith(
+                expect.objectContaining({ code: EmbedErrorCodes.LOGIN_FAILED }),
+                expect.anything(),
             );
         });
     });
@@ -6670,30 +6779,6 @@ describe('ShowPreRender with UpdateEmbedParams', () => {
             });
             return embed;
         };
-
-        test('logs host events v1 deprecation warning only when useHostEventsV2 is explicitly false', () => {
-            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
-
-            makeEmbed({ useHostEventsV2: false });
-            expect(warnSpy).toHaveBeenCalledWith(ERROR_MESSAGE.HOST_EVENTS_V1_DEPRECATED);
-
-            warnSpy.mockClear();
-            makeEmbed({ useHostEventsV2: true });
-            makeEmbed({ useHostEventsV2: undefined });
-            expect(warnSpy).not.toHaveBeenCalledWith(ERROR_MESSAGE.HOST_EVENTS_V1_DEPRECATED);
-
-            warnSpy.mockRestore();
-        });
-
-        test('delivers Error event to handler when useHostEventsV2 is not set (defaults to v2)', () => {
-            const errorHandler = jest.fn();
-            const embed = makeEmbed({ useHostEventsV2: undefined });
-            embed.on(EmbedEvent.Error, errorHandler);
-
-            (embed as any).executeCallbacks(EmbedEvent.Error, makeNestedValidationData());
-
-            expect(errorHandler).toHaveBeenCalled();
-        });
 
         test('skips Error event and logs warning when useHostEventsV2 is true and shouldBypassPayloadValidation is true', () => {
             jest.spyOn(logger, 'warn');

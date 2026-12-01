@@ -638,6 +638,36 @@ describe('App embed tests', () => {
         });
     });
 
+    test('should set enableDataApps in url', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            enableDataApps: true,
+            path: 'insights/home/apps',
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                enableDataApps: 'true',
+            });
+        });
+    });
+
+    // The app's route guards read it at boot, before APP_INIT arrives.
+    test('should keep enableDataApps in url when the config is excluded from it', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            enableDataApps: true,
+            path: 'insights/home/apps',
+            additionalFlags: { excludeConfigFromURL: true },
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                enableDataApps: 'true',
+            });
+        });
+    });
+
     test('should set showSpotterLimitations to true in url', async () => {
         const appEmbed = new AppEmbed(getRootEl(), {
             ...defaultViewConfig,
@@ -1432,6 +1462,30 @@ describe('App embed tests', () => {
         appEmbed.render();
         await executeAfterWait(() => {
             expect(getIFrameSrc()).not.toContain('isPersonalizedViewsSharingEnabled');
+        });
+    });
+
+    test.each([true, false])('should set isProgrammaticFilterParameterUpdateEnabled to %s in url', async (isEnabled) => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            isProgrammaticFilterParameterUpdateEnabled: isEnabled,
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlMatchesWithParams(
+                getIFrameSrc(),
+                `http://${thoughtSpotHost}/?embedApp=true&profileAndHelpInNavBarHidden=false&isProgrammaticFilterParameterUpdateEnabled=${isEnabled}${defaultParamsPost}#/home`,
+            );
+        });
+    });
+
+    test('should not set isProgrammaticFilterParameterUpdateEnabled in url when undefined', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isProgrammaticFilterParameterUpdateEnabled');
         });
     });
 
@@ -3268,6 +3322,26 @@ describe('AppEmbed getEmbedParamsObject', () => {
         const params = await (appEmbed as any).getUpdateEmbedParamsObject();
 
         expect(params.isFullHeightPinboard).toBeUndefined();
+    });
+
+    test('getUpdateEmbedParamsObject should send the Spotter embedParams at the top level', async () => {
+        const spotterViz = { brandName: 'MyBrand' };
+        const starterPrompts = { enable: true };
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterViz,
+            spotterChatConfig: { starterPrompts },
+            spotterSidebarConfig: { enableSpotterInstructionAndMoreSettings: true },
+            enablePastConversationsSidebar: false,
+        } as AppViewConfig);
+
+        const params = await (appEmbed as any).getUpdateEmbedParamsObject();
+
+        expect(params.embedParams).toBeUndefined();
+        expect(params.spotterVizConfig).toEqual(spotterViz);
+        expect(params.starterPrompts).toEqual(starterPrompts);
+        expect(params.enableSpotterInstructionAndMoreSettings).toBe(true);
+        expect(params.spotterSidebarConfig).toEqual({ enablePastConversationsSidebar: false });
     });
 });
 
