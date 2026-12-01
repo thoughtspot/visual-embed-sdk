@@ -5030,9 +5030,25 @@ export enum HostEvent {
      * attributes passed with this event are appended to the existing runtime
      * filters applied on a Liveboard.
      *
-     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`
-     * and `AppEmbed` only. In full application embedding, this event updates
-     * the runtime filters applied on the Liveboard and saved Answer objects.
+     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`,
+     * `AppEmbed` and `DataAppEmbed` only. In full application embedding, this event
+     * updates the runtime filters applied on the Liveboard and saved Answer objects.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it updates the runtime filters of every ThoughtSpot data step of the
+     * open App, and the App's tiles load again; the values the viewer picked
+     * in the App are kept. Filters merge by column: nothing can be removed
+     * from an open App.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the filters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_RUNTIME_FILTERS_VALIDATION`, and does not
+     *   reject: for an empty list, no filter with a column name, or no App
+     *   session open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them, {@link EmbedEvent.DataAppRuntimeFiltersChanged}
+     *   carries every filter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
      *
      * Payload: {@link RuntimeFilter}[].
      * @param - Array of {@link RuntimeFilter} objects. Each item includes:
@@ -6745,6 +6761,26 @@ export enum HostEvent {
     /**
      * Update Parameter values on embedded Answers, Liveboard, and Spotter
      * answer in Edit mode.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it sets hidden parameters of the open App, and the App's tiles load
+     * again. Parameters merge by name: nothing can be removed from an open
+     * App. `applicability` does not apply there.
+     * - A parameter with `isVisibleToUser: true` is refused with
+     *   {@link EmbedEvent.Error}, one per parameter: it is one of the App's
+     *   controls, so set it with {@link HostEvent.UpdateDataAppControls}.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the hidden parameters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_PARAMETERS_VALIDATION`, and does not reject:
+     *   for no hidden parameter with a name and a value, or no App session
+     *   open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them,
+     *   {@link EmbedEvent.DataAppRuntimeParametersChanged} carries every
+     *   parameter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
+     *
      * Payload: {@link RuntimeParameter}[].
      * @param - Includes the following keys for each item:
      * - `name`: Name of the parameter.
@@ -6789,6 +6825,18 @@ export enum HostEvent {
      *     value: "West",
      *     isVisibleToUser: true
      * }], ContextType.Liveboard);
+     * ```
+     * @example
+     * ```js
+     * // Set a hidden parameter of the App open in DataAppEmbed
+     * dataAppEmbed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *     console.log(payload.data.runtimeParameters);
+     * });
+     * dataAppEmbed
+     *     .trigger(HostEvent.UpdateParameters, [{ name: 'Discount', value: 10 }])
+     *     .then((reply) => {
+     *         if (!reply.success) console.warn(reply.code, reply.message);
+     *     });
      * ```
      * @version SDK: 1.29.0 | ThoughtSpot: 10.1.0.cl, 10.1.0.sw
      */
