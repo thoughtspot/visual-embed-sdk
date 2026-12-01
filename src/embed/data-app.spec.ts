@@ -1,6 +1,7 @@
 import { DataAppEmbed } from './data-app';
 import { TsEmbed } from './ts-embed';
 import * as authInstance from '../auth';
+import * as processTriggerInstance from '../utils/processTrigger';
 import { init } from '../index';
 import {
     Action,
@@ -249,6 +250,34 @@ describe('DataAppEmbed', () => {
                 undefined,
             );
         });
+    });
+
+    it.each([
+        [
+            HostEvent.UpdateRuntimeFilters,
+            [{ columnName: 'Region', operator: RuntimeFilterOp.EQ, values: ['West'] }],
+            'UPDATE_RUNTIME_FILTERS_VALIDATION',
+        ],
+        [HostEvent.UpdateParameters, [{ name: 'Discount', value: 10 }], 'UPDATE_PARAMETERS_VALIDATION'],
+        [
+            HostEvent.UpdateDataAppControls,
+            { controls: [{ id: 'depot', value: null }] },
+            'UPDATE_DATA_APP_CONTROLS_VALIDATION',
+        ],
+    ])('resolves a refused %s with success false, without rejecting', async (event, payload, code) => {
+        const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+        await embed.render();
+        const refusal = {
+            success: false,
+            errorType: 'VALIDATION_ERROR',
+            code,
+            message: 'No App session was open.',
+        };
+        const send = jest.spyOn(processTriggerInstance, 'processTrigger').mockResolvedValue(refusal);
+
+        await expect(embed.trigger(event as HostEvent, payload as any)).resolves.toEqual(refusal);
+        expect(send).toHaveBeenCalledWith(expect.anything(), event, expect.anything(), payload, undefined);
+        send.mockRestore();
     });
 
     describe('navigateToDataApp', () => {

@@ -2994,6 +2994,14 @@ export enum EmbedEvent {
      * `VALIDATION_ERROR` - Internal host event or configuration validation warning.
      *
      * For more information, see https://developers.thoughtspot.com/docs/events-app-integration#errorType
+     *
+     * **In `DataAppEmbed`**, a refused `UpdateRuntimeFilters`,
+     * `UpdateParameters` or `UpdateDataAppControls` is emitted with
+     * `{ dataAppId, errorType, code, message, error: { message } }`:
+     * - `errorType` is `VALIDATION_ERROR` when ThoughtSpot refuses the call,
+     *   or `API` when the App refuses it.
+     * - `code` names the host event: `UPDATE_RUNTIME_FILTERS_VALIDATION`,
+     *   `UPDATE_PARAMETERS_VALIDATION` or `UPDATE_DATA_APP_CONTROLS_VALIDATION`.
      * @returns error - An error object or message
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -3228,7 +3236,8 @@ export enum EmbedEvent {
     /**
      * Emitted when the App in `DataAppEmbed` is open: its frame has been
      * drawn and its session on ThoughtSpot has started. From here on the App
-     * takes host events that change it.
+     * takes host events that change it: `UpdateRuntimeFilters`,
+     * `UpdateParameters` and `UpdateDataAppControls` are refused until then.
      *
      * It comes again for every new session of the App, for example after a
      * reload or a retry. It does not wait for the App's tiles or their data.
@@ -3248,6 +3257,61 @@ export enum EmbedEvent {
      * ```
      */
     DataAppReady = 'DataAppReady',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateRuntimeFilters`. It carries every runtime filter now in
+     * force, not only the ones just sent: filters merge by column.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * filters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeFiltersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeFiltersChanged, (payload) => {
+     *    console.log(payload.data.runtimeFilters);
+     * });
+     * ```
+     */
+    DataAppRuntimeFiltersChanged = 'DataAppRuntimeFiltersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateParameters`. It carries every runtime parameter now in
+     * force, not only the ones just sent: parameters merge by name.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * parameters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeParametersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *    console.log(payload.data.runtimeParameters);
+     * });
+     * ```
+     */
+    DataAppRuntimeParametersChanged = 'DataAppRuntimeParametersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken a change to its
+     * controls: one sent with `HostEvent.UpdateDataAppControls`, or one the
+     * viewer made in the App. It carries every control's value now, not only
+     * the ones that changed.
+     * Payload: {@link DataAppControlsChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppControlsChanged, (payload) => {
+     *    payload.data.controls.forEach(({ id, value }) => console.log(id, value));
+     * });
+     * ```
+     */
+    DataAppControlsChanged = 'DataAppControlsChanged',
     /**
      * Emits all events.
      * @version SDK: 1.10.0 | ThoughtSpot: 8.2.0.cl, 8.4.1.sw
@@ -7690,13 +7754,19 @@ export enum HostEvent {
      * keeps its value. Acts on the App that is open; the payload carries no
      * App ID.
      *
-     * Send it once the App is open: the App drops values that reach it while
-     * it is still opening.
-     *
      * The promise returned by `trigger` resolves with `{ success: true }`
-     * once the values are sent to the App. It does not mean they were set:
-     * the App applies them afterwards. When a value can't be set, for
-     * example because the control ID is unknown, the host is not told.
+     * once ThoughtSpot sends the values on to the App. It does not mean they
+     * were set: the App applies them afterwards, then emits
+     * {@link EmbedEvent.DataAppControlsChanged} with every control's value.
+     *
+     * Otherwise the promise resolves with
+     * `{ success: false, errorType, code, message }`, with the `code`
+     * `UPDATE_DATA_APP_CONTROLS_VALIDATION`, and does not reject: for a bad
+     * payload, no entry with a string `id` and a `value`, or no App session
+     * open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     *
+     * When the App refuses a value, for example because the control ID is
+     * unknown, {@link EmbedEvent.Error} is emitted with the `errorType` `API`.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `controls`: **Required.** The controls to set, each as `{ id, value }`.
@@ -7708,11 +7778,15 @@ export enum HostEvent {
      * });
      * embed.render();
      *
-     * embed
-     *     .trigger(HostEvent.UpdateDataAppControls, {
-     *         controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
-     *     })
-     *     .catch((error) => console.warn(error));
+     * embed.on(EmbedEvent.DataAppReady, () => {
+     *     embed
+     *         .trigger(HostEvent.UpdateDataAppControls, {
+     *             controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
+     *         })
+     *         .then((reply) => {
+     *             if (!reply.success) console.warn(reply.code, reply.message);
+     *         });
+     * });
      * ```
      */
     UpdateDataAppControls = 'UpdateDataAppControls',
