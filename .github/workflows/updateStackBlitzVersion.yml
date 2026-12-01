@@ -1,10 +1,16 @@
 # Keeps the StackBlitz playground on the latest published SDK.
 #
 # The playground lives in its own GitHub repo, which StackBlitz is connected to,
-# so a commit to that repo's default branch is what updates StackBlitz. This
-# workflow reads the `latest` dist-tag from npm and, when the playground is
-# behind, rewrites its package.json / package-lock.json to an explicit
-# `^X.Y.Z` range (never `latest`) and pushes the change.
+# so a commit to that repo's default branch is what updates StackBlitz.
+#
+# After a publishToNPM run, this workflow reads the version that run published
+# (package.json at the published commit) and checks npm once. It moves forward
+# only when npm already serves that exact version as `latest`; then it rewrites
+# the playground's package.json / package-lock.json to an explicit `^X.Y.Z`
+# range (never `latest`) and pushes the change.
+#   - Not on npm yet (registry still catching up): the run fails, so it shows
+#     red in Actions. Re-run it later, or use "Run workflow" with that version.
+#   - On npm but not `latest` (a beta/alpha/next publish): skipped, no change.
 #
 # Required configuration (Settings → Secrets and variables → Actions):
 #   vars.STACKBLITZ_PLAYGROUND_REPO   e.g. "thoughtspot/<playground-repo>"
@@ -15,8 +21,7 @@
 name: updateStackBlitzVersion
 
 on:
-  # Runs after every publishToNPM run. Pre-release publishes (beta/alpha/next)
-  # don't move the `latest` dist-tag, so those runs end as a no-op.
+  # Runs after every successful publishToNPM run.
   workflow_run:
     workflows: [publishToNPM]
     types: [completed]
@@ -47,29 +52,68 @@ jobs:
           node-version: '20.19.4'
           registry-url: 'https://registry.npmjs.org'
 
+      # Only for runs triggered by publishToNPM: the version it published is the
+      # one in package.json at the commit it ran on.
+      - name: Checkout published commit (package.json only)
+        if: github.event_name == 'workflow_run'
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          path: sdk
+
       - name: Resolve target SDK version
         id: target
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ -n "$INPUT_VERSION" ]; then
-            VERSION="$INPUT_VERSION"
+          is_semver() {
+            [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          }
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            # One check against npm, no polling: continue only if npm already
+            # serves the version publishToNPM just published, as `latest`.
+            EXPECTED=$(node -p "require('./sdk/package.json').version")
+            if ! is_semver "$EXPECTED"; then
+              echo "::error::'$EXPECTED' in package.json is not a valid semver version"
+              exit 1
+            fi
+
+            PUBLISHED=$(npm view "$PACKAGE_NAME@$EXPECTED" version 2>/dev/null || true)
+            if [ "$PUBLISHED" != "$EXPECTED" ]; then
+              echo "::error::$PACKAGE_NAME@$EXPECTED is not on npm yet. Re-run this workflow later, or use Run workflow with version $EXPECTED."
+              exit 1
+            fi
+
+            LATEST=$(npm view "$PACKAGE_NAME" dist-tags.latest)
+            if [ "$LATEST" != "$EXPECTED" ]; then
+              echo "::notice::$EXPECTED was published under another tag (npm latest is $LATEST), so the playground is left as is."
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            VERSION="$EXPECTED"
           else
-            VERSION=$(npm view "$PACKAGE_NAME" dist-tags.latest)
+            if [ -n "$INPUT_VERSION" ]; then
+              VERSION="$INPUT_VERSION"
+            else
+              VERSION=$(npm view "$PACKAGE_NAME" dist-tags.latest)
+            fi
+            if ! is_semver "$VERSION"; then
+              echo "::error::'$VERSION' is not a valid semver version"
+              exit 1
+            fi
+            # Make sure the version actually exists on npm before touching anything.
+            npm view "$PACKAGE_NAME@$VERSION" version > /dev/null
           fi
-
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::'$VERSION' is not a valid semver version"
-            exit 1
-          fi
-
-          # Make sure the version actually exists on npm before touching anything.
-          npm view "$PACKAGE_NAME@$VERSION" version > /dev/null
 
           echo "Target version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
 
       - name: Check configuration
+        if: steps.target.outputs.proceed == 'true'
         env:
           PLAYGROUND_REPO: ${{ vars.STACKBLITZ_PLAYGROUND_REPO }}
           HAS_TOKEN: ${{ secrets.STACKBLITZ_REPO_TOKEN != '' }}
@@ -84,6 +128,7 @@ jobs:
           fi
 
       - name: Checkout StackBlitz playground
+        if: steps.target.outputs.proceed == 'true'
         uses: actions/checkout@v3
         with:
           repository: ${{ vars.STACKBLITZ_PLAYGROUND_REPO }}
@@ -91,6 +136,7 @@ jobs:
           path: playground
 
       - name: Update SDK dependency
+        if: steps.target.outputs.proceed == 'true'
         id: update
         working-directory: playground
         env:
