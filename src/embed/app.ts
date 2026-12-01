@@ -791,6 +791,9 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
      *        spotterChatPinConfig: {
      *            enabled: true,
      *        },
+     *        // Opt in to Spotter schedules (sidebar row, schedules page,
+     *        // scheduling from chat)
+     *        enableSchedules: true,
      *    },
      * })
      * ```
