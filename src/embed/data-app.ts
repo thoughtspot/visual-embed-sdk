@@ -13,6 +13,7 @@ import {
 import { ERROR_MESSAGE } from '../errors';
 import { getQueryParamString, setParamIfDefined } from '../utils';
 import { logger } from '../utils/logger';
+import { SpotterExperienceVersion } from './spotter-utils';
 import { TsEmbed } from './ts-embed';
 
 /**
@@ -184,6 +185,22 @@ export interface DataAppEmbedViewConfig {
      * ```
      */
     runtimeParameters?: RuntimeParameter[];
+    /**
+     * The Spotter experience version to load for the Spotter panel shown
+     * within this embed. Without it the App shows no Spotter panel, whatever
+     * the ThoughtSpot instance is set to.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+     * });
+     * ```
+     */
+    spotterExperienceVersion?: SpotterExperienceVersion;
 }
 
 /**
@@ -269,6 +286,11 @@ export class DataAppEmbed extends TsEmbed {
     protected getEmbedParamsObject() {
         const params = this.getBaseQueryParams();
         setParamIfDefined(params, Param.HideDataAppHeader, this.viewConfig.hideDataAppHeader, true);
+        setParamIfDefined(
+            params,
+            Param.SpotterExperienceVersion,
+            this.viewConfig.spotterExperienceVersion,
+        );
         return params;
     }
 

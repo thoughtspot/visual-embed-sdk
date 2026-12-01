@@ -1,4 +1,5 @@
 import { DataAppEmbed } from './data-app';
+import { SpotterExperienceVersion } from './spotter-utils';
 import { TsEmbed } from './ts-embed';
 import * as authInstance from '../auth';
 import * as processTriggerInstance from '../utils/processTrigger';
@@ -99,6 +100,23 @@ describe('DataAppEmbed', () => {
         const initData = await (embed as any).getAppInitData();
         expect(initData.runtimeFilterParams).toBe('col1=Region&op1=IN&val1=West&val1=East');
         expect(initData.runtimeParameterParams).toBe('param1=Discount&paramVal1=10');
+    });
+
+    it('sends the Spotter experience version the host opted in to', async () => {
+        const embed = new DataAppEmbed(getRootEl(), {
+            dataAppId: 'app-1',
+            spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+        });
+        await embed.render();
+        expect(new URL(getIFrameSrc()).searchParams.get('spotterExperienceVersion')).toBe(
+            SpotterExperienceVersion.SPOTTER_2026_11,
+        );
+    });
+
+    it('sends no Spotter experience version when the host does not opt in', async () => {
+        const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+        await embed.render();
+        expect(new URL(getIFrameSrc()).searchParams.has('spotterExperienceVersion')).toBe(false);
     });
 
     it('ignores fullHeight with a warning', () => {
