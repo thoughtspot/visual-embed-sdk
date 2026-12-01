@@ -1,4 +1,5 @@
 import { DataAppEmbed } from './data-app';
+import { TsEmbed } from './ts-embed';
 import * as authInstance from '../auth';
 import { init } from '../index';
 import {
@@ -247,6 +248,69 @@ describe('DataAppEmbed', () => {
                 { name: 'Regional sales' },
                 undefined,
             );
+        });
+    });
+
+    describe('navigateToDataApp', () => {
+        it('navigates to the App and keeps the filters and parameters', async () => {
+            const embed = new DataAppEmbed(getRootEl(), {
+                dataAppId: 'app-1',
+                runtimeFilters: [{ columnName: 'Region', operator: RuntimeFilterOp.EQ, values: ['West'] }],
+            });
+            await embed.render();
+            const trigger = jest.spyOn(embed as any, 'trigger').mockResolvedValue(undefined);
+
+            await embed.navigateToDataApp('app/2');
+
+            // Like navigateToLiveboard(): Navigate only, no UpdateEmbedParams.
+            expect(trigger).toHaveBeenCalledTimes(1);
+            expect(trigger).toHaveBeenCalledWith(HostEvent.Navigate, 'embed/insights/apps/app%2F2');
+            expect((embed as any).viewConfig.runtimeFilters).toHaveLength(1);
+        });
+
+        it('opens a shown pre-render\'s App once its filters and parameters apply', async () => {
+            const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-2' });
+            const navigate = jest.spyOn(embed, 'navigateToDataApp').mockResolvedValue(undefined);
+            let applyParams: () => void = () => undefined;
+            const base = jest
+                .spyOn(TsEmbed.prototype as any, 'beforePrerenderVisible')
+                .mockImplementation(function (this: any) {
+                    this.preRenderParamsApplied = new Promise<void>((resolve) => {
+                        applyParams = resolve;
+                    });
+                });
+            embed.isEmbedContainerLoaded = true;
+
+            (embed as any).beforePrerenderVisible();
+            await Promise.resolve();
+            expect(navigate).not.toHaveBeenCalled();
+
+            applyParams();
+            await (embed as any).preRenderParamsApplied;
+            await Promise.resolve();
+            expect(navigate).toHaveBeenCalledWith('app-2');
+            base.mockRestore();
+        });
+
+        it('renders the App when the embed is not rendered yet', async () => {
+            const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+            await embed.navigateToDataApp('app-2');
+            expect(getIFrameSrc()).toContain('#/embed/insights/apps/app-2');
+        });
+
+        it('raises a validation error instead of navigating without an App id', async () => {
+            const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+            await embed.render();
+            const handleError = jest.spyOn(embed as any, 'handleError').mockImplementation(() => undefined);
+            const trigger = jest.spyOn(embed as any, 'trigger').mockResolvedValue(undefined);
+
+            await embed.navigateToDataApp('');
+
+            expect(handleError).toHaveBeenCalledWith(
+                expect.objectContaining({ code: EmbedErrorCodes.DATA_APP_ID_MISSING }),
+            );
+            expect(trigger).not.toHaveBeenCalled();
+            expect((embed as any).viewConfig.dataAppId).toBe('app-1');
         });
     });
 });

@@ -397,6 +397,45 @@ export interface SpotterUsageLimitUpgradePayload extends EmbedEventPayloadBase {
     status: SpotterUsageLimitStatus;
 }
 
+/**
+ * {@link EmbedEvent.TileClick} and {@link EmbedEvent.TileLoad}: a tile of the
+ * App open in `DataAppEmbed`.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTilePayload extends EmbedEventPayloadBase {
+    /** ID of the App the tile belongs to. */
+    appId: string;
+    /** The tile's ID, unique within the App. */
+    tileId: string;
+}
+
+/**
+ * A ThoughtSpot Model or a connector named in {@link DataAppTileErrorPayload}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTileSource {
+    /** The source's name. */
+    name: string;
+}
+
+/**
+ * {@link EmbedEvent.TileError}: a tile whose data failed to load, with what
+ * the App knows about the failure.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTileErrorPayload extends DataAppTilePayload {
+    /** Error code, for example `connector.not_connected`. */
+    errorCode?: string;
+    /** The error's kind, for example `auth`, `timeout` or `not_found`. */
+    category?: string;
+    /** The message the tile shows, at most 240 characters. */
+    message?: string;
+    /** The ThoughtSpot Models behind the failure; empty when none is named. */
+    thoughtspotSources: DataAppTileSource[];
+    /** The connectors behind the failure; empty when none is named. */
+    connectors: DataAppTileSource[];
+}
+
 // ============================================================================
 // The map — every typed embed event, grouped by domain.
 // ============================================================================
@@ -496,6 +535,11 @@ export interface EmbedEventDataExtension {
 
     // --- Spotter usage ---
     [EmbedEvent.SpotterUsageLimitUpgrade]: SpotterUsageLimitUpgradePayload;
+
+    // --- Apps ---
+    [EmbedEvent.TileClick]: DataAppTilePayload;
+    [EmbedEvent.TileLoad]: DataAppTilePayload;
+    [EmbedEvent.TileError]: DataAppTileErrorPayload;
 }
 
 // ============================================================================

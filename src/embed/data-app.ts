@@ -5,6 +5,7 @@ import {
     EmbedErrorCodes,
     EmbedErrorSeverity,
     ErrorDetailsTypes,
+    HostEvent,
     Param,
     RuntimeFilter,
     RuntimeParameter,
@@ -248,7 +249,7 @@ export class DataAppEmbed extends TsEmbed {
      * The URL of the App page, on the blink-v2 shell.
      */
     public getIframeSrc(): string {
-        const path = `embed/insights/apps/${encodeURIComponent(this.viewConfig.dataAppId)}`;
+        const path = this.getDataAppPath(this.viewConfig.dataAppId);
         return `${this.getRootIframeSrc()}/${path}${this.getThoughtSpotPostUrlParams()}`;
     }
 
@@ -271,20 +272,66 @@ export class DataAppEmbed extends TsEmbed {
         return params;
     }
 
+    private getDataAppPath(dataAppId: string): string {
+        return `embed/insights/apps/${encodeURIComponent(dataAppId)}`;
+    }
+
+    private reportMissingDataAppId(): void {
+        this.handleError({
+            errorType: ErrorDetailsTypes.VALIDATION_ERROR,
+            message: ERROR_MESSAGE.DATA_APP_ID_MISSING,
+            code: EmbedErrorCodes.DATA_APP_ID_MISSING,
+            severity: EmbedErrorSeverity.SEV1,
+            error: ERROR_MESSAGE.DATA_APP_ID_MISSING,
+        });
+    }
+
     public async render(): Promise<DataAppEmbed> {
         if (!this.viewConfig.dataAppId) {
-            this.handleError({
-                errorType: ErrorDetailsTypes.VALIDATION_ERROR,
-                message: ERROR_MESSAGE.DATA_APP_ID_MISSING,
-                code: EmbedErrorCodes.DATA_APP_ID_MISSING,
-                severity: EmbedErrorSeverity.SEV1,
-                error: ERROR_MESSAGE.DATA_APP_ID_MISSING,
-            });
+            this.reportMissingDataAppId();
             return this;
         }
 
         await super.render();
         await this.renderIFrame(this.getIframeSrc());
         return this;
+    }
+
+    /**
+     * Opens another App in this embed, without reloading the frame.
+     *
+     * Like `navigateToLiveboard()`, this changes only the App: the runtime
+     * filters and runtime parameters stay as they are.
+     * @param dataAppId - ID of the App to open.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.navigateToDataApp('<app-id>');
+     * ```
+     */
+    public async navigateToDataApp(dataAppId: string): Promise<void> {
+        if (!dataAppId) {
+            this.reportMissingDataAppId();
+            return;
+        }
+        this.viewConfig.dataAppId = dataAppId;
+        if (this.isRendered) {
+            // Not awaited: the App page never answers Navigate.
+            this.trigger(HostEvent.Navigate, this.getDataAppPath(dataAppId));
+        } else if (this.getPreRenderConfig().id) {
+            this.preRender(true);
+        } else {
+            await this.render();
+        }
+    }
+
+    protected beforePrerenderVisible(): void {
+        super.beforePrerenderVisible();
+        this.executeAfterEmbedContainerLoaded(async () => {
+            // Wait for this config's filters and parameters, so the App opens
+            // under them.
+            await this.preRenderParamsApplied;
+            this.navigateToDataApp(this.viewConfig.dataAppId);
+        });
     }
 }

@@ -4772,6 +4772,62 @@ export enum EmbedEvent {
      * @version SDK: 1.49.0 | ThoughtSpot Cloud: 26.6.0.cl
      */
     RefreshLiveboardBrowserCache = 'refreshLiveboardBrowserCache',
+    /**
+     * Emitted when the user clicks inside a tile of the App open in
+     * `DataAppEmbed`. The tile's own click behavior, such as a cross-filter
+     * or a drill, runs as usual.
+     *
+     * Only tiles that the App wraps in a tile component send tile events;
+     * Apps built before tile support send none.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileClick, (payload) => {
+     *     console.log('Tile clicked', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileClick = 'TileClick',
+    /**
+     * Emitted when a tile of the App open in `DataAppEmbed` has its data and
+     * paints it. Sent once per tile per load, and again when a refresh, a
+     * filter change or an input change runs the tile again.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileLoad, (payload) => {
+     *     console.log('Tile loaded', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileLoad = 'TileLoad',
+    /**
+     * Emitted when the data of a tile in the App open in `DataAppEmbed`
+     * fails to load. Sent once per tile: a failed step that feeds three tiles
+     * sends three events. `thoughtspotSources` and `connectors` name what the
+     * failing step reads, and are empty when nothing is named.
+     *
+     * Payload: {@link DataAppTileErrorPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileError, (payload) => {
+     *     const { tileId, errorCode, connectors } = payload.data;
+     *     console.warn('Tile failed', tileId, errorCode, connectors);
+     * });
+     * ```
+     */
+    TileError = 'TileError',
 }
 
 /**
@@ -11241,6 +11297,11 @@ export enum ContextType {
      * Other context for any other generic page.
      */
     Other = 'other',
+    /**
+     * The App open in `DataAppEmbed`.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     */
+    DataApp = 'dataApp',
 }
 
 export interface DefaultAppInitData {
