@@ -2996,7 +2996,7 @@ export enum EmbedEvent {
      * For more information, see https://developers.thoughtspot.com/docs/events-app-integration#errorType
      *
      * **In `DataAppEmbed`**, a refused `UpdateRuntimeFilters`,
-     * `UpdateParameters` or `UpdateDataAppControls` is emitted with
+     * `UpdateParameters`, or `UpdateDataAppControls` call is emitted with
      * `{ dataAppId, errorType, code, message, error: { message } }`:
      * - `errorType` is `VALIDATION_ERROR` when ThoughtSpot refuses the call,
      *   or `API` when the App refuses it.
@@ -3235,9 +3235,9 @@ export enum EmbedEvent {
     DataAppRendered = 'DataAppRendered',
     /**
      * Emitted when the App in `DataAppEmbed` is open: its frame has been
-     * drawn and its session on ThoughtSpot has started. From here on the App
-     * takes host events that change it: `UpdateRuntimeFilters`,
-     * `UpdateParameters` and `UpdateDataAppControls` are refused until then.
+     * drawn and its session on ThoughtSpot has started. From here on, the App
+     * accepts host events that change it; calls to `UpdateRuntimeFilters`,
+     * `UpdateParameters`, and `UpdateDataAppControls` are refused until then.
      *
      * It comes again for every new session of the App, for example after a
      * reload or a retry. It does not wait for the App's tiles or their data.
@@ -5163,8 +5163,8 @@ export enum HostEvent {
      *   the filters on to the App.
      * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
      *   with the `code` `UPDATE_RUNTIME_FILTERS_VALIDATION`, and does not
-     *   reject: for an empty list, no filter with a column name, or no App
-     *   session open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     *   reject (for example, when the list is empty, no filter has a column name,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
      * - When the App takes them, {@link EmbedEvent.DataAppRuntimeFiltersChanged}
      *   carries every filter now in force.
      * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
@@ -6892,9 +6892,9 @@ export enum HostEvent {
      * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
      *   the hidden parameters on to the App.
      * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
-     *   with the `code` `UPDATE_PARAMETERS_VALIDATION`, and does not reject:
-     *   for no hidden parameter with a name and a value, or no App session
-     *   open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     *   with the `code` `UPDATE_PARAMETERS_VALIDATION`, and does not reject
+     *   (for example, when there is no hidden parameter with a name and a value,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
      * - When the App takes them,
      *   {@link EmbedEvent.DataAppRuntimeParametersChanged} carries every
      *   parameter now in force.
@@ -7761,9 +7761,9 @@ export enum HostEvent {
      *
      * Otherwise the promise resolves with
      * `{ success: false, errorType, code, message }`, with the `code`
-     * `UPDATE_DATA_APP_CONTROLS_VALIDATION`, and does not reject: for a bad
-     * payload, no entry with a string `id` and a `value`, or no App session
-     * open yet. Send it after {@link EmbedEvent.DataAppReady}.
+     * `UPDATE_DATA_APP_CONTROLS_VALIDATION`, and does not reject (for example,
+     * when the payload is invalid, has no entry with a string `id` and a `value`,
+     * or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
      *
      * When the App refuses a value, for example because the control ID is
      * unknown, {@link EmbedEvent.Error} is emitted with the `errorType` `API`.
@@ -7800,9 +7800,9 @@ export enum HostEvent {
      * when the App reloads.
      *
      * The promise returned by `trigger` resolves with `{ success: true }`
-     * when the name is shown. When the name can't be set, the header does
-     * not change and the promise rejects with a message: `name` is not a
-     * string, is empty or only white space, or no App is open yet.
+     * when the name is shown. When the name cannot be set, the header does
+     * not change and the promise rejects with a message (for example, when `name`
+     * is not a string, is empty or contains only whitespace, or no App is open yet).
      *
      * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
      * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
