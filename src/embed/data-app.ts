@@ -4,6 +4,7 @@ import {
     DisabledActionReasonMap,
     EmbedErrorCodes,
     EmbedErrorSeverity,
+    EmbedEvent,
     ErrorDetailsTypes,
     HostEvent,
     Param,
@@ -274,7 +275,7 @@ export class DataAppEmbed extends TsEmbed {
      * Host event validation errors always reach `EmbedEvent.Error`: the App
      * has no host events v1 behaviour to keep.
      */
-    protected shouldSkipEvent(): boolean {
+    protected shouldSkipEvent(eventType: EmbedEvent, data: any): boolean {
         return false;
     }
 
