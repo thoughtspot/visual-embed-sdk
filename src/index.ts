@@ -163,6 +163,8 @@ import {
     SharePersonalizedViewRequest,
     DeletePersonalizedViewRequest,
     SetPersonalizedViewPublicRequest,
+    SavePersonalizedViewRequest,
+    RenamePersonalizedViewRequest,
     ScheduleEmailRequest,
     NavigateRequest,
     SetActiveTabRequest,
@@ -170,6 +172,7 @@ import {
 } from './contracts/host-event-contracts';
 import type {
     LiveboardRenderedData,
+    DataAppRenderedData,
     LiveboardVizInfo,
     LiveboardGroupInfo,
     LiveboardRenderedTabInfo,
@@ -354,6 +357,8 @@ export {
     SharePersonalizedViewRequest,
     DeletePersonalizedViewRequest,
     SetPersonalizedViewPublicRequest,
+    SavePersonalizedViewRequest,
+    RenamePersonalizedViewRequest,
     ScheduleEmailRequest,
     NavigateRequest,
     SetActiveTabRequest,
@@ -410,6 +415,7 @@ export {
     UpdateFiltersFilterParam,
     UpdateFiltersPayload,
     LiveboardRenderedData,
+    DataAppRenderedData,
     LiveboardVizInfo,
     LiveboardGroupInfo,
     LiveboardRenderedTabInfo,
