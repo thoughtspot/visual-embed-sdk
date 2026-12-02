@@ -339,7 +339,8 @@ export class DataAppEmbed extends TsEmbed {
         this.viewConfig.dataAppId = dataAppId;
         if (this.isRendered) {
             // Not awaited: the App page never answers Navigate.
-            this.trigger(HostEvent.Navigate, this.getDataAppPath(dataAppId));
+            this.trigger(HostEvent.Navigate, this.getDataAppPath(dataAppId))
+                .catch((error) => logger.warn('Could not navigate to the App', error));
         } else if (this.getPreRenderConfig().id) {
             this.preRender(true);
         } else {
