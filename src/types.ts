@@ -1841,18 +1841,59 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      */
     unresolvedAnswerNoticeText?: string;
     /**
-     * Called when the user opens the Edit window on one of the rendered
-     * answers. The editor needs more room than a chat message usually has, so
-     * by default the renderer then stretches that frame over the whole browser
-     * window and stops the page behind it from scrolling.
+     * Where the user edits an answer after clicking Edit on it.
      *
-     * Return `false` to keep the frame as it is and size it yourself. See also
-     * {@link expandFrameOnEdit}.
+     * - `overlay` (default): the renderer opens a full-window editor on the
+     *   host page, over the chat. Done saves the edit to the conversation
+     *   message and shows it in the answer frame; Discard or the Escape key
+     *   closes the editor and changes nothing. The answer frame keeps its
+     *   size throughout. Style the editor with {@link answerEditorClassNames}
+     *   and change its texts with {@link answerEditorText}.
+     * - `frame`: the editor opens inside the answer frame, and the renderer
+     *   stretches that frame over the whole browser window while it is open.
+     *   See {@link expandFrameOnEdit} and {@link editFrameZIndex}. Use it when
+     *   the host page cannot show an overlay of its own.
+     *
+     * Edit is offered only on ThoughtSpot releases that can save the edit to
+     * the conversation, and only on answers that carry their conversation
+     * and message ids, as answers from the ThoughtSpot MCP server do. Hide
+     * Edit with `hiddenActions: [Action.Edit]` to turn editing off.
+     * @default 'overlay'
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example
      * ```js
      * startAutoMCPFrameRenderer({
-     *   onEditStart: ({ iframe, convId, messageId }) => {
+     *   answerEditMode: 'overlay',
+     *   onEditEnd: ({ status }) => console.log(status),
+     * });
+     * ```
+     */
+    answerEditMode?: AnswerEditMode;
+    /**
+     * Texts of the editor overlay. See {@link answerEditMode}. Override them
+     * to translate the editor or match your own product voice.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    answerEditorText?: AnswerEditorText;
+    /**
+     * Class names added to the parts of the editor overlay, so a host app can
+     * style it. See {@link answerEditMode}. The overlay has minimal inline
+     * styles of its own and needs no stylesheet.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    answerEditorClassNames?: AnswerEditorClassNames;
+    /**
+     * Called when the user starts editing one of the rendered answers.
+     *
+     * In `frame` mode (see {@link answerEditMode}), return `false` to keep
+     * the frame as it is and size it yourself. The return value is ignored in
+     * `overlay` mode.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * startAutoMCPFrameRenderer({
+     *   answerEditMode: 'frame',
+     *   onEditStart: ({ iframe }) => {
      *     openMyOwnOverlay(iframe);
      *     return false; // the SDK leaves the frame alone
      *   },
@@ -1862,16 +1903,18 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      */
     onEditStart?: (detail: MCPAnswerEditDetail) => boolean | void;
     /**
-     * Called when the Edit window opened on a rendered answer closes, or when
-     * its frame is removed, reloaded or the renderer is stopped first. By the
-     * time it runs, a frame the renderer stretched is back to its own size.
+     * Called when editing a rendered answer ends: the editor closed, or its
+     * frame was removed or reloaded, or the renderer was stopped first. By
+     * the time it runs, a frame the renderer stretched is back to its own
+     * size.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
-    onEditEnd?: (detail: MCPAnswerEditDetail) => void;
+    onEditEnd?: (detail: MCPAnswerEditEndDetail) => void;
     /**
-     * Stretch a frame over the whole browser window while its Edit window is
-     * open, and put it back when the window closes. Set to `false` to turn
-     * this off for every frame; {@link onEditStart} is still called.
+     * In `frame` mode (see {@link answerEditMode}), stretch a frame over the
+     * whole browser window while its Edit window is open, and put it back
+     * when the window closes. Set to `false` to turn this off for every
+     * frame; {@link onEditStart} is still called.
      *
      * The frame is not stretched when one of its parent elements has a
      * `transform`, `filter`, `contain` or similar style, since `position:
@@ -1882,8 +1925,9 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      */
     expandFrameOnEdit?: boolean;
     /**
-     * `z-index` of a frame while it is stretched for editing. Lower it if
-     * parts of your page, such as toasts, must stay above the editor.
+     * In `frame` mode, the `z-index` of a frame while it is stretched for
+     * editing. Lower it if parts of your page, such as toasts, must stay
+     * above the editor.
      * @default 2147483647
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
@@ -1891,17 +1935,111 @@ export type AutoMCPFrameRendererViewConfig = Omit<
 };
 
 /**
- * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart} and
- * {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
+ * Where the user edits a rendered answer. See
+ * {@link AutoMCPFrameRendererViewConfig.answerEditMode}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export type AnswerEditMode = 'overlay' | 'frame';
+
+/**
+ * Identifies an answer being edited in the editor overlay.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface AnswerEditIds {
+    /** Conversation the answer belongs to. */
+    convId: string;
+    /** Conversation message holding the answer. */
+    messageId: string;
+    /** Answer session. */
+    sessionId: string;
+    /** Generation of the answer session. */
+    genNo: number;
+    /** Agent context session. Missing for SpotQL answers. */
+    acSessionId?: string;
+    /** Generation of the agent context session. */
+    acGenNo?: number;
+}
+
+/**
+ * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart}.
  * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface MCPAnswerEditDetail {
+    /** Where the answer is edited. */
+    mode: AnswerEditMode;
     /** The frame that shows the answer being edited. */
     iframe: HTMLIFrameElement;
     /** Conversation the answer belongs to, when the app sent it. */
     convId?: string;
     /** Conversation message the answer belongs to, when the app sent it. */
     messageId?: string;
+    /**
+     * The answer as it was when the user clicked Edit. Set in `overlay`
+     * mode only.
+     */
+    answer?: AnswerEditIds;
+}
+
+/**
+ * Passed to {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
+    /**
+     * How the edit ended. Set in `overlay` mode only.
+     * - `saved`: the edit was saved to the conversation message.
+     * - `unchanged`: the user clicked Done without changing anything, so
+     *   nothing was saved.
+     * - `discarded`: the user discarded the edit, or the renderer was stopped
+     *   while the editor was open.
+     */
+    status?: 'saved' | 'unchanged' | 'discarded';
+    /** The saved answer. Set only when `status` is `saved`. */
+    editedAnswer?: AnswerEditIds;
+}
+
+/**
+ * Texts of the editor overlay.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface AnswerEditorText {
+    /** @default 'Edit answer' */
+    title?: string;
+    /** @default 'Done' */
+    done?: string;
+    /** @default 'Discard' */
+    discard?: string;
+    /** @default 'Loading the editor...' */
+    loading?: string;
+    /** @default 'Saving...' */
+    saving?: string;
+    /** @default 'The editor could not be loaded.' */
+    loadError?: string;
+    /** @default 'Your changes could not be saved. Try again.' */
+    saveError?: string;
+}
+
+/**
+ * Class names added to the parts of the editor overlay.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface AnswerEditorClassNames {
+    /** The full-window overlay. */
+    overlay?: string;
+    /** The header bar holding the title and buttons. */
+    header?: string;
+    /** The title in the header. */
+    title?: string;
+    /** The status text in the header (saving, save error). */
+    status?: string;
+    /** The Done button. */
+    done?: string;
+    /** The Discard button. */
+    discard?: string;
+    /** The area holding the editor frame. */
+    body?: string;
+    /** The loading and load error message over the editor frame. */
+    message?: string;
 }
 
 /**
@@ -7979,6 +8117,16 @@ export enum Param {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     McpAnswerEditSupported = 'mcpAnswerEditSupported',
+    /**
+     * Added by the auto frame renderer in `overlay` edit mode (see
+     * {@link AutoMCPFrameRendererViewConfig.answerEditMode}), only together
+     * with {@link Param.McpAnswerEditSupported}. Tells the answer frame that
+     * the host page edits the answer, so Edit only fires
+     * {@link EmbedEvent.Edit} and does not open the editor in the frame.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpHostEdit = 'tsmcpHostEdit',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',

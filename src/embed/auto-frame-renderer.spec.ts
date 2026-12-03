@@ -1,5 +1,7 @@
 import { startAutoMCPFrameRenderer, HiddenActionItemByDefaultForMCPAnswers } from './auto-frame-renderer';
-import { Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param } from '../types';
+import {
+    Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, HostEvent, InterceptedApiType, Param,
+} from '../types';
 import { init } from '../index';
 import { logger } from '../utils/logger';
 import * as authInstance from '../auth';
@@ -1424,7 +1426,7 @@ describe('startAutoMCPFrameRenderer', () => {
                     frames.push(iframe);
                 });
 
-            observer = startAutoMCPFrameRenderer(viewConfig);
+            observer = startAutoMCPFrameRenderer({ answerEditMode: 'frame', ...viewConfig });
             for (let i = 0; i < count; i++) {
                 const source = document.createElement('iframe');
                 source.src = TSMCP_SRC;
@@ -1499,12 +1501,12 @@ describe('startAutoMCPFrameRenderer', () => {
             const frames = await renderFrames({ onEditStart, onEditEnd });
 
             openEdit(frames[0]);
-            expect(onEditStart).toHaveBeenCalledWith({ iframe: frames[0], ...ids });
+            expect(onEditStart).toHaveBeenCalledWith({ mode: 'frame', iframe: frames[0], ...ids });
             expect(onEditEnd).not.toHaveBeenCalled();
 
             closeEdit(frames[0]);
             expect(onEditEnd).toHaveBeenCalledTimes(1);
-            expect(onEditEnd).toHaveBeenCalledWith({ iframe: frames[0], ...ids });
+            expect(onEditEnd).toHaveBeenCalledWith({ mode: 'frame', iframe: frames[0], ...ids });
         });
 
         test('does nothing on close without an open', async () => {
@@ -1699,13 +1701,404 @@ describe('startAutoMCPFrameRenderer', () => {
 
         test('keeps the edit options out of the frame URL', async () => {
             const src = await captureRenderedSrc({
+                answerEditMode: 'frame',
+                answerEditorText: { title: 'T' },
+                answerEditorClassNames: { overlay: 'o' },
                 onEditStart: () => false,
                 onEditEnd: () => undefined,
                 expandFrameOnEdit: false,
                 editFrameZIndex: 5,
             });
 
-            expect(src).not.toMatch(/onEdit|expandFrameOnEdit|editFrameZIndex/);
+            expect(src).not.toMatch(
+                /onEdit|expandFrameOnEdit|editFrameZIndex|answerEditMode|answerEditor/,
+            );
+        });
+
+        test('ignores Edit events in frame mode', async () => {
+            const [frame] = await renderFrames();
+            postMessageToParent(frame.contentWindow, {
+                type: EmbedEvent.Edit,
+                data: { ...ids, sessionId: 's1', genNo: 3 },
+                status: 'end',
+            });
+            await new Promise((r) => setTimeout(r, 50));
+
+            expect(document.querySelector('[role="dialog"]')).toBeNull();
+        });
+
+        test('does not tell the frame the host edits in frame mode', async () => {
+            const src = await captureRenderedSrc({ answerEditMode: 'frame' });
+
+            expect(new URL(src).searchParams.get(Param.TsmcpHostEdit)).toBeNull();
+            expect(new URL(src).searchParams.get(Param.McpAnswerEditSupported)).toBe('true');
+        });
+    });
+
+    // ─── answer editor overlay
+    // ────────────────────────────────────────────────
+
+    describe('answer editor overlay', () => {
+        const ANSWER_SRC =
+            `https://${thoughtSpotHost}/v2/?${Param.Tsmcp}=true&tsmcpConvId=conv-1&tsmcpMessageId=msg-1`
+            + '#/embed/conv-assist-answer?sessionId=s1&genNo=2&acSessionId=ac1&acGenNo=1';
+
+        const EDIT_DATA = {
+            convId: 'conv-1',
+            messageId: 'msg-1',
+            vizId: 'viz-1',
+            sessionId: 's1',
+            genNo: 3,
+            acSessionId: 'ac1',
+            acGenNo: 2,
+        };
+
+        /** Embeds rendered so far, with the src each one got. */
+        let embeds: { embed: any; src: string }[];
+        let triggerSpy: jest.SpyInstance;
+        let fetchMock: jest.SpyInstance;
+        let editedSession: any;
+        let observer: MutationObserver;
+
+        const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+        const overlay = () => document.querySelector('[role="dialog"]') as HTMLDivElement | null;
+        const chart = () => embeds[0];
+        const editor = () => embeds[1];
+        const buttons = () => Array.from(overlay()!.querySelectorAll('button'));
+        const doneButton = () => buttons()[1];
+        const discardButton = () => buttons()[0];
+
+        beforeEach(() => {
+            embeds = [];
+            editedSession = {
+                sessionId: 's1',
+                genNo: 5,
+                acSession: { sessionId: 'ac1', genNo: 3 },
+            };
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    const iframe = document.createElement('iframe');
+                    iframe.src = src;
+                    this.setIframeElement(iframe);
+                    this.handleInsertionIntoDOM(iframe);
+                    this.subscribeToMessageEvents();
+                    embeds.push({ embed: this, src });
+                });
+            triggerSpy = jest.spyOn(TsEmbed.prototype, 'trigger')
+                .mockImplementation(async (type: any) => (
+                    type === HostEvent.GetAnswerSession ? { session: editedSession } : null
+                ) as any);
+            fetchMock = jest.spyOn(global, 'fetch')
+                .mockResolvedValue({ ok: true, status: 204 } as any);
+        });
+
+        afterEach(() => {
+            observer?.disconnect();
+            triggerSpy.mockRestore();
+            fetchMock.mockRestore();
+            document.body.style.overflow = '';
+        });
+
+        /** Renders one answer frame with the overlay editor on. */
+        async function renderAnswer(viewConfig: AutoMCPFrameRendererViewConfig = {}) {
+            observer = startAutoMCPFrameRenderer(viewConfig);
+            const iframe = document.createElement('iframe');
+            iframe.src = ANSWER_SRC;
+            document.body.appendChild(iframe);
+            await tick();
+        }
+
+        /**
+         * Fires Edit from the answer frame, the way the app does, and then
+         * Load from the editor unless `load` is false.
+         */
+        async function clickEdit(data: any = EDIT_DATA, { load = true } = {}) {
+            postMessageToParent(chart().embed.iFrame.contentWindow, {
+                type: EmbedEvent.Edit,
+                data,
+                status: 'end',
+            });
+            await tick();
+            if (load && embeds[1]) {
+                editor().embed.executeCallbacks(EmbedEvent.Load, {});
+            }
+        }
+
+        test('tells the answer frame the host edits, by default', async () => {
+            await renderAnswer();
+
+            const url = new URL(chart().src);
+            expect(url.searchParams.get(Param.TsmcpHostEdit)).toBe('true');
+            expect(url.searchParams.get(Param.McpAnswerEditSupported)).toBe('true');
+            // Still hidden by default, for releases that cannot save edits.
+            expect(JSON.parse(url.searchParams.get(Param.HideActions)!)).toContain(Action.Edit);
+        });
+
+        test('does not tell the answer frame the host edits when the host hid Edit', async () => {
+            await renderAnswer({ hiddenActions: [Action.Edit] });
+
+            const url = new URL(chart().src);
+            expect(url.searchParams.get(Param.TsmcpHostEdit)).toBeNull();
+            expect(url.searchParams.get(Param.McpAnswerEditSupported)).toBeNull();
+        });
+
+        test('does not tell the answer frame the host edits when the source frame hid Edit', async () => {
+            observer = startAutoMCPFrameRenderer();
+            const iframe = document.createElement('iframe');
+            iframe.src = ANSWER_SRC.replace('&tsmcpConvId', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}&tsmcpConvId`);
+            document.body.appendChild(iframe);
+            await tick();
+
+            const url = new URL(chart().src);
+            expect(url.searchParams.get(Param.TsmcpHostEdit)).toBeNull();
+            expect(url.searchParams.get(Param.McpAnswerEditSupported)).toBeNull();
+        });
+
+        test('opens the editor over the page on Edit', async () => {
+            const onEditStart = jest.fn();
+            await renderAnswer({ onEditStart });
+            await clickEdit(EDIT_DATA, { load: false });
+
+            const root = overlay()!;
+            expect(root.parentElement).toBe(document.body);
+            expect(root.style.position).toBe('fixed');
+            expect(document.body.style.overflow).toBe('hidden');
+            expect(root.textContent).toContain('Loading the editor...');
+
+            const editorUrl = new URL(editor().src);
+            const [route, query] = editorUrl.hash.slice(1).split('?');
+            expect(route).toBe('/embed/conv-assist-answer-edit');
+            expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+                sessionId: 's1',
+                genNo: '3',
+                acSessionId: 'ac1',
+                acGenNo: '2',
+                convId: 'conv-1',
+                messageId: 'msg-1',
+            });
+            const hidden = JSON.parse(editorUrl.searchParams.get(Param.HideActions)!);
+            expect(hidden).toEqual(expect.arrayContaining([Action.Save, Action.Pin, Action.Share]));
+            expect(root.contains(editor().embed.iFrame)).toBe(true);
+
+            expect(onEditStart).toHaveBeenCalledWith({
+                mode: 'overlay',
+                iframe: chart().embed.iFrame,
+                convId: 'conv-1',
+                messageId: 'msg-1',
+                answer: {
+                    convId: 'conv-1',
+                    messageId: 'msg-1',
+                    sessionId: 's1',
+                    genNo: 3,
+                    acSessionId: 'ac1',
+                    acGenNo: 2,
+                },
+            });
+        });
+
+        test('hides the loading message and enables Done once the editor loads', async () => {
+            await renderAnswer();
+            await clickEdit(EDIT_DATA, { load: false });
+            expect(doneButton().disabled).toBe(true);
+
+            // The innermost element with the text; its parent has it too.
+            const message = Array.from(overlay()!.querySelectorAll('div'))
+                .filter((el) => el.textContent === 'Loading the editor...')
+                .pop()!;
+            expect(message.style.display).not.toBe('none');
+
+            editor().embed.executeCallbacks(EmbedEvent.Load, {});
+
+            expect(message.style.display).toBe('none');
+            expect(doneButton().disabled).toBe(false);
+        });
+
+        test('shows an error when the editor fails to load', async () => {
+            await renderAnswer();
+            await clickEdit(EDIT_DATA, { load: false });
+
+            editor().embed.executeCallbacks(EmbedEvent.Error, {});
+
+            expect(overlay()!.textContent).toContain('The editor could not be loaded.');
+            expect(doneButton().disabled).toBe(true);
+        });
+
+        test('does not open without the conversation ids', async () => {
+            await renderAnswer();
+            await clickEdit({ ...EDIT_DATA, messageId: undefined });
+
+            expect(overlay()).toBeNull();
+            expect(embeds).toHaveLength(1);
+        });
+
+        test('Done saves the edit and shows it in the answer frame', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ onEditEnd });
+            const chartFrame = chart().embed.iFrame as HTMLIFrameElement;
+            await clickEdit();
+
+            doneButton().click();
+            await tick();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const [url, request] = fetchMock.mock.calls[0];
+            expect(url).toBe(`http://${thoughtSpotHost}/conversation/v2/conv-1/message/msg-1/update`);
+            expect(request.method).toBe('POST');
+            expect(JSON.parse(request.body)).toEqual({
+                type: 'TS_ANSWER',
+                data: { session_id: 's1', gen_no: 5 },
+            });
+
+            expect(overlay()).toBeNull();
+            expect(document.body.style.overflow).toBe('');
+            // Same frame, new hash.
+            expect(chart().embed.iFrame).toBe(chartFrame);
+            const hash = chartFrame.src.split('#')[1];
+            const [route, query] = hash.split('?');
+            expect(route).toBe('/embed/conv-assist-answer');
+            expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+                sessionId: 's1',
+                genNo: '5',
+                acSessionId: 'ac1',
+                acGenNo: '3',
+            });
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({
+                status: 'saved',
+                editedAnswer: expect.objectContaining({ sessionId: 's1', genNo: 5, acGenNo: 3 }),
+            }));
+        });
+
+        test('Done saves nothing when the answer did not change', async () => {
+            const onEditEnd = jest.fn();
+            editedSession = { sessionId: 's1', genNo: 3, acSession: { sessionId: 'ac1', genNo: 2 } };
+            await renderAnswer({ onEditEnd });
+            const srcBefore = chart().embed.iFrame.src;
+            await clickEdit();
+
+            doneButton().click();
+            await tick();
+
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(overlay()).toBeNull();
+            expect(chart().embed.iFrame.src).toBe(srcBefore);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'unchanged' }));
+        });
+
+        test('keeps the editor open with an error when the save fails', async () => {
+            const onEditEnd = jest.fn();
+            fetchMock.mockResolvedValue({ ok: false, status: 500 } as any);
+            await renderAnswer({ onEditEnd });
+            const srcBefore = chart().embed.iFrame.src;
+            await clickEdit();
+
+            doneButton().click();
+            await tick();
+
+            expect(overlay()).not.toBeNull();
+            expect(overlay()!.textContent).toContain('Your changes could not be saved. Try again.');
+            expect(doneButton().disabled).toBe(false);
+            expect(discardButton().disabled).toBe(false);
+            expect(chart().embed.iFrame.src).toBe(srcBefore);
+            expect(onEditEnd).not.toHaveBeenCalled();
+        });
+
+        test('keeps the editor open when it cannot report its session', async () => {
+            editedSession = undefined;
+            await renderAnswer();
+            await clickEdit();
+
+            doneButton().click();
+            await tick();
+
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(overlay()!.textContent).toContain('Your changes could not be saved. Try again.');
+        });
+
+        test('Discard closes the editor and changes nothing', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ onEditEnd });
+            const srcBefore = chart().embed.iFrame.src;
+            await clickEdit();
+
+            discardButton().click();
+
+            expect(overlay()).toBeNull();
+            expect(document.body.style.overflow).toBe('');
+            expect(triggerSpy).not.toHaveBeenCalledWith(HostEvent.GetAnswerSession, expect.anything());
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(chart().embed.iFrame.src).toBe(srcBefore);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+        });
+
+        test('Escape discards', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ onEditEnd });
+            await clickEdit();
+
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+            expect(overlay()).toBeNull();
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+        });
+
+        test('ignores a second Edit while the editor is open', async () => {
+            await renderAnswer();
+            await clickEdit();
+            await clickEdit();
+
+            expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+            expect(embeds).toHaveLength(2);
+        });
+
+        test('still saves when the answer frame was removed meanwhile', async () => {
+            await renderAnswer();
+            await clickEdit();
+            const chartFrame = chart().embed.iFrame as HTMLIFrameElement;
+            const srcBefore = chartFrame.src;
+            chartFrame.remove();
+
+            doneButton().click();
+            await tick();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(overlay()).toBeNull();
+            expect(chartFrame.src).toBe(srcBefore);
+        });
+
+        test('stopping the renderer closes the editor without saving', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ onEditEnd });
+            await clickEdit();
+
+            observer.disconnect();
+
+            expect(overlay()).toBeNull();
+            expect(document.body.style.overflow).toBe('');
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+        });
+
+        test('uses the given texts and class names', async () => {
+            await renderAnswer({
+                answerEditorText: { done: 'Save edit', discard: 'Cancel' },
+                answerEditorClassNames: { overlay: 'my-overlay', done: 'my-done' },
+            });
+            await clickEdit();
+
+            expect(overlay()!.className).toBe('my-overlay');
+            expect(doneButton().textContent).toBe('Save edit');
+            expect(doneButton().className).toBe('my-done');
+            expect(discardButton().textContent).toBe('Cancel');
+        });
+
+        test('never treats the editor frame as a new MCP frame', async () => {
+            await renderAnswer();
+            await clickEdit();
+
+            // The answer frame and the editor; nothing replaced the editor.
+            expect(embeds).toHaveLength(2);
+            expect(overlay()!.contains(editor().embed.iFrame)).toBe(true);
         });
     });
 });

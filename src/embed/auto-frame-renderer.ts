@@ -1,5 +1,14 @@
 import {
-    Action, AutoMCPFrameRendererViewConfig, EmbedEvent, MCPAnswerEditDetail, Param,
+    Action,
+    AnswerEditIds,
+    AnswerEditMode,
+    AutoMCPFrameRendererViewConfig,
+    EmbedEvent,
+    HostEvent,
+    MCPAnswerEditDetail,
+    MCPAnswerEditEndDetail,
+    AnswerEditorClassNames,
+    Param,
 } from "../types";
 import { TsEmbed } from "./ts-embed";
 import { getQueryParamString } from "../utils";
@@ -20,6 +29,38 @@ const CONV_ASSIST_ANSWER_ROUTE = '/embed/conv-assist-answer';
  * hop and its error re-wrapping.
  */
 const CONVERSATION_SERVICE_PATH = '/conversation/v2';
+
+/**
+ * Route of the full-page answer editor the overlay loads. It edits the same
+ * answer session as the in-frame edit modal.
+ */
+const ANSWER_EDITOR_ROUTE = '/embed/conv-assist-answer-edit';
+
+/**
+ * Hidden in the overlay editor so the user cannot save the answer anywhere
+ * else: Done is the only way out with the edit.
+ */
+const ANSWER_EDITOR_HIDDEN_ACTIONS = [
+    Action.Save,
+    Action.SaveAsView,
+    Action.Pin,
+    Action.Share,
+    Action.MakeACopy,
+    Action.EditACopy,
+];
+
+/** How long Done waits for the editor to report its session. */
+const GET_ANSWER_SESSION_TIMEOUT_MS = 15000;
+
+const DEFAULT_ANSWER_EDITOR_TEXT = {
+    title: 'Edit answer',
+    done: 'Done',
+    discard: 'Discard',
+    loading: 'Loading the editor...',
+    saving: 'Saving...',
+    loadError: 'The editor could not be loaded.',
+    saveError: 'Your changes could not be saved. Try again.',
+};
 
 const DEFAULT_STALE_ANSWER_NOTICE =
     'This data may have changed since the last time you had a chat.';
@@ -55,8 +96,8 @@ interface AnswerSessionParams {
  * Edit is hidden here so that a ThoughtSpot release that cannot save an edit
  * made in the frame keeps it hidden. The renderer also sends
  * {@link Param.McpAnswerEditSupported} when the host has not hidden Edit
- * itself; a release that supports editing then shows Edit, grows the frame
- * while the editor is open and saves the edit to the conversation message.
+ * itself; a release that supports editing then shows Edit and saves the edit
+ * to the conversation message.
  *
  * This is a denylist merged into {@link Param.HideActions}; anything not listed
  * here stays visible. It is skipped when the caller supplies a `visibleActions`
@@ -93,14 +134,14 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * session first. If that fails, the frame is replaced with a short text
  * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
  *
- * When the user opens the Edit window on an answer, its frame is stretched
- * over the whole browser window until the window closes. See
- * `onEditStart` and `expandFrameOnEdit` to change this.
+ * When the user clicks Edit on an answer, it is edited in a full-window
+ * editor over the page by default, or in its own frame stretched over the
+ * window. See `answerEditMode`.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
- * returned observer to stop monitoring the DOM. This also puts back a frame
- * that is stretched for editing, and frames already rendered are no longer
- * stretched after it.
+ * returned observer to stop monitoring the DOM. This also ends an edit that
+ * is open, without saving it, and frames already rendered can no longer be
+ * edited after it.
  *
  * @param viewConfig - Optional configuration for the auto-rendered embeds.
  *   Accepts all properties from {@link AutoMCPFrameRendererViewConfig}.
@@ -129,9 +170,17 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
     // The edit options are kept out of the embed config: it can be posted to
     // the frame, and functions cannot be.
     const {
-        onEditStart, onEditEnd, expandFrameOnEdit, editFrameZIndex, ...embedViewConfig
+        answerEditMode,
+        answerEditorText,
+        answerEditorClassNames,
+        onEditStart,
+        onEditEnd,
+        expandFrameOnEdit,
+        editFrameZIndex,
+        ...embedViewConfig
     } = viewConfig;
     const editSession: EditSession = {
+        mode: answerEditMode === 'frame' ? 'frame' : 'overlay',
         onEditStart,
         onEditEnd,
         expandFrame: expandFrameOnEdit !== false,
@@ -139,6 +188,13 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         stopped: false,
         renderers: new Set(),
     };
+    if (editSession.mode === 'overlay') {
+        // One editor for all frames of this call, so only one can be open.
+        editSession.overlay = new AnswerEditorOverlay(embedViewConfig, editSession, {
+            text: { ...DEFAULT_ANSWER_EDITOR_TEXT, ...answerEditorText },
+            classNames: answerEditorClassNames || {},
+        });
+    }
 
     const replaceWithMCPIframe = (iframe: HTMLIFrameElement) => {
         const autoMCPFrameRenderer = new AutoFrameRenderer(embedViewConfig, editSession);
@@ -171,6 +227,7 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         disconnect();
         editSession.stopped = true;
         Array.from(editSession.renderers).forEach((renderer) => renderer.endEdit());
+        editSession.overlay?.close('discarded');
     };
 
     return observer;
@@ -183,6 +240,9 @@ const DEFAULT_EDIT_FRAME_Z_INDEX = 2147483647;
  * {@link startAutoMCPFrameRenderer} call.
  */
 interface EditSession {
+    mode: AnswerEditMode;
+    /** The editor overlay, in `overlay` mode. */
+    overlay?: AnswerEditorOverlay;
     onEditStart?: AutoMCPFrameRendererViewConfig['onEditStart'];
     onEditEnd?: AutoMCPFrameRendererViewConfig['onEditEnd'];
     expandFrame: boolean;
@@ -342,11 +402,15 @@ function collapseFrame(frame?: HTMLIFrameElement) {
  *   Falls back to the conversational-answer route when empty, so a host app
  *   replaying a chat need only supply the conversation identifier.
  */
-function buildAnswerHash(sourceHash: string, resolved: AnswerSessionParams): string {
+function buildAnswerHash(sourceHash: string, resolved: Partial<AnswerSessionParams>): string {
     const withoutHash = (sourceHash || '').replace('#', '');
     const [route, existingQuery] = withoutHash.split('?');
     const params = new URLSearchParams(existingQuery || '');
-    Object.entries(resolved).forEach(([key, value]) => params.set(key, value));
+    Object.entries(resolved).forEach(([key, value]) => {
+        if (value !== undefined) {
+            params.set(key, value);
+        }
+    });
     return `${route || CONV_ASSIST_ANSWER_ROUTE}?${params.toString()}`;
 }
 
@@ -544,10 +608,83 @@ class AutoFrameRenderer extends TsEmbed {
         viewConfig.embedComponentType = 'auto-frame-renderer';
         const container = document.createElement('div');
         super(container, viewConfig);
-        if (editSession) {
+        // Only the chosen mode's events are handled: the app fires Edit in
+        // both modes, and handling it in frame mode would open the overlay
+        // over the editor in the frame.
+        if (editSession?.mode === 'frame') {
             this.on(EmbedEvent.MCPAnswerEditOpen, (payload) => this.startEdit(payload?.data), {}, true);
             this.on(EmbedEvent.MCPAnswerEditClose, () => this.endEdit(), {}, true);
+        } else if (editSession?.overlay) {
+            this.on(EmbedEvent.Edit, (payload) => this.handleEditEvent(payload), { start: false }, true);
         }
+    }
+
+    /**
+     * Opens the editor overlay for this frame's answer. The frame fires both
+     * EditVisualization and Edit for one click; only Edit is handled.
+     */
+    private handleEditEvent(payload: any): void {
+        const session = this.editSession;
+        if (!session?.overlay || session.stopped || !this.iFrame) {
+            return;
+        }
+        const ids = readEditIds(payload?.data ?? payload);
+        if (!ids) {
+            logger.warn('[AutoFrameRenderer] Edit event has no conversation or session ids; not opening the editor.');
+            return;
+        }
+        session.overlay.open(this, this.iFrame, ids);
+    }
+
+    /**
+     * Saves an edited answer to its conversation message, the call Spotter
+     * makes when the user is done editing an answer in a chat.
+     *
+     * @returns Whether the conversation service took the edit.
+     */
+    public async saveEditedAnswer(original: AnswerEditIds, edited: AnswerEditIds): Promise<boolean> {
+        const url = `${this.thoughtSpotHost}${CONVERSATION_SERVICE_PATH}`
+            + `/${encodeURIComponent(original.convId)}`
+            + `/message/${encodeURIComponent(original.messageId)}/update`;
+        try {
+            const response = await tokenizedFetch(url, {
+                credentials: 'include',
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'x-requested-by': 'ThoughtSpot',
+                },
+                body: JSON.stringify({
+                    type: 'TS_ANSWER',
+                    data: { session_id: edited.sessionId, gen_no: edited.genNo },
+                }),
+            });
+            if (!response.ok) {
+                logger.warn(`[AutoFrameRenderer] Saving the edited answer failed: ${response.status}`);
+                return false;
+            }
+            return true;
+        } catch (e) {
+            logger.warn(`[AutoFrameRenderer] Saving the edited answer failed: ${e}`);
+            return false;
+        }
+    }
+
+    /**
+     * Points the answer frame at another session of its answer. Only the
+     * hash changes, so the app inside reloads the answer without reloading
+     * the page. Does nothing once the frame has left the page.
+     */
+    public showAnswerSession(ids: AnswerEditIds): void {
+        if (!this.iFrame?.isConnected) {
+            return;
+        }
+        const src = this.iFrame.src;
+        const hashStart = src.indexOf('#');
+        const base = hashStart === -1 ? src : src.slice(0, hashStart);
+        const hash = hashStart === -1 ? '' : src.slice(hashStart + 1);
+        this.iFrame.src = `${base}#${buildAnswerHash(hash, toAnswerSessionParams(ids))}`;
     }
 
     /**
@@ -561,6 +698,7 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         const detail: MCPAnswerEditDetail = {
+            mode: 'frame',
             iframe: frame,
             convId: ids?.convId,
             messageId: ids?.messageId,
@@ -696,6 +834,14 @@ class AutoFrameRenderer extends TsEmbed {
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
         if (mergedHideActions.length) {
             mergedQueryParams[Param.HideActions] = mergedHideActions;
+        }
+        // Set here, not in the embed params, so it always stays on the URL:
+        // the app reads it from before the hash. Only sent with the edit
+        // marker, so the app never hands Edit to a host that hid it.
+        if (this.editSession?.overlay && mergedQueryParams[Param.McpAnswerEditSupported]) {
+            mergedQueryParams[Param.TsmcpHostEdit] = true;
+        } else {
+            delete mergedQueryParams[Param.TsmcpHostEdit];
         }
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
@@ -891,4 +1037,424 @@ class AutoFrameRenderer extends TsEmbed {
         // Exposed so a host app can style or replace the native tooltip.
         this.iFrame.dataset.tsStaleAnswer = 'true';
     }
+}
+
+/**
+ * Reads the answer ids off an Edit event payload. All but the AC ids are
+ * needed to open the editor and save the edit.
+ *
+ * @returns The ids, or `null` when any required one is missing.
+ */
+function readEditIds(data: any): AnswerEditIds | null {
+    const genNo = Number(data?.genNo);
+    if (
+        typeof data?.convId !== 'string' || !data.convId
+        || typeof data?.messageId !== 'string' || !data.messageId
+        || typeof data?.sessionId !== 'string' || !data.sessionId
+        || !Number.isInteger(genNo)
+    ) {
+        return null;
+    }
+    const acGenNo = Number(data.acGenNo);
+    return {
+        convId: data.convId,
+        messageId: data.messageId,
+        sessionId: data.sessionId,
+        genNo,
+        acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,
+        acGenNo: data.acGenNo !== undefined && Number.isInteger(acGenNo) ? acGenNo : undefined,
+    };
+}
+
+/** The answer route's hash params for these ids; missing AC ids are left out. */
+function toAnswerSessionParams(ids: AnswerEditIds): Partial<AnswerSessionParams> {
+    return {
+        sessionId: ids.sessionId,
+        genNo: String(ids.genNo),
+        acSessionId: ids.acSessionId,
+        acGenNo: ids.acGenNo === undefined ? undefined : String(ids.acGenNo),
+    };
+}
+
+/**
+ * The answer editor inside the overlay. A plain embed of the editor route,
+ * with the renderer's embed and auth params, so it can answer
+ * {@link HostEvent.GetAnswerSession}.
+ */
+class AnswerEditorFrame extends TsEmbed {
+    constructor(container: HTMLElement, viewConfig: AutoMCPFrameRendererViewConfig) {
+        super(container, {
+            ...viewConfig,
+            embedComponentType: 'auto-frame-renderer',
+            frameParams: { ...viewConfig.frameParams, width: '100%', height: '100%' },
+        });
+    }
+
+    /**
+     * Hides the editor's own save, pin and share actions. An integrator's
+     * `visibleActions` allowlist is dropped here, since it could bring them
+     * back.
+     */
+    protected getEmbedParamsObject() {
+        const queryParams = super.getEmbedParamsObject();
+        delete queryParams[Param.VisibleActions];
+        queryParams[Param.HideActions] = unionHideActions(
+            queryParams[Param.HideActions],
+            ANSWER_EDITOR_HIDDEN_ACTIONS,
+        );
+        return queryParams;
+    }
+
+    /** Keeps the observer from ever treating the editor frame as new. */
+    protected handleInsertionIntoDOM(child: string | Node): void {
+        super.handleInsertionIntoDOM(child);
+        if (this.insertedDomEl) {
+            renderedFrames.add(this.insertedDomEl);
+        }
+    }
+
+    /** Loads the editor on the given answer. */
+    public async load(ids: AnswerEditIds): Promise<void> {
+        if (this.shouldWaitForRenderPromise) {
+            await this.isReadyForRenderPromise;
+        }
+        const params = new URLSearchParams();
+        Object.entries({
+            ...toAnswerSessionParams(ids),
+            convId: ids.convId,
+            messageId: ids.messageId,
+        }).forEach(([key, value]) => {
+            if (value !== undefined) {
+                params.set(key, value);
+            }
+        });
+        // Serialized the way the answer frames are.
+        const query = getQueryParamString(this.getUrlQueryParamsObject(), true);
+        const basePath = this.getEmbedBasePath(query ? `?${query}` : '');
+        await this.renderIFrame(`${basePath}${ANSWER_EDITOR_ROUTE}?${params}`);
+        this.isRendered = true;
+    }
+
+    /** The editor's answer session as it is now. */
+    public async getAnswerSession(): Promise<AnswerEditIds | null> {
+        let timer: ReturnType<typeof setTimeout>;
+        const timeout = new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), GET_ANSWER_SESSION_TIMEOUT_MS);
+        });
+        try {
+            const response: any = await Promise.race([
+                this.trigger(HostEvent.GetAnswerSession, {}),
+                timeout,
+            ]);
+            const session = response?.session;
+            if (!session?.sessionId || !Number.isInteger(session.genNo)) {
+                return null;
+            }
+            return {
+                convId: '',
+                messageId: '',
+                sessionId: session.sessionId,
+                genNo: session.genNo,
+                acSessionId: session.acSession?.sessionId || undefined,
+                acGenNo: Number.isInteger(session.acSession?.genNo) ? session.acSession.genNo : undefined,
+            };
+        } catch (e) {
+            logger.warn(`[AutoFrameRenderer] Could not read the edited answer: ${e}`);
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
+/** An editor overlay that is open. */
+interface OpenAnswerEdit {
+    renderer: AutoFrameRenderer;
+    /** What onEditStart was given; onEditEnd gets it too. */
+    detail: MCPAnswerEditDetail;
+    answer: AnswerEditIds;
+    root: HTMLDivElement;
+    editor: AnswerEditorFrame;
+    done: HTMLButtonElement;
+    discard: HTMLButtonElement;
+    status: HTMLSpanElement;
+    message: HTMLDivElement;
+    bodyOverflow: string;
+    onKeyDown: (event: KeyboardEvent) => void;
+    saving: boolean;
+}
+
+/**
+ * Full-window answer editor on the host page, shared by all frames of one
+ * renderer. The host page takes the Edit click, edits here, saves to the
+ * conversation message and then refreshes the answer frame, which stays on
+ * the page the whole time.
+ */
+class AnswerEditorOverlay {
+    private current: OpenAnswerEdit | null = null;
+
+    private text: typeof DEFAULT_ANSWER_EDITOR_TEXT;
+
+    private classNames: AnswerEditorClassNames;
+
+    /**
+     * @param viewConfig - The renderer's embed config, without the edit
+     *   options, for the editor frame.
+     * @param session - The edit options and callbacks of the renderer.
+     * @param ui - The editor's texts and class names.
+     */
+    constructor(
+        private viewConfig: AutoMCPFrameRendererViewConfig,
+        private session: EditSession,
+        ui: { text: typeof DEFAULT_ANSWER_EDITOR_TEXT; classNames: AnswerEditorClassNames },
+    ) {
+        this.text = ui.text;
+        this.classNames = ui.classNames;
+    }
+
+    /**
+     * Opens the editor on an answer. Ignored while another edit is open:
+     * the overlay covers the page, so this only happens if the app fires
+     * Edit again on its own.
+     */
+    public open(renderer: AutoFrameRenderer, iframe: HTMLIFrameElement, answer: AnswerEditIds): void {
+        if (this.current) {
+            logger.warn('[AutoFrameRenderer] The answer editor is already open; ignoring Edit.');
+            return;
+        }
+        const { classNames } = this;
+
+        const root = document.createElement('div');
+        root.className = classNames.overlay || '';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-modal', 'true');
+        root.setAttribute('aria-label', this.text.title);
+        Object.assign(root.style, {
+            position: 'fixed',
+            inset: '0',
+            zIndex: '2147483000',
+            display: 'flex',
+            flexDirection: 'column',
+            background: '#fff',
+        });
+
+        const header = document.createElement('div');
+        header.className = classNames.header || '';
+        Object.assign(header.style, {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '8px 12px',
+            borderBottom: '1px solid #ddd',
+        });
+
+        const title = document.createElement('span');
+        title.className = classNames.title || '';
+        title.textContent = this.text.title;
+        title.style.flex = '1';
+
+        const status = document.createElement('span');
+        status.className = classNames.status || '';
+        status.setAttribute('role', 'status');
+
+        const discard = document.createElement('button');
+        discard.type = 'button';
+        discard.className = classNames.discard || '';
+        discard.textContent = this.text.discard;
+
+        const done = document.createElement('button');
+        done.type = 'button';
+        done.className = classNames.done || '';
+        done.textContent = this.text.done;
+        // Nothing to save until the editor is up.
+        done.disabled = true;
+
+        header.append(title, status, discard, done);
+
+        const body = document.createElement('div');
+        body.className = classNames.body || '';
+        Object.assign(body.style, { flex: '1', position: 'relative', minHeight: '0' });
+
+        const message = document.createElement('div');
+        message.className = classNames.message || '';
+        message.textContent = this.text.loading;
+        Object.assign(message.style, {
+            position: 'absolute',
+            inset: '0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: '#fff',
+        });
+
+        const frameHolder = document.createElement('div');
+        Object.assign(frameHolder.style, { width: '100%', height: '100%' });
+        body.append(frameHolder, message);
+        root.append(header, body);
+
+        // Never picked up by the observer as a new MCP frame.
+        renderedFrames.add(root);
+        document.body.appendChild(root);
+
+        const bodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                this.discard();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+
+        const editor = new AnswerEditorFrame(frameHolder, this.viewConfig);
+        const edit: OpenAnswerEdit = {
+            renderer,
+            detail: {
+                mode: 'overlay',
+                iframe,
+                convId: answer.convId,
+                messageId: answer.messageId,
+                answer,
+            },
+            answer,
+            root,
+            editor,
+            done,
+            discard,
+            status,
+            message,
+            bodyOverflow,
+            onKeyDown,
+            saving: false,
+        };
+        this.current = edit;
+
+        let loaded = false;
+        const showLoadError = () => {
+            message.textContent = this.text.loadError;
+            message.style.display = 'flex';
+            done.disabled = true;
+        };
+        editor.on(EmbedEvent.Load, () => {
+            loaded = true;
+            message.style.display = 'none';
+            done.disabled = edit.saving;
+        });
+        // Errors after the editor is up are the app's to show.
+        editor.on(EmbedEvent.Error, () => {
+            if (!loaded) {
+                showLoadError();
+            }
+        });
+        discard.addEventListener('click', () => this.discard());
+        done.addEventListener('click', () => {
+            this.done();
+        });
+
+        editor.load(answer).catch((e) => {
+            logger.warn(`[AutoFrameRenderer] The answer editor failed to load: ${e}`);
+            if (this.current === edit) {
+                showLoadError();
+            }
+        });
+
+        try {
+            this.session.onEditStart?.(edit.detail);
+        } catch (e) {
+            logger.error('[AutoFrameRenderer] onEditStart failed', e);
+        }
+    }
+
+    /**
+     * Saves the edit and shows it in the answer frame. Nothing is saved if
+     * the answer did not change. On failure the editor stays open with the
+     * error, so the user can try again or discard.
+     */
+    public async done(): Promise<void> {
+        const edit = this.current;
+        if (!edit || edit.saving) {
+            return;
+        }
+        this.setSaving(edit, true);
+
+        const read = await edit.editor.getAnswerSession();
+        if (this.current !== edit) {
+            // Closed while waiting.
+            return;
+        }
+        if (!read) {
+            this.showSaveError(edit);
+            return;
+        }
+        const edited: AnswerEditIds = {
+            ...read,
+            convId: edit.answer.convId,
+            messageId: edit.answer.messageId,
+        };
+        if (isSameAnswerSession(edit.answer, edited)) {
+            this.close('unchanged');
+            return;
+        }
+
+        const saved = await edit.renderer.saveEditedAnswer(edit.answer, edited);
+        if (this.current !== edit) {
+            return;
+        }
+        if (!saved) {
+            this.showSaveError(edit);
+            return;
+        }
+        this.close('saved', edited);
+        edit.renderer.showAnswerSession(edited);
+    }
+
+    /** Closes the editor and changes nothing. Not while a save is running. */
+    public discard(): void {
+        if (this.current?.saving) {
+            return;
+        }
+        this.close('discarded');
+    }
+
+    /** Closes the editor, if one is open, and reports how it ended. */
+    public close(status: MCPAnswerEditEndDetail['status'], editedAnswer?: AnswerEditIds): void {
+        const edit = this.current;
+        if (!edit) {
+            return;
+        }
+        this.current = null;
+        document.removeEventListener('keydown', edit.onKeyDown);
+        document.body.style.overflow = edit.bodyOverflow;
+        edit.editor.destroy();
+        edit.root.remove();
+        try {
+            this.session.onEditEnd?.({
+                ...edit.detail,
+                status,
+                ...(editedAnswer ? { editedAnswer } : {}),
+            });
+        } catch (e) {
+            logger.error('[AutoFrameRenderer] onEditEnd failed', e);
+        }
+    }
+
+    private setSaving(edit: OpenAnswerEdit, saving: boolean): void {
+        edit.saving = saving;
+        edit.done.disabled = saving;
+        edit.discard.disabled = saving;
+        edit.status.textContent = saving ? this.text.saving : '';
+    }
+
+    private showSaveError(edit: OpenAnswerEdit): void {
+        this.setSaving(edit, false);
+        edit.status.textContent = this.text.saveError;
+    }
+}
+
+/** Whether two ids point at the same generation of the same answer. */
+function isSameAnswerSession(a: AnswerEditIds, b: AnswerEditIds): boolean {
+    return a.sessionId === b.sessionId
+        && a.genNo === b.genNo
+        && (a.acSessionId ?? null) === (b.acSessionId ?? null)
+        && (a.acGenNo ?? null) === (b.acGenNo ?? null);
 }
