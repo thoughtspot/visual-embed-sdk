@@ -119,6 +119,9 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.CloseSpotterVizPanel,
     // Appearance
     HostEvent.UpdateTheme,
+    // Apps
+    HostEvent.UpdateDataAppControls,
+    HostEvent.UpdateDataAppName,
 ];
 
 // Type-level assertions: compile failures here mean contract resolution
@@ -161,6 +164,8 @@ describe('event contracts (drift guardrails)', () => {
             'SpotterVizSendUserMessage',
             'UnpinSpotterConversation',
             'UpdateCrossFilter',
+            'UpdateDataAppControls',
+            'UpdateDataAppName',
             'UpdateParameters',
             'UpdatePersonalisedView',
             'UpdateRuntimeFilters',
@@ -279,6 +284,10 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.CustomAction,
                 EmbedEvent.Data,
                 EmbedEvent.DataAppRendered,
+                EmbedEvent.DataAppReady,
+                EmbedEvent.DataAppRuntimeFiltersChanged,
+                EmbedEvent.DataAppRuntimeParametersChanged,
+                EmbedEvent.DataAppControlsChanged,
                 EmbedEvent.DataSourceSelected,
                 EmbedEvent.Delete,
                 EmbedEvent.DialogClose,
@@ -324,10 +333,17 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.VizPointClick,
                 EmbedEvent.VizPointDoubleClick,
                 EmbedEvent.VizPointRightClick,
+                EmbedEvent.TileClick,
+                EmbedEvent.TileLoad,
+                EmbedEvent.TileError,
             ].map((e) => `${e}`).sort(),
         ).toEqual([
             'AIHighlights',
+            'DataAppControlsChanged',
+            'DataAppReady',
             'DataAppRendered',
+            'DataAppRuntimeFiltersChanged',
+            'DataAppRuntimeParametersChanged',
             'EmbedIframeCenter',
             'EmbedListenerReady',
             'Error',
@@ -335,6 +351,9 @@ describe('event contracts (drift guardrails)', () => {
             'LiveboardTopUsersLoaded',
             'PinboardRendered',
             'TableVizRendered',
+            'TileClick',
+            'TileError',
+            'TileLoad',
             'addRemoveColumns',
             'addToCoaching',
             'addToFavorites',
@@ -464,6 +483,10 @@ describe('event contracts (drift guardrails)', () => {
             }),
             trigger(HostEvent.SpotterSearch, { query: 'revenue per year', executeSearch: true }),
             trigger(HostEvent.UpdateTheme, { isDarkMode: true }),
+            trigger(HostEvent.UpdateDataAppControls, {
+                controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
+            }),
+            trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' }),
             trigger(HostEvent.SharePersonalizedView, {
                 viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
             }),

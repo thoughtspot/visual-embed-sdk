@@ -2994,6 +2994,14 @@ export enum EmbedEvent {
      * `VALIDATION_ERROR` - Internal host event or configuration validation warning.
      *
      * For more information, see https://developers.thoughtspot.com/docs/events-app-integration#errorType
+     *
+     * **In `DataAppEmbed`**, a refused `UpdateRuntimeFilters`,
+     * `UpdateParameters`, or `UpdateDataAppControls` call is emitted with
+     * `{ dataAppId, errorType, code, message, error: { message } }`:
+     * - `errorType` is `VALIDATION_ERROR` when ThoughtSpot refuses the call,
+     *   or `API` when the App refuses it.
+     * - `code` names the host event: `UPDATE_RUNTIME_FILTERS_VALIDATION`,
+     *   `UPDATE_PARAMETERS_VALIDATION` or `UPDATE_DATA_APP_CONTROLS_VALIDATION`.
      * @returns error - An error object or message
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -3225,6 +3233,85 @@ export enum EmbedEvent {
      * ```
      */
     DataAppRendered = 'DataAppRendered',
+    /**
+     * Emitted when the App in `DataAppEmbed` is open: its frame has been
+     * drawn and its session on ThoughtSpot has started. From here on, the App
+     * accepts host events that change it; calls to `UpdateRuntimeFilters`,
+     * `UpdateParameters`, and `UpdateDataAppControls` are refused until then.
+     *
+     * It comes again for every new session of the App, for example after a
+     * reload or a retry. It does not wait for the App's tiles or their data.
+     * Payload: {@link DataAppReadyData}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     * });
+     * embed.on(EmbedEvent.DataAppReady, payload => {
+     *    console.log('App is ready', payload.data.dataAppId);
+     * });
+     * embed.render();
+     * ```
+     */
+    DataAppReady = 'DataAppReady',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateRuntimeFilters`. It carries every runtime filter now in
+     * force, not only the ones just sent: filters merge by column.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * filters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeFiltersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeFiltersChanged, (payload) => {
+     *    console.log(payload.data.runtimeFilters);
+     * });
+     * ```
+     */
+    DataAppRuntimeFiltersChanged = 'DataAppRuntimeFiltersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateParameters`. It carries every runtime parameter now in
+     * force, not only the ones just sent: parameters merge by name.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * parameters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeParametersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *    console.log(payload.data.runtimeParameters);
+     * });
+     * ```
+     */
+    DataAppRuntimeParametersChanged = 'DataAppRuntimeParametersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken a change to its
+     * controls: one sent with `HostEvent.UpdateDataAppControls`, or one the
+     * viewer made in the App. It carries every control's value now, not only
+     * the ones that changed.
+     * Payload: {@link DataAppControlsChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppControlsChanged, (payload) => {
+     *    payload.data.controls.forEach(({ id, value }) => console.log(id, value));
+     * });
+     * ```
+     */
+    DataAppControlsChanged = 'DataAppControlsChanged',
     /**
      * Emits all events.
      * @version SDK: 1.10.0 | ThoughtSpot: 8.2.0.cl, 8.4.1.sw
@@ -4749,6 +4836,62 @@ export enum EmbedEvent {
      * @version SDK: 1.49.0 | ThoughtSpot Cloud: 26.6.0.cl
      */
     RefreshLiveboardBrowserCache = 'refreshLiveboardBrowserCache',
+    /**
+     * Emitted when the user clicks inside a tile of the App open in
+     * `DataAppEmbed`. The tile's own click behavior, such as a cross-filter
+     * or a drill, runs as usual.
+     *
+     * Only tiles that the App wraps in a tile component send tile events;
+     * Apps built before tile support send none.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileClick, (payload) => {
+     *     console.log('Tile clicked', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileClick = 'TileClick',
+    /**
+     * Emitted when a tile of the App open in `DataAppEmbed` has its data and
+     * paints it. Sent once per tile per load, and again when a refresh, a
+     * filter change or an input change runs the tile again.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileLoad, (payload) => {
+     *     console.log('Tile loaded', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileLoad = 'TileLoad',
+    /**
+     * Emitted when the data of a tile in the App open in `DataAppEmbed`
+     * fails to load. Sent once per tile: a failed step that feeds three tiles
+     * sends three events. `thoughtspotSources` and `connectors` name what the
+     * failing step reads, and are empty when nothing is named.
+     *
+     * Payload: {@link DataAppTileErrorPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileError, (payload) => {
+     *     const { tileId, errorCode, connectors } = payload.data;
+     *     console.warn('Tile failed', tileId, errorCode, connectors);
+     * });
+     * ```
+     */
+    TileError = 'TileError',
 }
 
 /**
@@ -5007,9 +5150,25 @@ export enum HostEvent {
      * attributes passed with this event are appended to the existing runtime
      * filters applied on a Liveboard.
      *
-     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`
-     * and `AppEmbed` only. In full application embedding, this event updates
-     * the runtime filters applied on the Liveboard and saved Answer objects.
+     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`,
+     * `AppEmbed` and `DataAppEmbed` only. In full application embedding, this event
+     * updates the runtime filters applied on the Liveboard and saved Answer objects.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it updates the runtime filters of every ThoughtSpot data step of the
+     * open App, and the App's tiles load again; the values the viewer picked
+     * in the App are kept. Filters merge by column: nothing can be removed
+     * from an open App.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the filters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_RUNTIME_FILTERS_VALIDATION`, and does not
+     *   reject (for example, when the list is empty, no filter has a column name,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them, {@link EmbedEvent.DataAppRuntimeFiltersChanged}
+     *   carries every filter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
      *
      * Payload: {@link RuntimeFilter}[].
      * @param - Array of {@link RuntimeFilter} objects. Each item includes:
@@ -6722,6 +6881,26 @@ export enum HostEvent {
     /**
      * Update Parameter values on embedded Answers, Liveboard, and Spotter
      * answer in Edit mode.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it sets hidden parameters of the open App, and the App's tiles load
+     * again. Parameters merge by name: nothing can be removed from an open
+     * App. `applicability` does not apply there.
+     * - A parameter with `isVisibleToUser: true` is refused with
+     *   {@link EmbedEvent.Error}, one per parameter: it is one of the App's
+     *   controls, so set it with {@link HostEvent.UpdateDataAppControls}.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the hidden parameters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_PARAMETERS_VALIDATION`, and does not reject
+     *   (for example, when there is no hidden parameter with a name and a value,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them,
+     *   {@link EmbedEvent.DataAppRuntimeParametersChanged} carries every
+     *   parameter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
+     *
      * Payload: {@link RuntimeParameter}[].
      * @param - Includes the following keys for each item:
      * - `name`: Name of the parameter.
@@ -6766,6 +6945,18 @@ export enum HostEvent {
      *     value: "West",
      *     isVisibleToUser: true
      * }], ContextType.Liveboard);
+     * ```
+     * @example
+     * ```js
+     * // Set a hidden parameter of the App open in DataAppEmbed
+     * dataAppEmbed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *     console.log(payload.data.runtimeParameters);
+     * });
+     * dataAppEmbed
+     *     .trigger(HostEvent.UpdateParameters, [{ name: 'Discount', value: 10 }])
+     *     .then((reply) => {
+     *         if (!reply.success) console.warn(reply.code, reply.message);
+     *     });
      * ```
      * @version SDK: 1.29.0 | ThoughtSpot: 10.1.0.cl, 10.1.0.sw
      */
@@ -7556,6 +7747,90 @@ export enum HostEvent {
      * ```
      */
     UpdateTheme = 'UpdateTheme',
+    /**
+     * Sets controls of the App open in a `DataAppEmbed`, such as its
+     * filters, dates and parameters. The App shows the values in its own
+     * widgets, where the viewer can change them. A control you do not name
+     * keeps its value. Acts on the App that is open; the payload carries no
+     * App ID.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * once ThoughtSpot sends the values on to the App. It does not mean they
+     * were set: the App applies them afterwards, then emits
+     * {@link EmbedEvent.DataAppControlsChanged} with every control's value.
+     *
+     * Otherwise the promise resolves with
+     * `{ success: false, errorType, code, message }`, with the `code`
+     * `UPDATE_DATA_APP_CONTROLS_VALIDATION`, and does not reject (for example,
+     * when the payload is invalid, has no entry with a string `id` and a `value`,
+     * or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     *
+     * When the App refuses a value, for example because the control ID is
+     * unknown, {@link EmbedEvent.Error} is emitted with the `errorType` `API`.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `controls`: **Required.** The controls to set, each as `{ id, value }`.
+     * Payload: {@link UpdateDataAppControlsRequest}.
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *     dataAppId: '<app-id>',
+     * });
+     * embed.render();
+     *
+     * embed.on(EmbedEvent.DataAppReady, () => {
+     *     embed
+     *         .trigger(HostEvent.UpdateDataAppControls, {
+     *             controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
+     *         })
+     *         .then((reply) => {
+     *             if (!reply.success) console.warn(reply.code, reply.message);
+     *         });
+     * });
+     * ```
+     */
+    UpdateDataAppControls = 'UpdateDataAppControls',
+    /**
+     * Sets the name shown in the App header of a `DataAppEmbed`, in place of
+     * the App's saved name. Acts on the App that is open; the payload carries
+     * no App ID.
+     *
+     * Display only: the App is not renamed in ThoughtSpot and nothing is
+     * saved. The App's saved name is shown again when another App opens or
+     * when the App reloads.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * when the name is shown. When the name cannot be set, the header does
+     * not change and the promise rejects with a message (for example, when `name`
+     * is not a string, is empty or contains only whitespace, or no App is open yet).
+     *
+     * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
+     * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
+     * the same `message`.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `name`: **Required.** The name to show in the App header.
+     * Payload: {@link UpdateDataAppNameRequest}.
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *     dataAppId: '<app-id>',
+     * });
+     * embed.render();
+     *
+     * embed.on(EmbedEvent.Error, (error) => {
+     *     if (error.data?.code === 'HOST_EVENT_VALIDATION') {
+     *         console.warn(error.data.message);
+     *     }
+     * });
+     *
+     * embed
+     *     .trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' })
+     *     .then(() => console.log('Name shown'))
+     *     .catch((message) => console.warn(message));
+     * ```
+     */
+    UpdateDataAppName = 'UpdateDataAppName',
 }
 
 /**
@@ -7781,6 +8056,7 @@ export enum Param {
     RadiantThemeEnabled = 'radiantThemeEnabled',
     SpotterExperienceVersion = 'spotterExperienceVersion',
     EnableDataApps = 'enableDataApps',
+    HideDataAppHeader = 'hideDataAppHeader',
 }
 
 /**
@@ -8293,7 +8569,7 @@ export enum Action {
      */
     EditTML = 'editTSL',
     /**
-     * The **Present** menu action for Liveboards and Answers.
+     * The **Present** menu action for Liveboards, Answers and DataApps.
      * Allows presenting a Liveboard or visualization in
      * slideshow mode.
      * @example
@@ -9928,6 +10204,21 @@ export enum Action {
      */
     SpotterOnLiveboard = 'spotterOnLiveboard',
     /**
+     * The **Spotter** panel on an App. Hiding it removes the panel and the
+     * button that reopens it; disabling it keeps that button, inert.
+     *
+     * The panel only exists when the host opts in with
+     * `spotterExperienceVersion`. This action controls its visibility; it does
+     * not turn Spotter on.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * hiddenActions: [Action.SpotterOnDataApp]
+     * disabledActions: [Action.SpotterOnDataApp]
+     * ```
+     */
+    SpotterOnDataApp = 'spotterOnDataApp',
+    /**
      * The **View explanation** button on Spotter answer cards, which opens the
      * Answer Verification experience in `SpotterEmbed` (and the deprecated
      * `ConversationEmbed`).
@@ -11095,6 +11386,11 @@ export enum ContextType {
      * Other context for any other generic page.
      */
     Other = 'other',
+    /**
+     * The App open in `DataAppEmbed`.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     */
+    DataApp = 'dataApp',
 }
 
 export interface DefaultAppInitData {
