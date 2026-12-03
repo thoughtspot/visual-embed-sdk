@@ -2882,6 +2882,79 @@ describe('Unit test case for ts embed', () => {
             expect(document.getElementById(preRenderIds.wrapper)).toBe(null);
         });
 
+        describe('destroy() on a pre-rendered embed', () => {
+            let originalEmbedConfig: any;
+
+            beforeEach(() => {
+                originalEmbedConfig = embedConfig.getEmbedConfig();
+            });
+
+            afterEach(() => {
+                embedConfig.setEmbedConfig(originalEmbedConfig);
+                mockProcessTrigger.mockReset();
+            });
+
+            const preRenderAndSpyOnDestroyMessage = async (preRenderId: string) => {
+                createRootEleForEmbed();
+                const libEmbed = new LiveboardEmbed('#tsEmbedDiv', {
+                    preRenderId,
+                    liveboardId: 'myLiveboardId',
+                });
+                await libEmbed.preRender();
+                const iframe = (libEmbed as any).iFrame as HTMLIFrameElement;
+                const wrapper = document.getElementById(libEmbed.getPreRenderIds().wrapper);
+                const destroyPost = { posted: false, iframeConnected: false };
+                // Reset first: earlier tests can leave queued
+                // mockResolvedValueOnce values, which win over
+                // mockImplementation.
+                mockProcessTrigger.mockReset();
+                mockProcessTrigger.mockImplementation((frame: HTMLIFrameElement, type: HostEvent) => {
+                    if (type === HostEvent.DestroyEmbed) {
+                        destroyPost.posted = frame === iframe;
+                        destroyPost.iframeConnected = iframe.isConnected;
+                    }
+                    return Promise.resolve(null);
+                });
+                return { libEmbed, wrapper, destroyPost };
+            };
+
+            it('should post DestroyEmbed while the iframe is still attached', async () => {
+                embedConfig.setEmbedConfig({
+                    ...originalEmbedConfig,
+                    waitForCleanupOnDestroy: false,
+                });
+                const { libEmbed, wrapper, destroyPost } = await preRenderAndSpyOnDestroyMessage(
+                    'destroy-order-sync',
+                );
+
+                libEmbed.destroy();
+
+                expect(destroyPost.posted).toBe(true);
+                expect(destroyPost.iframeConnected).toBe(true);
+                expect(wrapper.isConnected).toBe(false);
+            });
+
+            it('should post DestroyEmbed before removing the wrapper when waitForCleanupOnDestroy is true', async () => {
+                embedConfig.setEmbedConfig({
+                    ...originalEmbedConfig,
+                    waitForCleanupOnDestroy: true,
+                    cleanupTimeout: 50,
+                });
+                const { libEmbed, wrapper, destroyPost } = await preRenderAndSpyOnDestroyMessage(
+                    'destroy-order-wait',
+                );
+
+                libEmbed.destroy();
+
+                expect(destroyPost.posted).toBe(true);
+                expect(destroyPost.iframeConnected).toBe(true);
+                // The wrapper stays until the cleanup wait ends.
+                expect(wrapper.isConnected).toBe(true);
+                await new Promise((resolve) => setTimeout(resolve, 100));
+                expect(wrapper.isConnected).toBe(false);
+            });
+        });
+
         it('preRender called without preRenderId should log error ', () => {
             createRootEleForEmbed();
 

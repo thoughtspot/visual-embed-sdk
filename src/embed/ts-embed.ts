@@ -1897,13 +1897,16 @@ export class TsEmbed {
         try {
             this.removeFullscreenChangeHandler();
             this.unsubscribeToEvents();
-            this.preRenderController.destroy();
             if (!this.isRendered) {
+                this.preRenderController.destroy();
                 return;
             }
+            // Post DestroyEmbed before tearing down the pre-render wrapper.
+            // The wrapper holds the iframe, and a detached iframe has no
+            // contentWindow, so the embedded app would never receive the event.
             if (!getEmbedConfig().waitForCleanupOnDestroy) {
                 this.trigger(HostEvent.DestroyEmbed);
-                this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+                this.removeEmbedFromDOM();
             } else {
                 const cleanupTimeout = getEmbedConfig().cleanupTimeout;
                 Promise.race([
@@ -1915,7 +1918,7 @@ export class TsEmbed {
                     })
                     .finally(() => {
                         try {
-                            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+                            this.removeEmbedFromDOM();
                         } catch (e) {
                             logger.log('Error removing DOM element on destroy', e);
                         }
@@ -1924,6 +1927,15 @@ export class TsEmbed {
         } catch (e) {
             logger.log('Error destroying TS Embed', e);
         }
+    }
+
+    /**
+     * Removes the pre-render wrapper and the inserted embed node from the DOM.
+     * Call only after DestroyEmbed has been posted to the iframe.
+     */
+    private removeEmbedFromDOM(): void {
+        this.preRenderController.destroy();
+        this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {
