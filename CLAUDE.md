@@ -124,12 +124,6 @@ Leave untouched lines alone. Never rename class names, enum values, file names o
 import paths — `PinboardEmbed` and `EmbedEvent.Pinboard` are load-bearing public
 API, not typos.
 
-### No internal product names
-
-Developer-facing text (doc comments, public types, errors) uses public product
-names only — never internal codenames or versions (e.g. "Spotter 3", "SpotterX").
-Flag any such name in review.
-
 ## What the linter does and does not cover
 
 eslint + prettier handle runtime-code formatting — indentation, semicolons, quote

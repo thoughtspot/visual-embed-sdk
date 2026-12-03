@@ -163,3 +163,6 @@ FLAG FOR UPDATE: Replace "Worksheet" with "Model" or "LogicalModel"
  */
 getModelById(modelId: string)
 ```
+### 14. No Internal Product Names
+- Developer-facing text (JSDoc/TSDoc, public types, user-facing errors) must use public product names only.
+- Flag internal codenames or internal versions (e.g. "Spotter 3", "SpotterX") and ask for the public name.
