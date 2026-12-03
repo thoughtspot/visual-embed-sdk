@@ -1,4 +1,6 @@
-import { Action, AutoMCPFrameRendererViewConfig, Param } from "../types";
+import {
+    Action, AutoMCPFrameRendererViewConfig, EmbedEvent, MCPAnswerEditDetail, Param,
+} from "../types";
 import { TsEmbed } from "./ts-embed";
 import { getQueryParamString } from "../utils";
 import { tokenizedFetch } from "../tokenizedFetch";
@@ -82,8 +84,14 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * session first. If that fails, the frame is replaced with a short text
  * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
  *
+ * When the user opens the Edit window on an answer, its frame is stretched
+ * over the whole browser window until the window closes. See
+ * `onEditStart` and `expandFrameOnEdit` to change this.
+ *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
- * returned observer to stop monitoring the DOM.
+ * returned observer to stop monitoring the DOM. This also puts back a frame
+ * that is stretched for editing, and frames already rendered are no longer
+ * stretched after it.
  *
  * @param viewConfig - Optional configuration for the auto-rendered embeds.
  *   Accepts all properties from {@link AutoMCPFrameRendererViewConfig}.
@@ -109,9 +117,22 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * [Python React Agent Simple UI](https://github.com/thoughtspot/developer-examples/tree/main/mcp/python-react-agent-simple-ui)
  */
 export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewConfig = {}) {
+    // The edit options are kept out of the embed config: it can be posted to
+    // the frame, and functions cannot be.
+    const {
+        onEditStart, onEditEnd, expandFrameOnEdit, editFrameZIndex, ...embedViewConfig
+    } = viewConfig;
+    const editSession: EditSession = {
+        onEditStart,
+        onEditEnd,
+        expandFrame: expandFrameOnEdit !== false,
+        zIndex: editFrameZIndex ?? DEFAULT_EDIT_FRAME_Z_INDEX,
+        stopped: false,
+        renderers: new Set(),
+    };
 
     const replaceWithMCPIframe = (iframe: HTMLIFrameElement) => {
-        const autoMCPFrameRenderer = new AutoFrameRenderer(viewConfig);
+        const autoMCPFrameRenderer = new AutoFrameRenderer(embedViewConfig, editSession);
         autoMCPFrameRenderer.replaceIframe(iframe);
     };
 
@@ -134,7 +155,174 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
 
     observer.observe(document.body, { childList: true, subtree: true });
 
+    // Stopping the renderer also ends any edit still open in its frames, so a
+    // stretched frame never outlives it.
+    const disconnect = observer.disconnect.bind(observer);
+    observer.disconnect = () => {
+        disconnect();
+        editSession.stopped = true;
+        Array.from(editSession.renderers).forEach((renderer) => renderer.endEdit());
+    };
+
     return observer;
+}
+
+const DEFAULT_EDIT_FRAME_Z_INDEX = 2147483647;
+
+/**
+ * Edit options and state shared by the frames of one
+ * {@link startAutoMCPFrameRenderer} call.
+ */
+interface EditSession {
+    onEditStart?: AutoMCPFrameRendererViewConfig['onEditStart'];
+    onEditEnd?: AutoMCPFrameRendererViewConfig['onEditEnd'];
+    expandFrame: boolean;
+    zIndex: number;
+    /** Set once the renderer is stopped; open events are ignored after it. */
+    stopped: boolean;
+    /** Renderers whose frame has its Edit window open. */
+    renderers: Set<AutoFrameRenderer>;
+}
+
+interface SavedProperty {
+    value: string;
+    priority: string;
+}
+
+function saveProperty(el: HTMLElement, name: string): SavedProperty {
+    return {
+        value: el.style.getPropertyValue(name),
+        priority: el.style.getPropertyPriority(name),
+    };
+}
+
+function restoreProperty(el: HTMLElement, name: string, saved: SavedProperty) {
+    if (saved.value) {
+        el.style.setProperty(name, saved.value, saved.priority);
+    } else {
+        el.style.removeProperty(name);
+    }
+}
+
+/**
+ * The frame stretched over the window, if any, with what is needed to put it
+ * and the page back. Only one frame is stretched at a time, across all
+ * renderers, so the page's own overflow is saved exactly once.
+ */
+let expandedFrame: {
+    frame: HTMLIFrameElement;
+    frameStyle: string | null;
+    htmlOverflow: SavedProperty;
+    bodyOverflow: SavedProperty;
+} | null = null;
+
+const FIXED_TRAP_WILL_CHANGE = ['transform', 'perspective', 'filter', 'backdrop-filter'];
+const FIXED_TRAP_CONTAIN = ['paint', 'layout', 'strict', 'content'];
+
+function isSet(value: string | undefined, unset = 'none'): boolean {
+    return !!value && value !== unset;
+}
+
+/**
+ * Finds a parent element that `position: fixed` would be relative to instead
+ * of the browser window. Inside one, a "fixed" frame only fills that element.
+ */
+function findFixedPositionTrap(frame: HTMLElement): HTMLElement | null {
+    for (let el = frame.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+        const style = window.getComputedStyle(el);
+        const anyStyle = style as any;
+        const contain = (style.contain || '').split(' ');
+        const willChange = (style.willChange || '').split(',').map((v) => v.trim());
+        if (
+            isSet(style.transform)
+            || isSet(anyStyle.translate)
+            || isSet(anyStyle.rotate)
+            || isSet(anyStyle.scale)
+            || isSet(style.perspective)
+            || isSet(style.filter)
+            || isSet(anyStyle.backdropFilter)
+            || isSet(anyStyle.webkitBackdropFilter)
+            || isSet(anyStyle.containerType, 'normal')
+            || contain.some((v) => FIXED_TRAP_CONTAIN.includes(v))
+            || willChange.some((v) => FIXED_TRAP_WILL_CHANGE.includes(v))
+        ) {
+            return el;
+        }
+    }
+    return null;
+}
+
+/**
+ * Stretches a frame over the whole browser window and stops the page behind
+ * it from scrolling. Any other stretched frame is put back first.
+ *
+ * @returns Whether the frame was stretched.
+ */
+function expandFrame(frame: HTMLIFrameElement, zIndex: number): boolean {
+    if (expandedFrame?.frame === frame) {
+        return true;
+    }
+    const trap = findFixedPositionTrap(frame);
+    if (trap) {
+        logger.warn(
+            '[AutoFrameRenderer] Not stretching the answer frame for editing: a parent element '
+            + 'has a transform, filter, contain or similar style, so it would only fill that element. '
+            + 'Use onEditStart to size the frame yourself.',
+            trap,
+        );
+        return false;
+    }
+    collapseFrame();
+
+    const html = document.documentElement;
+    const { body } = document;
+    expandedFrame = {
+        frame,
+        frameStyle: frame.getAttribute('style'),
+        htmlOverflow: saveProperty(html, 'overflow'),
+        bodyOverflow: saveProperty(body, 'overflow'),
+    };
+    const stretch: Record<string, string> = {
+        position: 'fixed',
+        top: '0',
+        right: '0',
+        bottom: '0',
+        left: '0',
+        width: '100%',
+        height: '100%',
+        'max-width': 'none',
+        'max-height': 'none',
+        margin: '0',
+        'box-sizing': 'border-box',
+        'z-index': String(zIndex),
+    };
+    Object.entries(stretch).forEach(([name, value]) => {
+        frame.style.setProperty(name, value, 'important');
+    });
+    html.style.setProperty('overflow', 'hidden');
+    body.style.setProperty('overflow', 'hidden');
+    return true;
+}
+
+/**
+ * Puts the stretched frame and the page's scrolling back exactly as they were.
+ *
+ * @param frame - Only collapse if this is the stretched frame. Collapses
+ *   whatever is stretched when left out.
+ */
+function collapseFrame(frame?: HTMLIFrameElement) {
+    if (!expandedFrame || (frame && expandedFrame.frame !== frame)) {
+        return;
+    }
+    const saved = expandedFrame;
+    expandedFrame = null;
+    if (saved.frameStyle === null) {
+        saved.frame.removeAttribute('style');
+    } else {
+        saved.frame.setAttribute('style', saved.frameStyle);
+    }
+    restoreProperty(document.documentElement, 'overflow', saved.htmlOverflow);
+    restoreProperty(document.body, 'overflow', saved.bodyOverflow);
 }
 
 /**
@@ -318,10 +506,93 @@ function isTSMCPIframe(iframe: HTMLIFrameElement) {
 class AutoFrameRenderer extends TsEmbed {
     private frameToReplace: HTMLIFrameElement;
 
-    constructor(protected viewConfig: AutoMCPFrameRendererViewConfig) {
+    /** Set while the frame's Edit window is open. */
+    private openEdit: MCPAnswerEditDetail | null = null;
+
+    /** Ends the edit if the frame is removed or reloaded while it is open. */
+    private stopWatchingFrame: (() => void) | null = null;
+
+    constructor(
+        protected viewConfig: AutoMCPFrameRendererViewConfig,
+        private editSession?: EditSession,
+    ) {
         viewConfig.embedComponentType = 'auto-frame-renderer';
         const container = document.createElement('div');
         super(container, viewConfig);
+        if (editSession) {
+            this.on(EmbedEvent.MCPAnswerEditOpen, (payload) => this.startEdit(payload?.data), {}, true);
+            this.on(EmbedEvent.MCPAnswerEditClose, () => this.endEdit(), {}, true);
+        }
+    }
+
+    /**
+     * Handles the frame's Edit window opening: tells the host, then stretches
+     * the frame unless the host opted out.
+     */
+    private startEdit(ids: { convId?: string; messageId?: string } = {}): void {
+        const session = this.editSession;
+        const frame = this.iFrame;
+        if (!session || session.stopped || this.openEdit || !frame) {
+            return;
+        }
+        const detail: MCPAnswerEditDetail = {
+            iframe: frame,
+            convId: ids?.convId,
+            messageId: ids?.messageId,
+        };
+        this.openEdit = detail;
+        session.renderers.add(this);
+        this.watchFrame(frame);
+
+        let hostSizesFrame = false;
+        try {
+            hostSizesFrame = session.onEditStart?.(detail) === false;
+        } catch (e) {
+            logger.error('[AutoFrameRenderer] onEditStart failed', e);
+        }
+        if (session.expandFrame && !hostSizesFrame) {
+            expandFrame(frame, session.zIndex);
+        }
+    }
+
+    /**
+     * Handles the frame's Edit window closing, or the edit being cut short.
+     * Puts the frame back and tells the host. Does nothing if no edit is open.
+     */
+    public endEdit(): void {
+        const detail = this.openEdit;
+        if (!detail) {
+            return;
+        }
+        this.openEdit = null;
+        this.editSession?.renderers.delete(this);
+        this.stopWatchingFrame?.();
+        this.stopWatchingFrame = null;
+        collapseFrame(detail.iframe);
+        try {
+            this.editSession?.onEditEnd?.(detail);
+        } catch (e) {
+            logger.error('[AutoFrameRenderer] onEditEnd failed', e);
+        }
+    }
+
+    /**
+     * No close event comes from a frame that is removed or reloaded, so watch
+     * for both while an edit is open.
+     */
+    private watchFrame(frame: HTMLIFrameElement): void {
+        const onLoad = () => this.endEdit();
+        frame.addEventListener('load', onLoad);
+        const removalObserver = new MutationObserver(() => {
+            if (!frame.isConnected) {
+                this.endEdit();
+            }
+        });
+        removalObserver.observe(document.body, { childList: true, subtree: true });
+        this.stopWatchingFrame = () => {
+            frame.removeEventListener('load', onLoad);
+            removalObserver.disconnect();
+        };
     }
 
     /**

@@ -1,6 +1,7 @@
 import { startAutoMCPFrameRenderer, HiddenActionItemByDefaultForMCPAnswers } from './auto-frame-renderer';
 import { Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param } from '../types';
 import { init } from '../index';
+import { logger } from '../utils/logger';
 import * as authInstance from '../auth';
 import { TsEmbed } from './ts-embed';
 import { LiveboardEmbed, LiveboardViewConfig } from './liveboard';
@@ -1337,6 +1338,320 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(fetchMock).not.toHaveBeenCalled();
             expect(renderedSrc).toContain('/embed/viz/lb1');
             expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+        });
+    });
+    // ─── Edit window sizing
+    // ─────────────────────────────────────────────────
+
+    describe('growing the frame while its Edit window is open', () => {
+        let observer: MutationObserver;
+
+        afterEach(() => {
+            observer?.disconnect();
+            document.documentElement.removeAttribute('style');
+            document.body.removeAttribute('style');
+        });
+
+        /** Renders `count` MCP frames and returns the iframes the SDK inserted. */
+        async function renderFrames(
+            viewConfig: AutoMCPFrameRendererViewConfig = {},
+            count = 1,
+            parent: HTMLElement = document.body,
+        ): Promise<HTMLIFrameElement[]> {
+            renderIFrameSpy.mockRestore();
+            const frames: HTMLIFrameElement[] = [];
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    const iframe = document.createElement('iframe');
+                    iframe.src = src;
+                    this.setIframeElement(iframe);
+                    this.handleInsertionIntoDOM(iframe);
+                    this.subscribeToMessageEvents();
+                    frames.push(iframe);
+                });
+
+            observer = startAutoMCPFrameRenderer(viewConfig);
+            for (let i = 0; i < count; i++) {
+                const source = document.createElement('iframe');
+                source.src = TSMCP_SRC;
+                parent.appendChild(source);
+            }
+            await new Promise((r) => setTimeout(r, 50));
+            return frames;
+        }
+
+        const ids = { convId: 'conv-1', messageId: 'msg-1' };
+        const openEdit = (frame: HTMLIFrameElement, data: any = ids) => {
+            postMessageToParent(frame.contentWindow, { type: EmbedEvent.MCPAnswerEditOpen, data });
+        };
+        const closeEdit = (frame: HTMLIFrameElement, data: any = ids) => {
+            postMessageToParent(frame.contentWindow, { type: EmbedEvent.MCPAnswerEditClose, data });
+        };
+        const isStretched = (frame: HTMLIFrameElement) => frame.style.position === 'fixed';
+
+        test('uses the wire names the app sends', () => {
+            expect(EmbedEvent.MCPAnswerEditOpen).toBe('mcpAnswerEditOpen');
+            expect(EmbedEvent.MCPAnswerEditClose).toBe('mcpAnswerEditClose');
+        });
+
+        test('stretches the frame over the window and locks page scroll on open', async () => {
+            const [frame] = await renderFrames();
+
+            openEdit(frame);
+
+            expect(frame.style.getPropertyValue('position')).toBe('fixed');
+            expect(frame.style.getPropertyPriority('position')).toBe('important');
+            ['top', 'right', 'bottom', 'left'].forEach((side) => {
+                expect(frame.style.getPropertyValue(side)).toBe('0px');
+            });
+            expect(frame.style.width).toBe('100%');
+            expect(frame.style.height).toBe('100%');
+            expect(frame.style.zIndex).toBe('2147483647');
+            expect(document.body.style.overflow).toBe('hidden');
+            expect(document.documentElement.style.overflow).toBe('hidden');
+        });
+
+        test('puts the frame and page back exactly on close', async () => {
+            const [frame] = await renderFrames();
+            frame.setAttribute('style', 'width: 300px; height: 400px; border: 1px solid red;');
+            document.body.style.setProperty('overflow', 'auto', 'important');
+            const frameStyle = frame.getAttribute('style');
+
+            openEdit(frame);
+            closeEdit(frame);
+
+            expect(frame.getAttribute('style')).toBe(frameStyle);
+            expect(document.body.style.getPropertyValue('overflow')).toBe('auto');
+            expect(document.body.style.getPropertyPriority('overflow')).toBe('important');
+            expect(document.documentElement.getAttribute('style')).toBe('');
+        });
+
+        test('removes the style attribute again when the frame had none', async () => {
+            const [frame] = await renderFrames();
+            frame.removeAttribute('style');
+
+            openEdit(frame);
+            closeEdit(frame);
+
+            expect(frame.hasAttribute('style')).toBe(false);
+        });
+
+        test('calls onEditStart and onEditEnd with the frame and ids', async () => {
+            const onEditStart = jest.fn();
+            const onEditEnd = jest.fn(() => {
+                // The frame is already back by the time the host hears.
+                expect(isStretched(frames[0])).toBe(false);
+            });
+            const frames = await renderFrames({ onEditStart, onEditEnd });
+
+            openEdit(frames[0]);
+            expect(onEditStart).toHaveBeenCalledWith({ iframe: frames[0], ...ids });
+            expect(onEditEnd).not.toHaveBeenCalled();
+
+            closeEdit(frames[0]);
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith({ iframe: frames[0], ...ids });
+        });
+
+        test('does nothing on close without an open', async () => {
+            const onEditEnd = jest.fn();
+            const [frame] = await renderFrames({ onEditEnd });
+            frame.setAttribute('style', 'height: 400px;');
+
+            closeEdit(frame);
+
+            expect(onEditEnd).not.toHaveBeenCalled();
+            expect(frame.getAttribute('style')).toBe('height: 400px;');
+        });
+
+        test('ignores a second open while already open', async () => {
+            const onEditStart = jest.fn();
+            const [frame] = await renderFrames({ onEditStart });
+
+            openEdit(frame);
+            openEdit(frame);
+
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+        });
+
+        test('leaves the frame alone when onEditStart returns false', async () => {
+            const onEditEnd = jest.fn();
+            const [frame] = await renderFrames({ onEditStart: () => false, onEditEnd });
+
+            openEdit(frame);
+            expect(isStretched(frame)).toBe(false);
+            expect(document.body.style.overflow).toBe('');
+
+            closeEdit(frame);
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+        });
+
+        test('leaves the frame alone when expandFrameOnEdit is false', async () => {
+            const onEditStart = jest.fn();
+            const [frame] = await renderFrames({ expandFrameOnEdit: false, onEditStart });
+
+            openEdit(frame);
+
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+            expect(isStretched(frame)).toBe(false);
+        });
+
+        test('still stretches the frame when onEditStart throws', async () => {
+            const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+            const [frame] = await renderFrames({
+                onEditStart: () => {
+                    throw new Error('host bug');
+                },
+            });
+
+            openEdit(frame);
+
+            expect(isStretched(frame)).toBe(true);
+            expect(errorSpy).toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        test('uses editFrameZIndex', async () => {
+            const [frame] = await renderFrames({ editFrameZIndex: 500 });
+
+            openEdit(frame);
+
+            expect(frame.style.zIndex).toBe('500');
+        });
+
+        test.each([
+            ['transform', 'translateX(0px)'],
+            ['filter', 'blur(1px)'],
+            ['contain', 'paint'],
+            ['will-change', 'transform'],
+        ])('does not stretch inside a parent with %s and warns', async (name, value) => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const wrapper = document.createElement('div');
+            wrapper.style.setProperty(name, value);
+            document.body.appendChild(wrapper);
+            const onEditStart = jest.fn();
+            const [frame] = await renderFrames({ onEditStart }, 1, wrapper);
+
+            openEdit(frame);
+
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+            expect(isStretched(frame)).toBe(false);
+            expect(document.body.style.overflow).toBe('');
+            expect(warnSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Not stretching'),
+                wrapper,
+            );
+            warnSpy.mockRestore();
+        });
+
+        // jsdom drops these properties when set, so fake the computed style.
+        test.each([
+            ['perspective', '100px'],
+            ['backdropFilter', 'blur(1px)'],
+        ])('does not stretch inside a parent whose computed %s is set', async (name, value) => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const wrapper = document.createElement('div');
+            document.body.appendChild(wrapper);
+            const realGetComputedStyle = window.getComputedStyle.bind(window);
+            const styleSpy = jest.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) => {
+                const style = realGetComputedStyle(el);
+                if (el !== wrapper) {
+                    return style;
+                }
+                return new Proxy(style, {
+                    get: (target, prop) => (prop === name ? value : (target as any)[prop]),
+                });
+            });
+            const [frame] = await renderFrames({}, 1, wrapper);
+
+            openEdit(frame);
+
+            expect(isStretched(frame)).toBe(false);
+            expect(warnSpy).toHaveBeenCalled();
+            styleSpy.mockRestore();
+            warnSpy.mockRestore();
+        });
+
+        test('ends the edit when the frame is removed while open', async () => {
+            const onEditEnd = jest.fn();
+            const [frame] = await renderFrames({ onEditEnd });
+
+            openEdit(frame);
+            frame.remove();
+            await new Promise((r) => setTimeout(r, 0));
+
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(document.body.style.overflow).toBe('');
+            expect(document.documentElement.style.overflow).toBe('');
+        });
+
+        test('ends the edit when the frame reloads while open', async () => {
+            const onEditEnd = jest.fn();
+            const [frame] = await renderFrames({ onEditEnd });
+
+            openEdit(frame);
+            frame.dispatchEvent(new Event('load'));
+
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(isStretched(frame)).toBe(false);
+        });
+
+        test('ends the edit when the renderer is stopped, and ignores later opens', async () => {
+            const onEditStart = jest.fn();
+            const onEditEnd = jest.fn();
+            const [frame] = await renderFrames({ onEditStart, onEditEnd });
+
+            openEdit(frame);
+            observer.disconnect();
+
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(isStretched(frame)).toBe(false);
+            expect(document.body.style.overflow).toBe('');
+
+            openEdit(frame);
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+            expect(isStretched(frame)).toBe(false);
+        });
+
+        test('stretches only one frame at a time', async () => {
+            document.body.style.overflow = 'scroll';
+            const [first, second] = await renderFrames({}, 2);
+            first.setAttribute('style', 'height: 300px;');
+
+            openEdit(first);
+            openEdit(second, { convId: 'conv-1', messageId: 'msg-2' });
+
+            expect(first.getAttribute('style')).toBe('height: 300px;');
+            expect(isStretched(second)).toBe(true);
+
+            // The first frame's close must not undo the second one.
+            closeEdit(first);
+            expect(isStretched(second)).toBe(true);
+
+            closeEdit(second, { convId: 'conv-1', messageId: 'msg-2' });
+            expect(isStretched(second)).toBe(false);
+            expect(document.body.style.overflow).toBe('scroll');
+        });
+
+        test('only reacts to events from its own frame', async () => {
+            const onEditStart = jest.fn();
+            const [first] = await renderFrames({ onEditStart }, 2);
+
+            openEdit(first);
+
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+            expect(onEditStart.mock.calls[0][0].iframe).toBe(first);
+        });
+
+        test('keeps the edit options out of the frame URL', async () => {
+            const src = await captureRenderedSrc({
+                onEditStart: () => false,
+                onEditEnd: () => undefined,
+                expandFrameOnEdit: false,
+                editFrameZIndex: 5,
+            });
+
+            expect(src).not.toMatch(/onEdit|expandFrameOnEdit|editFrameZIndex/);
         });
     });
 });

@@ -1840,7 +1840,69 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * ```
      */
     unresolvedAnswerNoticeText?: string;
+    /**
+     * Called when the user opens the Edit window on one of the rendered
+     * answers. The editor needs more room than a chat message usually has, so
+     * by default the renderer then stretches that frame over the whole browser
+     * window and stops the page behind it from scrolling.
+     *
+     * Return `false` to keep the frame as it is and size it yourself. See also
+     * {@link expandFrameOnEdit}.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @example
+     * ```js
+     * startAutoMCPFrameRenderer({
+     *   onEditStart: ({ iframe, convId, messageId }) => {
+     *     openMyOwnOverlay(iframe);
+     *     return false; // the SDK leaves the frame alone
+     *   },
+     *   onEditEnd: ({ iframe }) => closeMyOwnOverlay(iframe),
+     * });
+     * ```
+     */
+    onEditStart?: (detail: MCPAnswerEditDetail) => boolean | void;
+    /**
+     * Called when the Edit window opened on a rendered answer closes, or when
+     * its frame is removed, reloaded or the renderer is stopped first. By the
+     * time it runs, a frame the renderer stretched is back to its own size.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    onEditEnd?: (detail: MCPAnswerEditDetail) => void;
+    /**
+     * Stretch a frame over the whole browser window while its Edit window is
+     * open, and put it back when the window closes. Set to `false` to turn
+     * this off for every frame; {@link onEditStart} is still called.
+     *
+     * The frame is not stretched when one of its parent elements has a
+     * `transform`, `filter`, `contain` or similar style, since `position:
+     * fixed` is then not relative to the browser window. A warning is logged
+     * instead.
+     * @default true
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    expandFrameOnEdit?: boolean;
+    /**
+     * `z-index` of a frame while it is stretched for editing. Lower it if
+     * parts of your page, such as toasts, must stay above the editor.
+     * @default 2147483647
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    editFrameZIndex?: number;
 };
+
+/**
+ * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart} and
+ * {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+ */
+export interface MCPAnswerEditDetail {
+    /** The frame that shows the answer being edited. */
+    iframe: HTMLIFrameElement;
+    /** Conversation the answer belongs to, when the app sent it. */
+    convId?: string;
+    /** Conversation message the answer belongs to, when the app sent it. */
+    messageId?: string;
+}
 
 /**
  * The configuration object for Home page embeds configs.
@@ -4667,6 +4729,28 @@ export enum EmbedEvent {
      * @version SDK: 1.51.0 | ThoughtSpot Cloud: 26.9.0.cl
      */
     SpotterResponseComplete = 'spotterResponseComplete',
+
+    /**
+     * Emitted when the Edit window opens on an answer rendered by
+     * {@link startAutoMCPFrameRenderer}. The renderer handles it; use
+     * {@link AutoMCPFrameRendererViewConfig.onEditStart} to react to it.
+     *
+     * Payload: `{ convId?: string, messageId?: string }`.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    MCPAnswerEditOpen = 'mcpAnswerEditOpen',
+    /**
+     * Emitted when the Edit window closes on an answer rendered by
+     * {@link startAutoMCPFrameRenderer}, whether the edit was confirmed or
+     * discarded. Use {@link AutoMCPFrameRendererViewConfig.onEditEnd} to
+     * react to it.
+     *
+     * Payload: `{ convId?: string, messageId?: string }`.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    MCPAnswerEditClose = 'mcpAnswerEditClose',
 
     /**
      * @hidden

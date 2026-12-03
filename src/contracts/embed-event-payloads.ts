@@ -584,6 +584,8 @@ export interface EmbedEventDataExtension {
     // --- Dialogs and lifecycle ---
     [EmbedEvent.DialogOpen]: EmptyPayload;
     [EmbedEvent.DialogClose]: EmptyPayload;
+    [EmbedEvent.MCPAnswerEditOpen]: ConversationScope;
+    [EmbedEvent.MCPAnswerEditClose]: ConversationScope;
     [EmbedEvent.LiveboardHeaderLoaded]: LiveboardHeaderLoadedPayload;
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;
