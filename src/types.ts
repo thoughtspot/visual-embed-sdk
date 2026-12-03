@@ -7403,6 +7403,30 @@ export enum HostEvent {
      */
     AddToCoaching = 'addToCoaching',
     /**
+     * Toggles the Answer explanation pane of a Spotter answer, as a click on
+     * its **View explanation** button does. It opens the pane when the pane is
+     * closed or shows another answer, and closes it when it already shows
+     * this answer.
+     *
+     * Available when Answer Verification (`enableAnswerVerification`) is on,
+     * on answers that show **View explanation**; with it off, no handler is
+     * registered for the event. With `useHostEventsV2: true`, a refused
+     * trigger fires `EmbedEvent.Error` with the reason: `vizId` missing or not
+     * in the conversation, or {@link Action.SpotterViewExplanation} hidden
+     * (`hiddenActions`, or left out of `visibleActions`) or disabled
+     * (`disabledActions`).
+     * @param - `vizId` is the ID of a Spotter answer in the current
+     * conversation, as received with `EmbedEvent.Data`, and is required.
+     * @example
+     * ```js
+     * spotterEmbed.trigger(HostEvent.SpotterViewExplanation, {
+     *     vizId: '730496d6-6903-4601-937e-2c691821af3c',
+     * });
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SpotterViewExplanation = 'spotterViewExplanation',
+    /**
      * Opens the data model instructions modal in Spotter Embed.
      * @example
      * ```js

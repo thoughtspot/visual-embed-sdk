@@ -117,6 +117,7 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.InitSpotterVizConversation,
     HostEvent.OpenSpotterVizPanel,
     HostEvent.CloseSpotterVizPanel,
+    HostEvent.SpotterViewExplanation,
     // Appearance
     HostEvent.UpdateTheme,
     // Apps
@@ -198,6 +199,7 @@ describe('event contracts (drift guardrails)', () => {
             'share',
             'showUnderlyingData',
             'spotIQAnalyze',
+            'spotterViewExplanation',
             'subscription',
             'sync-to-other-apps',
             'sync-to-sheets',
@@ -482,6 +484,9 @@ describe('event contracts (drift guardrails)', () => {
                 ],
             }),
             trigger(HostEvent.SpotterSearch, { query: 'revenue per year', executeSearch: true }),
+            trigger(HostEvent.SpotterViewExplanation, {
+                vizId: '730496d6-6903-4601-937e-2c691821af3c',
+            }),
             trigger(HostEvent.UpdateTheme, { isDarkMode: true }),
             trigger(HostEvent.UpdateDataAppControls, {
                 controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
