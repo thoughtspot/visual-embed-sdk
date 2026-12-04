@@ -8127,6 +8127,22 @@ export enum Param {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     TsmcpHostEdit = 'tsmcpHostEdit',
+    /**
+     * The conversation an MCP answer belongs to. The MCP server puts it on
+     * the frame it returns; {@link AutoFrameRenderer} adds it to a replayed
+     * answer, whose source URL only names the conversation and the answer's
+     * position. The app needs it to save an edit.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpConvId = 'tsmcpConvId',
+    /**
+     * The conversation message an MCP answer belongs to. Set the same way as
+     * {@link Param.TsmcpConvId}.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpMessageId = 'tsmcpMessageId',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',

@@ -967,6 +967,14 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(detailsCall).toContain('/message/ans_second/load/public');
         });
 
+        test('gives the replayed answer its conversation and message ids', async () => {
+            const { renderedSrc } = await renderReplayFrame();
+            const [beforeHash] = renderedSrc.split('#');
+            const params = new URL(beforeHash).searchParams;
+            expect(params.get(Param.TsmcpConvId)).toBe(CONVERSATION_ID);
+            expect(params.get(Param.TsmcpMessageId)).toBe('ans_second');
+        });
+
         test('defaults to the conversational answer route when none is given', async () => {
             const { renderedSrc } = await renderReplayFrame();
             expect(renderedSrc).toContain('/embed/conv-assist-answer');

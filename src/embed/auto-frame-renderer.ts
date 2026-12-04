@@ -86,6 +86,17 @@ interface AnswerSessionParams {
 }
 
 /**
+ * A stored answer resolved to a live session, plus the conversation message
+ * it came from. The ids let the app offer Edit on a replayed answer, the same
+ * as on one straight from the MCP server.
+ */
+interface ResolvedAnswer {
+    params: AnswerSessionParams;
+    convId: string;
+    messageId: string;
+}
+
+/**
  * Actions hidden by default on Answers rendered by the ThoughtSpot MCP server
  * (iframes carrying the `tsmcp=true` marker). Applied automatically by
  * {@link AutoFrameRenderer} so the auto-rendered answer exposes a curated set of
@@ -808,7 +819,7 @@ class AutoFrameRenderer extends TsEmbed {
      *   into the hash route.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
-    private getMCPIframeSrc(sourceSrc: string, resolved?: AnswerSessionParams) {
+    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer) {
         const sourceURL = new URL(sourceSrc);
         [Param.Tsmcp, Param.TsmcpConversationId, Param.TsmcpAnswerIndex]
             .forEach((key) => sourceURL.searchParams.delete(key));
@@ -844,10 +855,16 @@ class AutoFrameRenderer extends TsEmbed {
         if (this.editSession?.overlay && queryParams[Param.McpAnswerEditSupported] === true) {
             mergedQueryParams[Param.TsmcpHostEdit] = true;
         }
+        // A replayed answer has no ids on its source URL. Give it the ones
+        // the SDK just resolved, so the app can save an edit to it.
+        if (resolved) {
+            mergedQueryParams[Param.TsmcpConvId] = resolved.convId;
+            mergedQueryParams[Param.TsmcpMessageId] = resolved.messageId;
+        }
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
         const hash = resolved
-            ? buildAnswerHash(sourceURL.hash, resolved)
+            ? buildAnswerHash(sourceURL.hash, resolved.params)
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;
@@ -870,13 +887,14 @@ class AutoFrameRenderer extends TsEmbed {
      *    `answerIndex` into a live session identifier, generation number and
      *    agent-context state.
      *
-     * @returns The resolved parameters, or `null` when resolution fails - the
-     *   caller then shows the unresolved-answer notice instead of an embed.
+     * @returns The resolved parameters and the answer's message id, or
+     *   `null` when resolution fails - the caller then shows the
+     *   unresolved-answer notice instead of an embed.
      */
     private async resolveAnswerSessionParams(
         conversationId: string,
         answerIndex: number,
-    ): Promise<AnswerSessionParams | null> {
+    ): Promise<ResolvedAnswer | null> {
         const base = `${this.thoughtSpotHost}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
         try {
             const listRequest = getAnswerIds(base, conversationId);
@@ -941,10 +959,14 @@ class AutoFrameRenderer extends TsEmbed {
             }
 
             return {
-                sessionId: answer.session_identifier,
-                genNo: String(answer.generation_number),
-                acSessionId: acState.transaction_identifier,
-                acGenNo: String(acState.generation_number),
+                params: {
+                    sessionId: answer.session_identifier,
+                    genNo: String(answer.generation_number),
+                    acSessionId: acState.transaction_identifier,
+                    acGenNo: String(acState.generation_number),
+                },
+                convId: conversationId,
+                messageId: answerId,
             };
         } catch (e) {
             logger.warn(`[AutoFrameRenderer] Failed to resolve stored answer: ${e}`);
@@ -998,7 +1020,7 @@ class AutoFrameRenderer extends TsEmbed {
         // conversation id, so it renders exactly as it always has.
         const sourceParams = new URL(iframe.src).searchParams;
         const conversationId = sourceParams.get(Param.TsmcpConversationId);
-        let resolved: AnswerSessionParams | null = null;
+        let resolved: ResolvedAnswer | null = null;
         if (conversationId) {
             resolved = await this.resolveAnswerSessionParams(
                 conversationId,
