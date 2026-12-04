@@ -406,6 +406,60 @@ describe('startAutoMCPFrameRenderer', () => {
         });
     });
 
+    // ─── Telling the app the host supports editing
+    // ───────────────────────────────────────────────
+
+    describe('MCP-answer edit support', () => {
+        const editSupported = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.McpAnswerEditSupported);
+        };
+        const hideAction = (src: string): string[] => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
+        };
+
+        test('keeps Edit hidden and says the host supports editing by default', async () => {
+            const src = await captureRenderedSrc();
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editSupported(src)).toBe('true');
+        });
+
+        test.each([
+            ['Edit', { hiddenActions: [Action.Edit] }],
+            ['EditVisualization', { hiddenActions: [Action.EditVisualization] }],
+            ['an allowlist without Edit', { visibleActions: [Action.Pin] }],
+            ['Edit through additionalFlags', { additionalFlags: { hideAction: `${Action.Share}, ${Action.Edit}` } }],
+        ])('does not say so when the host hides %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(viewConfig as AutoMCPFrameRendererViewConfig);
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test('says so when the host allowlist includes Edit', async () => {
+            const src = await captureRenderedSrc({ visibleActions: [Action.Edit, Action.Pin] });
+            expect(editSupported(src)).toBe('true');
+        });
+
+        test('does not say so when the source iframe hides Edit', async () => {
+            let capturedSrc = '';
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    capturedSrc = src;
+                });
+            const observer = startAutoMCPFrameRenderer();
+            const iframe = document.createElement('iframe');
+            const [beforeHash, hash] = TSMCP_SRC.split('#');
+            iframe.src = `${beforeHash}&hideAction=${encodeURIComponent(JSON.stringify([Action.Edit]))}#${hash}`;
+            document.body.appendChild(iframe);
+            await new Promise((r) => setTimeout(r, 50));
+            observer.disconnect();
+
+            expect(hideAction(capturedSrc)).toContain(Action.Edit);
+            expect(editSupported(capturedSrc)).toBeNull();
+        });
+    });
+
     // ─── MCP-answer default hidden actions (denylist)
     // ───────────────────────────────────────────────
 

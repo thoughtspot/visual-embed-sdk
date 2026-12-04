@@ -1848,7 +1848,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      *
      * Return `false` to keep the frame as it is and size it yourself. See also
      * {@link expandFrameOnEdit}.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example
      * ```js
      * startAutoMCPFrameRenderer({
@@ -1865,7 +1865,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * Called when the Edit window opened on a rendered answer closes, or when
      * its frame is removed, reloaded or the renderer is stopped first. By the
      * time it runs, a frame the renderer stretched is back to its own size.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     onEditEnd?: (detail: MCPAnswerEditDetail) => void;
     /**
@@ -1878,14 +1878,14 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * fixed` is then not relative to the browser window. A warning is logged
      * instead.
      * @default true
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     expandFrameOnEdit?: boolean;
     /**
      * `z-index` of a frame while it is stretched for editing. Lower it if
      * parts of your page, such as toasts, must stay above the editor.
      * @default 2147483647
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     editFrameZIndex?: number;
 };
@@ -1893,7 +1893,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
 /**
  * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart} and
  * {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface MCPAnswerEditDetail {
     /** The frame that shows the answer being edited. */
@@ -4737,7 +4737,7 @@ export enum EmbedEvent {
      *
      * Payload: `{ convId?: string, messageId?: string }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     MCPAnswerEditOpen = 'mcpAnswerEditOpen',
     /**
@@ -4748,7 +4748,7 @@ export enum EmbedEvent {
      *
      * Payload: `{ convId?: string, messageId?: string }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     MCPAnswerEditClose = 'mcpAnswerEditClose',
 
@@ -7969,6 +7969,16 @@ export enum Param {
      */
     TsmcpAnswerIndex = 'tsmcpAnswerIndex',
     IsMcpAnswerEmbed = 'isMcpAnswerEmbed',
+    /**
+     * Tells the ThoughtSpot app that the host can show the Edit window on an
+     * MCP answer (it grows the frame while the window is open) and has not
+     * hidden Edit itself. Added by {@link AutoFrameRenderer}. Edit stays hidden
+     * by default, so a ThoughtSpot release that does not know this param keeps
+     * it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    McpAnswerEditSupported = 'mcpAnswerEditSupported',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',

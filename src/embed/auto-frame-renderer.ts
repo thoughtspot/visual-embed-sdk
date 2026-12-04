@@ -52,10 +52,19 @@ interface AnswerSessionParams {
  * the column menu, and Exclude/Only include/Drill down/Show underlying data in the
  * axis menu remain visible, while the actions below are removed.
  *
+ * Edit is hidden here so that a ThoughtSpot release that cannot save an edit
+ * made in the frame keeps it hidden. The renderer also sends
+ * {@link Param.McpAnswerEditSupported} when the host has not hidden Edit
+ * itself; a release that supports editing then shows Edit, grows the frame
+ * while the editor is open and saves the edit to the conversation message.
+ *
  * This is a denylist merged into {@link Param.HideActions}; anything not listed
  * here stays visible. It is skipped when the caller supplies a `visibleActions`
  * allowlist (see {@link AutoFrameRenderer.getEmbedParamsObject}).
  */
+// Hiding either of these hides the Edit button on an answer
+const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
+
 export const HiddenActionItemByDefaultForMCPAnswers = [
     Action.Edit,
     Action.InConversationTraining, // Add to Coaching
@@ -468,6 +477,22 @@ function parseHideActions(value: unknown): string[] {
  * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
  * de-duplicated array of action ids.
  */
+/**
+ * Whether the host has left Edit on, from the embed params it set: listed in a
+ * `visibleActions` allowlist, or, without one, not hidden (through
+ * `hiddenActions` or an `additionalFlags` override). Only then is the app told
+ * the host supports editing ({@link Param.McpAnswerEditSupported}), since an app
+ * that supports it takes the default hide of Edit off.
+ */
+function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
+    const visibleActions = queryParams[Param.VisibleActions];
+    if (Array.isArray(visibleActions)) {
+        return visibleActions.some((action) => EDIT_ACTIONS.includes(action));
+    }
+    return !parseHideActions(queryParams[Param.HideActions])
+        .some((action) => EDIT_ACTIONS.includes(action));
+}
+
 function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
     return Array.from(
         new Set([...parseHideActions(sdkValue), ...parseHideActions(sourceValue)]),
@@ -611,6 +636,9 @@ class AutoFrameRenderer extends TsEmbed {
      */
     protected getEmbedParamsObject() {
         const queryParams = super.getEmbedParamsObject();
+        // Read before the MCP denylist goes in, so only the host's own
+        // choice counts.
+        const editAllowedByHost = isEditAllowedByHost(queryParams);
         if (!queryParams[Param.VisibleActions]) {
             // `additionalFlags` can override this with a non-array value, so
             // normalize it rather than spreading it directly.
@@ -620,6 +648,9 @@ class AutoFrameRenderer extends TsEmbed {
             );
         }
         queryParams[Param.IsMcpAnswerEmbed] = true;
+        if (editAllowedByHost) {
+            queryParams[Param.McpAnswerEditSupported] = true;
+        }
         return queryParams;
     }
 
@@ -649,11 +680,18 @@ class AutoFrameRenderer extends TsEmbed {
         // Source-iframe params win over SDK params on merge. Hidden actions
         // are the exception: union them so a `hideAction` on the source iframe
         // does not clobber the SDK-computed denylist (and vice versa).
+        const sourceHideActions = parseHideActions(existingQueryParamsObject[Param.HideActions]);
         const mergedHideActions = unionHideActions(
             queryParams[Param.HideActions],
-            existingQueryParamsObject[Param.HideActions],
+            sourceHideActions,
         );
         delete existingQueryParamsObject[Param.HideActions];
+        // An Edit hide on the source iframe is the host's own choice too, so
+        // the app must not be told the host supports editing.
+        if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
+            delete queryParams[Param.McpAnswerEditSupported];
+            delete existingQueryParamsObject[Param.McpAnswerEditSupported];
+        }
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
         if (mergedHideActions.length) {
