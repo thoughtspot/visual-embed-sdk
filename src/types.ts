@@ -4049,7 +4049,7 @@ export enum EmbedEvent {
     SharePersonalizedView = 'sharePersonalizedView',
     /**
      * Emitted when a user copies a link to a Liveboard with
-     * **Include my current changes in this link** ticked in the share dialog,
+     * **Include my current changes in this link** checked in the share dialog,
      * and the link carries those changes: the filter and Parameter values and
      * other changes the user has made in view mode. Use it to store or
      * forward the link, or to record the `shareId`.
@@ -7286,7 +7286,7 @@ export enum HostEvent {
      * Saves what the user sees on the open Liveboard, such as the filter and
      * Parameter values they have changed in view mode, and returns a link
      * that opens the Liveboard with those changes, as **Copy link** with
-     * **Include my current changes in this link** ticked does. Use it for
+     * **Include my current changes in this link** checked does. Use it for
      * your own share button: it works whether or not the embed shows
      * **Copy link** or that option. It copies nothing to the clipboard and
      * emits no embed event.
@@ -10855,7 +10855,7 @@ export enum Action {
     /**
      * Controls the visibility and disabled state of
      * **Include my current changes in this link** in the Liveboard share
-     * dialog. With it ticked, **Copy link** saves the changes the user has
+     * dialog. With it checked, **Copy link** saves the changes the user has
      * made in view mode, such as filter and Parameter values, and copies a
      * link that opens the Liveboard with them. Available when shareable
      * Liveboard links are on (`isLiveboardAdHocSharingEnabled`).
