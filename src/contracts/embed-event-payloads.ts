@@ -284,6 +284,17 @@ export interface SharePersonalizedViewPayload extends PersonalisedViewPayload {
     recipientsRemoved?: string[];
 }
 
+/**
+ * Sent when a user copies a link that carries the Liveboard's current
+ * changes.
+ */
+export interface ShareableLinkCreatedPayload extends LiveboardScope {
+    /** ID under which the changes are saved. */
+    shareId?: string;
+    /** The copied link. */
+    link?: string;
+}
+
 export interface ExitPresentModePayload extends EmbedEventPayloadBase {
     type?: string;
     data?: any;
@@ -576,6 +587,9 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.SavePersonalisedView]: PersonalisedViewPayload;
     [EmbedEvent.UpdatePersonalisedView]: PersonalisedViewPayload;
     [EmbedEvent.SharePersonalizedView]: SharePersonalizedViewPayload;
+
+    // --- Shareable Liveboard links ---
+    [EmbedEvent.ShareableLinkCreated]: ShareableLinkCreatedPayload;
 
     // --- Columns and sources ---
     [EmbedEvent.AddRemoveColumns]: string[];
