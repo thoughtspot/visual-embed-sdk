@@ -76,6 +76,19 @@ export interface SpotterSidebarViewConfig {
      */
     enablePastConversationsSidebar?: boolean;
     /**
+     * Opts the embed in to Spotter schedules: the Schedules row in the
+     * sidebar, the schedules page it opens, and scheduling a conversation
+     * from the chat. Off by default, so an embed that sends nothing keeps
+     * today's navigation — hosts opt in to new navigation rather than
+     * discover it and have to hide it.
+     *
+     * The cluster must also have the schedules feature enabled; this flag
+     * only decides whether an embed host exposes it.
+     * @default false
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    enableSchedules?: boolean;
+    /**
      * Custom title text for the sidebar header.
      * Defaults to translated "Spotter" text.
      * @version SDK: 1.47.0 | ThoughtSpot: 26.4.0.cl
@@ -890,6 +903,9 @@ export interface SpotterEmbedViewConfig extends Omit<BaseViewConfig, 'primaryAct
      *        enablePastConversationsSidebar: true,
      *        spotterSidebarTitle: 'My Conversations',
      *        spotterSidebarDefaultExpanded: true,
+     *        // Opt in to Spotter schedules (sidebar row, schedules page,
+     *        // scheduling from chat)
+     *        enableSchedules: true,
      *    },
      * })
      * ```
