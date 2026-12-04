@@ -11,6 +11,11 @@ if (typeof atob === 'undefined') {
     global.atob = (b64Encoded) => Buffer.from(b64Encoded, 'base64').toString('binary');
 }
 
+// Browsers have it, the jsdom test environment does not
+if (typeof TextDecoder === 'undefined') {
+    global.TextDecoder = require('util').TextDecoder;
+}
+
 const error = global.console.error;
 
 global.console.error = (...args) => {
