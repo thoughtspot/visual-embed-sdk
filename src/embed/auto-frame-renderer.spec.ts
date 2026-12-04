@@ -1843,6 +1843,21 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(url.searchParams.get(Param.McpAnswerEditSupported)).toBeNull();
         });
 
+        test('ignores edit markers a source URL carries', async () => {
+            observer = startAutoMCPFrameRenderer({ hiddenActions: [Action.Edit] });
+            const iframe = document.createElement('iframe');
+            iframe.src = ANSWER_SRC.replace(
+                '&tsmcpConvId',
+                `&${Param.McpAnswerEditSupported}=true&${Param.TsmcpHostEdit}=true&tsmcpConvId`,
+            );
+            document.body.appendChild(iframe);
+            await tick();
+
+            const url = new URL(chart().src);
+            expect(url.searchParams.get(Param.TsmcpHostEdit)).toBeNull();
+            expect(url.searchParams.get(Param.McpAnswerEditSupported)).toBeNull();
+        });
+
         test('does not tell the answer frame the host edits when the source frame hid Edit', async () => {
             observer = startAutoMCPFrameRenderer();
             const iframe = document.createElement('iframe');

@@ -824,11 +824,14 @@ class AutoFrameRenderer extends TsEmbed {
             sourceHideActions,
         );
         delete existingQueryParamsObject[Param.HideActions];
+        // Whether the host supports editing is the SDK's call alone: a source
+        // URL must never turn it on, or on for the host editor.
+        delete existingQueryParamsObject[Param.McpAnswerEditSupported];
+        delete existingQueryParamsObject[Param.TsmcpHostEdit];
         // An Edit hide on the source iframe is the host's own choice too, so
         // the app must not be told the host supports editing.
         if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
             delete queryParams[Param.McpAnswerEditSupported];
-            delete existingQueryParamsObject[Param.McpAnswerEditSupported];
         }
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
@@ -838,10 +841,8 @@ class AutoFrameRenderer extends TsEmbed {
         // Set here, not in the embed params, so it always stays on the URL:
         // the app reads it from before the hash. Only sent with the edit
         // marker, so the app never hands Edit to a host that hid it.
-        if (this.editSession?.overlay && mergedQueryParams[Param.McpAnswerEditSupported]) {
+        if (this.editSession?.overlay && queryParams[Param.McpAnswerEditSupported] === true) {
             mergedQueryParams[Param.TsmcpHostEdit] = true;
-        } else {
-            delete mergedQueryParams[Param.TsmcpHostEdit];
         }
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
