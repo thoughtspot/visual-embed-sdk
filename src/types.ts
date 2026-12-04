@@ -2382,6 +2382,26 @@ export interface LiveboardAppEmbedViewConfig {
      */
     isPersonalizedViewsSharingEnabled?: boolean;
     /**
+     * This flag is used to enable or disable shareable Liveboard links that
+     * carry the state of the Liveboard. When enabled, copying the link to a
+     * Liveboard in view mode saves the changes the user has made, such as
+     * filter and Parameter values, and the link restores those changes for
+     * the person who opens it. If this flag is not set, the embed follows the
+     * setting on your ThoughtSpot instance, which is off by default.
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
+     * const embed = new <EmbedComponent>('#tsEmbed', {
+     *    ... // other embed view config
+     *    isLiveboardAdHocSharingEnabled: true,
+     * })
+     * ```
+     */
+    isLiveboardAdHocSharingEnabled?: boolean;
+    /**
      * This flag is used to enable or disable the Liveboard Filter and Parameter
      * Overrides feature in the embed. This feature applies the filter and
      * Parameter overrides set in {@link LiveboardViewConfig.liveboardOverride}
@@ -4027,6 +4047,37 @@ export enum EmbedEvent {
      * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      */
     SharePersonalizedView = 'sharePersonalizedView',
+    /**
+     * Emitted when a user copies a link to a Liveboard with
+     * **Include my current changes in this link** checked in the share dialog,
+     * and the link carries those changes: the filter and Parameter values and
+     * other changes the user has made in view mode. Use it to store or
+     * forward the link, or to record the `shareId`.
+     *
+     * It is emitted once the changes are saved, even if the user has closed
+     * the dialog by then. It is not emitted for a plain link, when nothing
+     * differs from the saved Liveboard or the changes could not be saved, and
+     * {@link HostEvent.CreateShareableLink} does not emit it.
+     *
+     * The `link` is your own link to the Liveboard where you have set one up
+     * under **Develop** > **Links**, with the `share_id` query parameter where
+     * its template has the `{ts-query-params}` slot; otherwise it is the
+     * ThoughtSpot link. Requires shareable Liveboard links
+     * (`isLiveboardAdHocSharingEnabled`).
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * Payload: {@link ShareableLinkCreatedPayload}.
+     * @example
+     * ```js
+     * liveboardEmbed.on(EmbedEvent.ShareableLinkCreated, (payload) => {
+     *   console.log(payload.data.liveboardId);
+     *   console.log(payload.data.shareId);
+     *   console.log(payload.data.link);
+     * })
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    ShareableLinkCreated = 'shareableLinkCreated',
     /**
      * Emitted when a user creates a Worksheet.
      * @version SDK: 1.27.0 | ThoughtSpot: 9.8.0.cl, 9.8.0.sw
@@ -7232,6 +7283,38 @@ export enum HostEvent {
      */
     RenamePersonalizedView = 'RenamePersonalizedView',
     /**
+     * Saves what the user sees on the open Liveboard, such as the filter and
+     * Parameter values they have changed in view mode, and returns a link
+     * that opens the Liveboard with those changes, as **Copy link** with
+     * **Include my current changes in this link** checked does. Use it for
+     * your own share button: it works whether or not the embed shows
+     * **Copy link** or that option. It copies nothing to the clipboard and
+     * emits no embed event.
+     *
+     * The promise returned by `trigger` resolves with `{ shareId, link }`.
+     * When nothing on the Liveboard differs from its saved state, `shareId` is
+     * an empty string and `link` is the plain link to the Liveboard. The
+     * `link` is built as for {@link EmbedEvent.ShareableLinkCreated}.
+     *
+     * The promise rejects with the reason when the link can't be created:
+     * shareable Liveboard links are off (`isLiveboardAdHocSharingEnabled`),
+     * sharing is disabled on your ThoughtSpot instance, or the Liveboard is in
+     * edit mode. When the changes can't be saved, it rejects and
+     * {@link EmbedEvent.Error} is also emitted, with the `code`
+     * {@link EmbedErrorCodes.SHAREABLE_LINK_CREATE_FAILED}.
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * Response: {@link CreateShareableLinkResponse}.
+     * @example
+     * ```js
+     * const { shareId, link } = await liveboardEmbed.trigger(
+     *     HostEvent.CreateShareableLink,
+     * );
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    CreateShareableLink = 'CreateShareableLink',
+    /**
      * @hidden
      * Notify when info call is completed successfully
      * ```js
@@ -8022,6 +8105,7 @@ export enum Param {
     isCentralizedLiveboardFilterUXEnabled = 'isCentralizedLiveboardFilterUXEnabled',
     isScopedLiveboardFilteringEnabled = 'isScopedLiveboardFilteringEnabled',
     IsPersonalizedViewsSharingEnabled = 'isPersonalizedViewsSharingEnabled',
+    IsLiveboardAdHocSharingEnabled = 'isLiveboardAdHocSharingEnabled',
     IsProgrammaticFilterParameterUpdateEnabled = 'isProgrammaticFilterParameterUpdateEnabled',
     isLinkParametersEnabled = 'isLinkParametersEnabled',
     EnablePastConversationsSidebar = 'enablePastConversationsSidebar',
@@ -10768,6 +10852,28 @@ export enum Action {
      * ```
      */
     ResetPersonalizedView = 'resetPersonalizedView',
+    /**
+     * Controls the visibility and disabled state of
+     * **Include my current changes in this link** in the Liveboard share
+     * dialog. With it checked, **Copy link** saves the changes the user has
+     * made in view mode, such as filter and Parameter values, and copies a
+     * link that opens the Liveboard with them. Available when shareable
+     * Liveboard links are on (`isLiveboardAdHocSharingEnabled`).
+     *
+     * The option belongs to **Copy link**: hiding or disabling
+     * {@link Action.CopyLink} hides or disables it too. Hiding or disabling
+     * only this action keeps **Copy link**, which then copies the plain link.
+     * A `visibleActions` list must include this action to show the option.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.IncludeCurrentChangesInLink],
+     *     disabledActions: [Action.IncludeCurrentChangesInLink],
+     * }
+     * ```
+     */
+    IncludeCurrentChangesInLink = 'includeCurrentChangesInLink',
 }
 
 /**
@@ -11253,6 +11359,14 @@ export enum EmbedErrorCodes {
      * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_ACTIVE = 'PERSONALIZED_VIEW_NOT_ACTIVE',
+
+    /**
+     * The changes on the Liveboard could not be saved, so no link that
+     * carries them was created. Sent when
+     * {@link HostEvent.CreateShareableLink} fails.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SHAREABLE_LINK_CREATE_FAILED = 'SHAREABLE_LINK_CREATE_FAILED',
 }
 
 /**
