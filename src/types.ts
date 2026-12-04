@@ -7416,7 +7416,9 @@ export enum HostEvent {
      * (`hiddenActions`, or left out of `visibleActions`) or disabled
      * (`disabledActions`).
      * @param - `vizId` is the ID of a Spotter answer in the current
-     * conversation, as received with `EmbedEvent.Data`, and is required.
+     * conversation, and is required. Read it from the `vizId` field of
+     * `EmbedEvent.Data`, or from `currentContext.objectIds.vizIds` returned
+     * by `getCurrentContext()`, which lists every answer in the conversation.
      * @example
      * ```js
      * spotterEmbed.trigger(HostEvent.SpotterViewExplanation, {
