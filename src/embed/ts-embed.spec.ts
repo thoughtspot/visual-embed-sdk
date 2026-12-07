@@ -392,6 +392,39 @@ describe('Unit test case for ts embed', () => {
                             frameParams: { width: 100 },
                             embedComponentType: 'LiveboardEmbed',
                         },
+                        // Not cookieless, so no token.
+                        authToken: '',
+                    },
+                });
+            });
+        });
+
+        test('sends the current auth token for TrustedAuthTokenCookieless', async () => {
+            jest.spyOn(authService, 'verifyTokenService').mockResolvedValue(true);
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('test_auth_token_gec'),
+            });
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), { liveboardId } as any);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedConfig, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedConfig,
+                    data: {
+                        // getAuthToken stays stripped from the config itself.
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'test_auth_token_gec',
                     },
                 });
             });

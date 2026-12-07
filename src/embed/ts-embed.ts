@@ -757,16 +757,27 @@ export class TsEmbed {
 
     /**
      * Sends the raw `init()` config and the raw view config together, with
-     * top-level auth information removed.
+     * top-level auth information removed. For
+     * `AuthType.TrustedAuthTokenCookieless`, the current auth token is sent
+     * separately as `authToken`; for other auth types it is an empty string.
      * @param _
      * @param responder
      */
-    private getEmbedConfigCb = (_: any, responder: any) => {
+    private getEmbedConfigCb = async (_: any, responder: any) => {
+        let authToken = '';
+        if (this.embedConfig.authType === AuthType.TrustedAuthTokenCookieless) {
+            try {
+                authToken = await getAuthenticationToken(this.embedConfig);
+            } catch (e) {
+                logger.error(`GetEmbedConfig: failed to get auth token, Error : ${e?.message}`);
+            }
+        }
         responder({
             type: EmbedEvent.GetEmbedConfig,
             data: {
                 initConfig: getProvidedInitConfig() ?? {},
                 viewConfig: this.providedViewConfig,
+                authToken,
             },
         });
     };
