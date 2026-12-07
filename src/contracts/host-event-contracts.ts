@@ -508,6 +508,7 @@ export interface HostEventRequestMap {
     [HostEvent.InitSpotterVizConversation]: void;
     [HostEvent.OpenSpotterVizPanel]: void;
     [HostEvent.CloseSpotterVizPanel]: void;
+    [HostEvent.SpotterViewExplanation]: RequiredVizRequest;
 
     // ==================== APPEARANCE ====================
     [HostEvent.UpdateTheme]: UpdateThemeRequest;
