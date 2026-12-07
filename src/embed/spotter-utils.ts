@@ -117,6 +117,13 @@ export function buildStarterPromptsAppInitData(
     return starterPrompts ? { starterPrompts } : {};
 }
 
+export function buildOpenPageViaSpotterAppInitData(
+    viewConfig: { spotterChatConfig?: SpotterChatViewConfig },
+): { openPageViaSpotter?: boolean } {
+    const openPageViaSpotter = viewConfig.spotterChatConfig?.openPageViaSpotter;
+    return openPageViaSpotter !== undefined ? { openPageViaSpotter } : {};
+}
+
 export function buildSpotterAnalystAppInitData(
     viewConfig: { spotterAnalystConfig?: SpotterAnalystConfig },
 ): { spotterAnalystConfig?: SpotterAnalystConfig } {

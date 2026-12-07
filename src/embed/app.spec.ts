@@ -880,6 +880,29 @@ describe('App embed tests', () => {
         });
     });
 
+    test('should include openPageViaSpotter in APP_INIT embedParams', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { openPageViaSpotter: true },
+        } as AppViewConfig);
+
+        mockMessageChannel();
+        appEmbed.render();
+
+        const mockPort: any = { postMessage: jest.fn() };
+        await executeAfterWait(() => {
+            postMessageToParent(
+                getIFrameEl().contentWindow,
+                { type: EmbedEvent.APP_INIT, data: {} },
+                mockPort,
+            );
+        });
+        await executeAfterWait(() => {
+            expect(mockPort.postMessage.mock.calls[0][0].data.embedParams.openPageViaSpotter)
+                .toBe(true);
+        });
+    });
+
     test('should include spotterUsageLimitConfig in APP_INIT embedParams', async () => {
         const appEmbed = new AppEmbed(getRootEl(), {
             ...defaultViewConfig,
@@ -1232,43 +1255,6 @@ describe('App embed tests', () => {
         appEmbed.render();
         await executeAfterWait(() => {
             expect(getIFrameSrc()).not.toContain('openSpotterOnLiveboardByDefault');
-        });
-    });
-
-    test('should set isSpotterXArtifactEnabled to true in url', async () => {
-        const appEmbed = new AppEmbed(getRootEl(), {
-            ...defaultViewConfig,
-            spotterChatConfig: { isSpotterXArtifactEnabled: true },
-        } as AppViewConfig);
-        appEmbed.render();
-        await executeAfterWait(() => {
-            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
-                isSpotterXArtifactEnabled: 'true',
-            });
-        });
-    });
-
-    test('should set isSpotterXArtifactEnabled to false when explicitly disabled', async () => {
-        const appEmbed = new AppEmbed(getRootEl(), {
-            ...defaultViewConfig,
-            spotterChatConfig: { isSpotterXArtifactEnabled: false },
-        } as AppViewConfig);
-        appEmbed.render();
-        await executeAfterWait(() => {
-            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
-                isSpotterXArtifactEnabled: 'false',
-            });
-        });
-    });
-
-    test('should not set isSpotterXArtifactEnabled when it is not configured', async () => {
-        const appEmbed = new AppEmbed(getRootEl(), {
-            ...defaultViewConfig,
-            spotterChatConfig: { enableStarterPrompts: true },
-        } as AppViewConfig);
-        appEmbed.render();
-        await executeAfterWait(() => {
-            expect(getIFrameSrc()).not.toContain('isSpotterXArtifactEnabled');
         });
     });
 
