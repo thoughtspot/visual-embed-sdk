@@ -311,6 +311,23 @@ export interface RenamePersonalizedViewRequest {
 }
 
 /**
+ * Response of {@link HostEvent.CreateShareableLink}: what the promise
+ * returned by `trigger` resolves with.
+ */
+export interface CreateShareableLinkResponse {
+    /**
+     * ID under which the Liveboard's current changes are saved. Empty when
+     * nothing differs from the saved Liveboard.
+     */
+    shareId: string;
+    /**
+     * Link that opens the Liveboard with those changes; the plain link to the
+     * Liveboard when `shareId` is empty.
+     */
+    link: string;
+}
+
+/**
  * Request payload for {@link HostEvent.SetPersonalizedViewPublic}.
  */
 export interface SetPersonalizedViewPublicRequest {
@@ -411,9 +428,8 @@ export interface UpdateDataAppNameRequest {
  * flattened across contexts to the permissive superset (context-specific
  * requirements are validated at runtime).
  *
- * Responses are typed only for UI-passthrough-backed events today (see
- * {@link HostEventResponse}). Add a response map alongside this one when the
- * first explicit response shape is specified; tightening later is additive.
+ * Responses are typed for UI-passthrough-backed events and for the events in
+ * {@link HostEventResponseMap} (see {@link HostEventResponse}).
  *
  * Deliberately absent (do not add without an audit):
  * - DrillDown: the runtime schema (object-shaped points) and the UI
@@ -487,6 +503,7 @@ export interface HostEventRequestMap {
     [HostEvent.SetPersonalizedViewPublic]: SetPersonalizedViewPublicRequest;
     [HostEvent.SavePersonalizedView]: SavePersonalizedViewRequest;
     [HostEvent.RenamePersonalizedView]: RenamePersonalizedViewRequest;
+    [HostEvent.CreateShareableLink]: void;
     [HostEvent.AIHighlights]: void;
     [HostEvent.SendTestScheduleEmail]: ScheduleEmailRequest;
     [HostEvent.RefreshLiveboardBrowserCache]: ScheduleEmailRequest;
@@ -539,16 +556,28 @@ export type HostEventRequest<HostEventT extends HostEvent> =
             ? UIPassthroughRequest<EmbedApiHostEventMapping[HostEventT]>
             : any;
 /**
- * Resolves the typed response payload for a host event. Only UI passthrough
- * backed events have typed responses today; everything else resolves to `any`.
+ * Typed responses for host events that do not go through the UI passthrough
+ * pipeline (`HostEvent` member → what the promise returned by `trigger`
+ * resolves with). Additive only, like {@link HostEventRequestMap}.
+ */
+export interface HostEventResponseMap {
+    [HostEvent.CreateShareableLink]: CreateShareableLinkResponse;
+}
+
+/**
+ * Resolves the typed response payload for a host event: from
+ * {@link HostEventResponseMap}, else from the UI passthrough mapping;
+ * everything else resolves to `any`.
  */
 export type HostEventResponse<
     HostEventT extends HostEvent,
     // Reserved for context-dependent response shapes (additive change later).
     ContextT extends ContextType = ContextType,
-> = HostEventT extends keyof EmbedApiHostEventMapping
-    ? UIPassthroughResponse<EmbedApiHostEventMapping[HostEventT]>
-    : any;
+> = HostEventT extends keyof HostEventResponseMap
+    ? HostEventResponseMap[HostEventT]
+    : HostEventT extends keyof EmbedApiHostEventMapping
+        ? UIPassthroughResponse<EmbedApiHostEventMapping[HostEventT]>
+        : any;
 
 /**
  * Payload type accepted by `embed.trigger()`. Keeps the historical

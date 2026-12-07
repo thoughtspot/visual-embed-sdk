@@ -31,6 +31,7 @@ import type {
     SetPersonalizedViewPublicRequest,
     SavePersonalizedViewRequest,
     RenamePersonalizedViewRequest,
+    CreateShareableLinkResponse,
 } from './host-event-contracts';
 import type { CustomActionPayload, RuntimeFilter } from '../types';
 import type {
@@ -38,6 +39,7 @@ import type {
     EmbedEventData,
     EmbedEventPayload,
     SharePersonalizedViewPayload,
+    ShareableLinkCreatedPayload,
 } from './embed-event-payloads';
 import * as contractsBarrel from './index';
 
@@ -99,6 +101,7 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.SetPersonalizedViewPublic,
     HostEvent.SavePersonalizedView,
     HostEvent.RenamePersonalizedView,
+    HostEvent.CreateShareableLink,
     HostEvent.AIHighlights,
     HostEvent.SendTestScheduleEmail,
     HostEvent.RefreshLiveboardBrowserCache,
@@ -140,6 +143,7 @@ describe('event contracts (drift guardrails)', () => {
             'AskSpotter',
             'CloseSpotterShareConversation',
             'CloseSpotterVizPanel',
+            'CreateShareableLink',
             'DeleteLastPrompt',
             'DeletePersonalizedView',
             'EditLastPrompt',
@@ -260,6 +264,12 @@ describe('event contracts (drift guardrails)', () => {
         expectType<SharePersonalizedViewPayload>(
             (undefined as unknown) as EmbedEventData<EmbedEvent.SharePersonalizedView>,
         );
+        expectType<void>(
+            (undefined as unknown) as HostEventRequest<HostEvent.CreateShareableLink>,
+        );
+        expectType<ShareableLinkCreatedPayload>(
+            (undefined as unknown) as EmbedEventData<EmbedEvent.ShareableLinkCreated>,
+        );
         // Untyped event stays `any` (backward compatible).
         const untyped: HostEventRequest<HostEvent.LiveboardInfo> = { anything: 'goes' };
         expect(untyped).toBeDefined();
@@ -267,6 +277,15 @@ describe('event contracts (drift guardrails)', () => {
         expectType<HostEventResponse<HostEvent.GetTabs>>(
             (undefined as unknown) as HostEventResponse<HostEvent.GetTabs>,
         );
+        // ...and for events in HostEventResponseMap: exactly the mapped type,
+        // not `any` (an `any` response would also pass the check below).
+        const sharedLink: HostEventResponse<HostEvent.CreateShareableLink> = {
+            shareId: 'f1c2d3e4',
+            link: 'https://example.com/liveboard?share_id=f1c2d3e4',
+        };
+        expectType<CreateShareableLinkResponse>(sharedLink);
+        // @ts-expect-error — the response has no `success` field
+        expect(sharedLink.success).toBeUndefined();
     });
 
     test('typed embed event wire values are stable (additive-only)', () => {
@@ -326,6 +345,7 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.Schedule,
                 EmbedEvent.SchedulesList,
                 EmbedEvent.SendTestScheduleEmail,
+                EmbedEvent.ShareableLinkCreated,
                 EmbedEvent.SharePersonalizedView,
                 EmbedEvent.ShowUnderlyingData,
                 EmbedEvent.SpotIQAnalyze,
@@ -398,6 +418,7 @@ describe('event contracts (drift guardrails)', () => {
             'schedule-list',
             'sendTestScheduleEmail',
             'sharePersonalizedView',
+            'shareableLinkCreated',
             'showUnderlyingData',
             'spotIQAnalyze',
             'subscription',
@@ -510,6 +531,7 @@ describe('event contracts (drift guardrails)', () => {
                 viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
                 name: 'Cardiology 2026',
             }),
+            trigger(HostEvent.CreateShareableLink, {}),
         ];
         expect(ok.every(Boolean)).toBe(true);
     });

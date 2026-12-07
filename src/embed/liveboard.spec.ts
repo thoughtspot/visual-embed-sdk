@@ -350,6 +350,64 @@ describe('Liveboard/viz embed tests', () => {
         ]);
     });
 
+    test('should name the shareable link action, events and error code as the app does', async () => {
+        expect([
+            Action.IncludeCurrentChangesInLink,
+            EmbedEvent.ShareableLinkCreated,
+            HostEvent.CreateShareableLink,
+            EmbedErrorCodes.SHAREABLE_LINK_CREATE_FAILED,
+        ]).toEqual([
+            'includeCurrentChangesInLink',
+            'shareableLinkCreated',
+            'CreateShareableLink',
+            'SHAREABLE_LINK_CREATE_FAILED',
+        ]);
+
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            hiddenActions: [Action.IncludeCurrentChangesInLink],
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                hideAction: JSON.stringify([
+                    Action.ReportError,
+                    Action.IncludeCurrentChangesInLink,
+                ]),
+            });
+        });
+    });
+
+    test('should resolve CreateShareableLink with the share id and link the app returns', async () => {
+        const reply = {
+            shareId: 'f1c2d3e4',
+            link: `http://${thoughtSpotHost}/#/pinboard/${liveboardId}?share_id=f1c2d3e4`,
+        };
+        const mockProcessTrigger = jest
+            .spyOn(processTriggerInstance, 'processTrigger')
+            .mockResolvedValue(reply);
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(async () => {
+            const { shareId, link } = await liveboardEmbed.trigger(
+                HostEvent.CreateShareableLink,
+            );
+            expect({ shareId, link }).toEqual(reply);
+            expect(mockProcessTrigger).toHaveBeenCalledWith(
+                expect.anything(),
+                HostEvent.CreateShareableLink,
+                expect.anything(),
+                expect.anything(),
+                undefined,
+            );
+        });
+        mockProcessTrigger.mockRestore();
+    });
+
     test('should set visible actions', async () => {
         const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
             visibleActions: [Action.DownloadAsCsv, Action.DownloadAsPdf, Action.DownloadAsXlsx],
@@ -1111,6 +1169,32 @@ describe('Liveboard/viz embed tests', () => {
         liveboardEmbed.render();
         await executeAfterWait(() => {
             expect(getIFrameSrc()).not.toContain('isPersonalizedViewsSharingEnabled');
+        });
+    });
+
+    test.each([true, false])('should add isLiveboardAdHocSharingEnabled flag set to %s to the iframe src', async (isEnabled) => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            isLiveboardAdHocSharingEnabled: isEnabled,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlMatchesWithParams(
+                getIFrameSrc(),
+                `http://${thoughtSpotHost}/?embedApp=true${defaultParams}&isLiveboardAdHocSharingEnabled=${isEnabled}${prefixParams}#/embed/viz/${liveboardId}`,
+            );
+        });
+    });
+
+    test('should not add isLiveboardAdHocSharingEnabled flag to the iframe src when undefined', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+        } as LiveboardViewConfig);
+        liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isLiveboardAdHocSharingEnabled');
         });
     });
 
