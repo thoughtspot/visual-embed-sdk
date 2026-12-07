@@ -1758,6 +1758,46 @@ describe('Liveboard/viz embed tests', () => {
         });
     });
 
+    test('should set isSpotterXArtifactEnabled parameter in url params', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            spotterChatConfig: { isSpotterXArtifactEnabled: true },
+        } as LiveboardViewConfig);
+        await liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                isSpotterXArtifactEnabled: 'true',
+            });
+        });
+    });
+
+    test('should set isSpotterXArtifactEnabled to false when explicitly disabled', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            spotterChatConfig: { isSpotterXArtifactEnabled: false },
+        } as LiveboardViewConfig);
+        await liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                isSpotterXArtifactEnabled: 'false',
+            });
+        });
+    });
+
+    test('should not set isSpotterXArtifactEnabled when it is not configured', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            spotterChatConfig: { enableStarterPrompts: true },
+        } as LiveboardViewConfig);
+        await liveboardEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isSpotterXArtifactEnabled');
+        });
+    });
+
     test('should set hideChatHeaderAvatar parameter in url params', async () => {
         const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
             ...defaultViewConfig,

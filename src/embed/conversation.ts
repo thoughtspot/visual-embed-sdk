@@ -441,6 +441,23 @@ export interface SpotterChatViewConfig {
      */
     openSpotterOnLiveboardByDefault?: boolean;
     /**
+     * Enables SpotterX artifacts in the Spotter chat panel on a Liveboard.
+     *
+     * Supported embed types: `LiveboardEmbed`, `AppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     * @example
+     * ```js
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    liveboardId: 'liveboard-id',
+     *    spotterChatConfig: {
+     *        isSpotterXArtifactEnabled: true,
+     *    },
+     * })
+     * ```
+     */
+    isSpotterXArtifactEnabled?: boolean;
+    /**
      * Hides the Spotter avatar in the chat header.
      *
      * Note: this flag only takes effect when `spotterExperienceVersion` is set

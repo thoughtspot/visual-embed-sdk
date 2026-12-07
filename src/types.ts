@@ -8073,6 +8073,7 @@ export enum Param {
     SpotterFileUploadEnabled = 'spotterFileUploadEnabled',
     SpotterFileUploadFileTypes = 'spotterFileUploadFileTypes',
     IsStarterPromptsEnabled = 'enableStarterPrompts',
+    IsSpotterXArtifactEnabled = 'isSpotterXArtifactEnabled',
     UpdatedSpotterExperience = 'updatedSpotterExperience',
     SpotterDataSources = 'spotterDataSources',
     OpenSpotterOnLiveboardByDefault = 'openSpotterOnLiveboardByDefault',

@@ -1235,6 +1235,43 @@ describe('App embed tests', () => {
         });
     });
 
+    test('should set isSpotterXArtifactEnabled to true in url', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { isSpotterXArtifactEnabled: true },
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                isSpotterXArtifactEnabled: 'true',
+            });
+        });
+    });
+
+    test('should set isSpotterXArtifactEnabled to false when explicitly disabled', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { isSpotterXArtifactEnabled: false },
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                isSpotterXArtifactEnabled: 'false',
+            });
+        });
+    });
+
+    test('should not set isSpotterXArtifactEnabled when it is not configured', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { enableStarterPrompts: true },
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isSpotterXArtifactEnabled');
+        });
+    });
+
     test('should set hideChatHeaderAvatar to true in url via spotterChatConfig', async () => {
         const appEmbed = new AppEmbed(getRootEl(), {
             ...defaultViewConfig,

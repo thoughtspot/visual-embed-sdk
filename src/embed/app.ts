@@ -1275,6 +1275,7 @@ export class AppEmbed extends V1Embed {
                 spotterFileUploadFileTypes,
                 enableStarterPrompts,
                 openSpotterOnLiveboardByDefault,
+                isSpotterXArtifactEnabled,
                 hideChatHeaderAvatar,
             } = spotterChatConfig;
 
@@ -1288,6 +1289,9 @@ export class AppEmbed extends V1Embed {
             }
             if (openSpotterOnLiveboardByDefault !== undefined) {
                 params[Param.OpenSpotterOnLiveboardByDefault] = openSpotterOnLiveboardByDefault;
+            }
+            if (isSpotterXArtifactEnabled !== undefined) {
+                params[Param.IsSpotterXArtifactEnabled] = isSpotterXArtifactEnabled;
             }
             if (hideChatHeaderAvatar !== undefined) {
                 params[Param.HideChatHeaderAvatar] = hideChatHeaderAvatar;
