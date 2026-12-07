@@ -441,7 +441,7 @@ export interface SpotterChatViewConfig {
      */
     openSpotterOnLiveboardByDefault?: boolean;
     /**
-     * Enables SpotterX artifacts in the Spotter chat panel on a Liveboard.
+     * Enables Spotter artifacts in the Spotter chat panel on a Liveboard.
      *
      * Supported embed types: `LiveboardEmbed`, `AppEmbed`
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
