@@ -374,7 +374,8 @@ export class TsEmbed {
 
     /**
      * Sanitized snapshot of the view config exactly as the developer passed it,
-     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedContext}.
+     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedConfig} and
+     * {@link EmbedEvent.GetEmbedContext}.
      */
     private readonly providedViewConfig: Record<string, any>;
 
@@ -756,34 +757,47 @@ export class TsEmbed {
     };
 
     /**
-     * Builds the handler for {@link EmbedEvent.GetEmbedContext} and its
-     * deprecated alias {@link EmbedEvent.GetEmbedConfig}. The handler sends the
-     * raw `init()` config and the raw view config together, with top-level
-     * auth information removed. For `AuthType.TrustedAuthTokenCookieless`, the
-     * current auth token is sent separately as `authToken`; for other auth
-     * types it is an empty string.
-     * @param eventType - The event the reply answers.
+     * Sends the raw `init()` config and the raw view config together, with
+     * top-level auth information removed.
+     * @param _
+     * @param responder
      */
-    private createEmbedContextHandler =
-        (eventType: EmbedEvent.GetEmbedContext | EmbedEvent.GetEmbedConfig) =>
-        async (_: any, responder: any) => {
-            let authToken = '';
-            if (this.embedConfig.authType === AuthType.TrustedAuthTokenCookieless) {
-                try {
-                    authToken = await getAuthenticationToken(this.embedConfig);
-                } catch (e) {
-                    logger.error(`${eventType}: failed to get auth token, Error : ${e?.message}`);
-                }
+    private getEmbedConfigCb = (_: any, responder: any) => {
+        responder({
+            type: EmbedEvent.GetEmbedConfig,
+            data: {
+                initConfig: getProvidedInitConfig() ?? {},
+                viewConfig: this.providedViewConfig,
+            },
+        });
+    };
+
+    /**
+     * Sends the raw `init()` config and the raw view config, with top-level
+     * auth information removed, plus the auth token. For
+     * `AuthType.TrustedAuthTokenCookieless`, `authToken` is the current auth
+     * token; for other auth types it is an empty string.
+     * @param _
+     * @param responder
+     */
+    private getEmbedContextCb = async (_: any, responder: any) => {
+        let authToken = '';
+        if (this.embedConfig.authType === AuthType.TrustedAuthTokenCookieless) {
+            try {
+                authToken = await getAuthenticationToken(this.embedConfig);
+            } catch (e) {
+                logger.error(`GetEmbedContext: failed to get auth token, Error : ${e?.message}`);
             }
-            responder({
-                type: eventType,
-                data: {
-                    initConfig: getProvidedInitConfig() ?? {},
-                    viewConfig: this.providedViewConfig,
-                    authToken,
-                },
-            });
-        };
+        }
+        responder({
+            type: EmbedEvent.GetEmbedContext,
+            data: {
+                initConfig: getProvidedInitConfig() ?? {},
+                viewConfig: this.providedViewConfig,
+                authToken,
+            },
+        });
+    };
 
     /**
      * Helper method to refresh/update auth token for TrustedAuthTokenCookieless auth type
@@ -883,19 +897,8 @@ export class TsEmbed {
      */
     private registerAppInit = () => {
         this.on(EmbedEvent.APP_INIT, this.appInitCb, { start: false }, true);
-        this.on(
-            EmbedEvent.GetEmbedContext,
-            this.createEmbedContextHandler(EmbedEvent.GetEmbedContext),
-            { start: false },
-            true,
-        );
-        // Deprecated alias, kept for apps that still send getEmbedConfig.
-        this.on(
-            EmbedEvent.GetEmbedConfig,
-            this.createEmbedContextHandler(EmbedEvent.GetEmbedConfig),
-            { start: false },
-            true,
-        );
+        this.on(EmbedEvent.GetEmbedConfig, this.getEmbedConfigCb, { start: false }, true);
+        this.on(EmbedEvent.GetEmbedContext, this.getEmbedContextCb, { start: false }, true);
         this.on(EmbedEvent.AuthExpire, this.updateAuthToken, { start: false }, true);
         this.on(EmbedEvent.IdleSessionTimeout, this.idleSessionTimeout, { start: false }, true);
 

@@ -353,8 +353,53 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
-    describe('GetEmbedContext event', () => {
+    describe('GetEmbedConfig event', () => {
         test('responds with the raw init config and raw view config, without login info', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.Basic,
+                username: 'tsuser',
+                password: 'tspass',
+                customizations: customisations,
+            });
+            const viewConfig: any = {
+                liveboardId,
+                frameParams: { width: 100 },
+            };
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), viewConfig);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedConfig, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedConfig,
+                    data: {
+                        // No CONFIG_DEFAULTS merged in, and no auth info.
+                        initConfig: {
+                            thoughtSpotHost: 'tshost',
+                            customizations: customisations,
+                        },
+                        // No excludeRuntimeFiltersfromURL default.
+                        viewConfig: {
+                            liveboardId,
+                            frameParams: { width: 100 },
+                            embedComponentType: 'LiveboardEmbed',
+                        },
+                    },
+                });
+            });
+        });
+    });
+
+    describe('GetEmbedContext event', () => {
+        test('responds with the raw configs and an empty authToken when not cookieless', async () => {
             init({
                 thoughtSpotHost: 'tshost',
                 authType: AuthType.Basic,
@@ -425,34 +470,6 @@ describe('Unit test case for ts embed', () => {
                         initConfig: { thoughtSpotHost: 'tshost' },
                         viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
                         authToken: 'test_auth_token_gec',
-                    },
-                });
-            });
-        });
-
-        test('answers the deprecated GetEmbedConfig alias with the same reply', async () => {
-            init({
-                thoughtSpotHost: 'tshost',
-                authType: AuthType.None,
-            });
-            const liveboardEmbed = new LiveboardEmbed(getRootEl(), { liveboardId } as any);
-            liveboardEmbed.render();
-            const mockPort: any = { postMessage: jest.fn() };
-            await executeAfterWait(() => {
-                const iframe = getIFrameEl();
-                postMessageToParent(
-                    iframe.contentWindow,
-                    { type: EmbedEvent.GetEmbedConfig, data: {} },
-                    mockPort,
-                );
-            });
-            await executeAfterWait(() => {
-                expect(mockPort.postMessage).toHaveBeenCalledWith({
-                    type: EmbedEvent.GetEmbedConfig,
-                    data: {
-                        initConfig: { thoughtSpotHost: 'tshost' },
-                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
-                        authToken: '',
                     },
                 });
             });
