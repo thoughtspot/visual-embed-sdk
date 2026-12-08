@@ -1853,6 +1853,9 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      *   stretches that frame over the whole browser window while it is open.
      *   See {@link expandFrameOnEdit} and {@link editFrameZIndex}. Use it when
      *   the host page cannot show an overlay of its own.
+     * - `container`: the editor opens inside an element of your page, set
+     *   with {@link answerEditContainer}. This is the mode used when that
+     *   option is set and this one is not.
      *
      * Edit is offered only on ThoughtSpot releases that can save the edit to
      * the conversation, and only on answers that carry their conversation
@@ -1869,6 +1872,35 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * ```
      */
     answerEditMode?: AnswerEditMode;
+    /**
+     * An element of your page, or a selector for one, that the answer editor
+     * opens in when the user clicks Edit. Place and size it however you want
+     * the editor to appear: over the whole window, or as a panel beside the
+     * chat. Setting it selects the `container` {@link answerEditMode}.
+     *
+     * The editor has its own Done and Discard buttons. Done saves the edit to
+     * the conversation message and shows it in the answer frame; Discard
+     * changes nothing. Either way the renderer then removes the editor from
+     * the element, and leaves the element itself in place. Use
+     * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
+     * {@link answerEditorText} and {@link answerEditorClassNames} do not
+     * apply: the buttons are the ThoughtSpot app's own.
+     *
+     * The element is looked up when Edit is clicked, so it can be added to
+     * the page later. If it is not found then, the full-window editor of the
+     * `overlay` mode opens instead.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * const panel = document.getElementById('answer-editor');
+     * startAutoMCPFrameRenderer({
+     *   answerEditContainer: '#answer-editor',
+     *   onEditStart: () => { panel.hidden = false; },
+     *   onEditEnd: ({ status }) => { panel.hidden = true; },
+     * });
+     * ```
+     */
+    answerEditContainer?: DOMSelector;
     /**
      * Texts of the editor overlay. See {@link answerEditMode}. Override them
      * to translate the editor or match your own product voice.
@@ -1939,7 +1971,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
  * {@link AutoMCPFrameRendererViewConfig.answerEditMode}.
  * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
-export type AnswerEditMode = 'overlay' | 'frame';
+export type AnswerEditMode = 'overlay' | 'frame' | 'container';
 
 /**
  * Identifies an answer being edited in the editor overlay.
@@ -1974,8 +2006,8 @@ export interface MCPAnswerEditDetail {
     /** Conversation message the answer belongs to, when the app sent it. */
     messageId?: string;
     /**
-     * The answer as it was when the user clicked Edit. Set in `overlay`
-     * mode only.
+     * The answer as it was when the user clicked Edit. Not set in `frame`
+     * mode.
      */
     answer?: AnswerEditIds;
 }
@@ -1986,7 +2018,7 @@ export interface MCPAnswerEditDetail {
  */
 export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
     /**
-     * How the edit ended. Set in `overlay` mode only.
+     * How the edit ended. Not set in `frame` mode.
      * - `saved`: the edit was saved to the conversation message.
      * - `unchanged`: the user clicked Done without changing anything, so
      *   nothing was saved.
@@ -4889,6 +4921,18 @@ export enum EmbedEvent {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     MCPAnswerEditClose = 'mcpAnswerEditClose',
+    /**
+     * Emitted when an edit of an answer rendered by
+     * {@link startAutoMCPFrameRenderer} has been saved to its conversation
+     * message by the ThoughtSpot app. The renderer handles it; use
+     * {@link AutoMCPFrameRendererViewConfig.onEditEnd} to react to a save.
+     *
+     * Payload: `{ convId?: string, messageId?: string, sessionId?: string,
+     * genNo?: number, acSessionId?: string, acGenNo?: number }`.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCPAnswerEditSaved = 'mcpAnswerEditSaved',
 
     /**
      * @hidden

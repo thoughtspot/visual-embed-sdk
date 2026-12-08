@@ -3,6 +3,7 @@ import {
     AnswerEditIds,
     AnswerEditMode,
     AutoMCPFrameRendererViewConfig,
+    DOMSelector,
     EmbedEvent,
     HostEvent,
     MCPAnswerEditDetail,
@@ -11,7 +12,7 @@ import {
     Param,
 } from "../types";
 import { TsEmbed } from "./ts-embed";
-import { getQueryParamString } from "../utils";
+import { getDOMNode, getQueryParamString } from "../utils";
 import { tokenizedFetch } from "../tokenizedFetch";
 import { logger } from "../utils/logger";
 
@@ -146,8 +147,8 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
  *
  * When the user clicks Edit on an answer, it is edited in a full-window
- * editor over the page by default, or in its own frame stretched over the
- * window. See `answerEditMode`.
+ * editor over the page by default, in an element of the page you choose, or
+ * in its own frame stretched over the window. See `answerEditMode`.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
  * returned observer to stop monitoring the DOM. This also ends an edit that
@@ -182,6 +183,7 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
     // the frame, and functions cannot be.
     const {
         answerEditMode,
+        answerEditContainer,
         answerEditorText,
         answerEditorClassNames,
         onEditStart,
@@ -191,7 +193,7 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         ...embedViewConfig
     } = viewConfig;
     const editSession: EditSession = {
-        mode: answerEditMode === 'frame' ? 'frame' : 'overlay',
+        mode: getEditMode(answerEditMode, answerEditContainer),
         onEditStart,
         onEditEnd,
         expandFrame: expandFrameOnEdit !== false,
@@ -199,11 +201,12 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         stopped: false,
         renderers: new Set(),
     };
-    if (editSession.mode === 'overlay') {
+    if (editSession.mode !== 'frame') {
         // One editor for all frames of this call, so only one can be open.
         editSession.overlay = new AnswerEditorOverlay(embedViewConfig, editSession, {
             text: { ...DEFAULT_ANSWER_EDITOR_TEXT, ...answerEditorText },
             classNames: answerEditorClassNames || {},
+            container: editSession.mode === 'container' ? answerEditContainer : undefined,
         });
     }
 
@@ -250,9 +253,17 @@ const DEFAULT_EDIT_FRAME_Z_INDEX = 2147483647;
  * Edit options and state shared by the frames of one
  * {@link startAutoMCPFrameRenderer} call.
  */
+/** An explicit `overlay` or `frame` wins over a container that is also set. */
+function getEditMode(mode?: AnswerEditMode, container?: DOMSelector): AnswerEditMode {
+    if (mode === 'frame' || mode === 'overlay') {
+        return mode;
+    }
+    return container ? 'container' : 'overlay';
+}
+
 interface EditSession {
     mode: AnswerEditMode;
-    /** The editor overlay, in `overlay` mode. */
+    /** The host page's editor, in `overlay` and `container` mode. */
     overlay?: AnswerEditorOverlay;
     onEditStart?: AutoMCPFrameRendererViewConfig['onEditStart'];
     onEditEnd?: AutoMCPFrameRendererViewConfig['onEditEnd'];
@@ -1136,8 +1147,13 @@ class AnswerEditorFrame extends TsEmbed {
         }
     }
 
-    /** Loads the editor on the given answer. */
-    public async load(ids: AnswerEditIds): Promise<void> {
+    /**
+     * Loads the editor on the given answer.
+     *
+     * @param showDone - The editor shows its own Done and Discard, saves the
+     *   edit itself and reports the outcome with embed events.
+     */
+    public async load(ids: AnswerEditIds, showDone = false): Promise<void> {
         if (this.shouldWaitForRenderPromise) {
             await this.isReadyForRenderPromise;
         }
@@ -1146,6 +1162,7 @@ class AnswerEditorFrame extends TsEmbed {
             ...toAnswerSessionParams(ids),
             convId: ids.convId,
             messageId: ids.messageId,
+            showDone: showDone ? 'true' : undefined,
         }).forEach(([key, value]) => {
             if (value !== undefined) {
                 params.set(key, value);
@@ -1156,6 +1173,18 @@ class AnswerEditorFrame extends TsEmbed {
         const basePath = this.getEmbedBasePath(query ? `?${query}` : '');
         await this.renderIFrame(`${basePath}${ANSWER_EDITOR_ROUTE}?${params}`);
         this.isRendered = true;
+    }
+
+    /**
+     * Also removes a frame that never finished loading, which the base class
+     * leaves in place. In a host's own element nothing else would remove it.
+     */
+    public destroy(): void {
+        const neverLoaded = !this.isRendered;
+        super.destroy();
+        if (neverLoaded && this.insertedDomEl instanceof Node) {
+            this.insertedDomEl.parentNode?.removeChild(this.insertedDomEl);
+        }
     }
 
     /** The editor's answer session as it is now. */
@@ -1196,15 +1225,17 @@ interface OpenAnswerEdit {
     /** What onEditStart was given; onEditEnd gets it too. */
     detail: MCPAnswerEditDetail;
     answer: AnswerEditIds;
-    root: HTMLDivElement;
     editor: AnswerEditorFrame;
-    done: HTMLButtonElement;
-    discard: HTMLButtonElement;
-    status: HTMLSpanElement;
-    message: HTMLDivElement;
-    bodyOverflow: string;
-    onKeyDown: (event: KeyboardEvent) => void;
     saving: boolean;
+    /** The overlay's own parts. Missing when the editor is in a container. */
+    chrome?: {
+        root: HTMLDivElement;
+        done: HTMLButtonElement;
+        discard: HTMLButtonElement;
+        status: HTMLSpanElement;
+        bodyOverflow: string;
+        onKeyDown: (event: KeyboardEvent) => void;
+    };
 }
 
 /**
@@ -1220,6 +1251,9 @@ class AnswerEditorOverlay {
 
     private classNames: AnswerEditorClassNames;
 
+    /** Where the editor opens instead of the overlay, in `container` mode. */
+    private container?: DOMSelector;
+
     /**
      * @param viewConfig - The renderer's embed config, without the edit
      *   options, for the editor frame.
@@ -1229,10 +1263,78 @@ class AnswerEditorOverlay {
     constructor(
         private viewConfig: AutoMCPFrameRendererViewConfig,
         private session: EditSession,
-        ui: { text: typeof DEFAULT_ANSWER_EDITOR_TEXT; classNames: AnswerEditorClassNames },
+        ui: {
+            text: typeof DEFAULT_ANSWER_EDITOR_TEXT;
+            classNames: AnswerEditorClassNames;
+            container?: DOMSelector;
+        },
     ) {
         this.text = ui.text;
         this.classNames = ui.classNames;
+        this.container = ui.container;
+    }
+
+    /**
+     * Opens the editor inside the host page's own element. The editor brings
+     * its Done and Discard, saves the edit itself and says how it ended; the
+     * element is the host's and is only ever emptied of the editor.
+     */
+    private openInContainer(
+        renderer: AutoFrameRenderer,
+        iframe: HTMLIFrameElement,
+        answer: AnswerEditIds,
+        container: HTMLElement,
+    ): void {
+        const editor = new AnswerEditorFrame(container, this.viewConfig);
+        const edit: OpenAnswerEdit = {
+            renderer,
+            detail: {
+                mode: 'container',
+                iframe,
+                convId: answer.convId,
+                messageId: answer.messageId,
+                answer,
+            },
+            answer,
+            editor,
+            saving: false,
+        };
+        this.current = edit;
+
+        editor.on(EmbedEvent.MCPAnswerEditSaved, (payload: any) => {
+            if (this.current !== edit) {
+                return;
+            }
+            const saved = readEditIds({
+                ...(payload?.data ?? payload),
+                convId: answer.convId,
+                messageId: answer.messageId,
+            });
+            this.close('saved', saved ?? undefined);
+            if (saved) {
+                renderer.showAnswerSession(saved);
+            } else {
+                logger.warn('[AutoFrameRenderer] The saved edit came without its session; the answer frame was not refreshed.');
+            }
+        });
+        editor.on(EmbedEvent.MCPAnswerEditClose, (payload: any) => {
+            if (this.current === edit) {
+                const status = (payload?.data ?? payload)?.status;
+                this.close(status === 'unchanged' ? 'unchanged' : 'discarded');
+            }
+        });
+        editor.load(answer, true).catch((e) => {
+            logger.warn(`[AutoFrameRenderer] The answer editor failed to load: ${e}`);
+            if (this.current === edit) {
+                this.close('discarded');
+            }
+        });
+
+        try {
+            this.session.onEditStart?.(edit.detail);
+        } catch (e) {
+            logger.error('[AutoFrameRenderer] onEditStart failed', e);
+        }
     }
 
     /**
@@ -1244,6 +1346,15 @@ class AnswerEditorOverlay {
         if (this.current) {
             logger.warn('[AutoFrameRenderer] The answer editor is already open; ignoring Edit.');
             return;
+        }
+        if (this.container) {
+            const container = getDOMNode(this.container);
+            if (container) {
+                this.openInContainer(renderer, iframe, answer, container);
+                return;
+            }
+            // Never a dead Edit click.
+            logger.warn('[AutoFrameRenderer] answerEditContainer was not found; opening the full-window editor instead.');
         }
         const { classNames } = this;
 
@@ -1340,15 +1451,9 @@ class AnswerEditorOverlay {
                 answer,
             },
             answer,
-            root,
             editor,
-            done,
-            discard,
-            status,
-            message,
-            bodyOverflow,
-            onKeyDown,
             saving: false,
+            chrome: { root, done, discard, status, bodyOverflow, onKeyDown },
         };
         this.current = edit;
 
@@ -1395,7 +1500,8 @@ class AnswerEditorOverlay {
      */
     public async done(): Promise<void> {
         const edit = this.current;
-        if (!edit || edit.saving) {
+        // In a container the editor's own Done saves.
+        if (!edit || edit.saving || !edit.chrome) {
             return;
         }
         this.setSaving(edit, true);
@@ -1446,10 +1552,12 @@ class AnswerEditorOverlay {
             return;
         }
         this.current = null;
-        document.removeEventListener('keydown', edit.onKeyDown);
-        document.body.style.overflow = edit.bodyOverflow;
         edit.editor.destroy();
-        edit.root.remove();
+        if (edit.chrome) {
+            document.removeEventListener('keydown', edit.chrome.onKeyDown);
+            document.body.style.overflow = edit.chrome.bodyOverflow;
+            edit.chrome.root.remove();
+        }
         try {
             this.session.onEditEnd?.({
                 ...edit.detail,
@@ -1463,14 +1571,14 @@ class AnswerEditorOverlay {
 
     private setSaving(edit: OpenAnswerEdit, saving: boolean): void {
         edit.saving = saving;
-        edit.done.disabled = saving;
-        edit.discard.disabled = saving;
-        edit.status.textContent = saving ? this.text.saving : '';
+        edit.chrome.done.disabled = saving;
+        edit.chrome.discard.disabled = saving;
+        edit.chrome.status.textContent = saving ? this.text.saving : '';
     }
 
     private showSaveError(edit: OpenAnswerEdit): void {
         this.setSaving(edit, false);
-        edit.status.textContent = this.text.saveError;
+        edit.chrome.status.textContent = this.text.saveError;
     }
 }
 

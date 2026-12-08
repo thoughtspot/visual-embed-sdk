@@ -108,6 +108,14 @@ export interface ConversationScope extends EmbedEventPayloadBase {
 }
 
 /** Scoped to a single visualization (optionally within a conversation). */
+/** The answer session an MCP answer edit was saved as. */
+export interface McpAnswerEditSavedPayload extends ConversationScope {
+    sessionId?: string;
+    genNo?: number;
+    acSessionId?: string;
+    acGenNo?: number;
+}
+
 export interface VizScope extends ConversationScope {
     vizId?: string;
 }
@@ -586,6 +594,7 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.DialogClose]: EmptyPayload;
     [EmbedEvent.MCPAnswerEditOpen]: ConversationScope;
     [EmbedEvent.MCPAnswerEditClose]: ConversationScope;
+    [EmbedEvent.MCPAnswerEditSaved]: McpAnswerEditSavedPayload;
     [EmbedEvent.LiveboardHeaderLoaded]: LiveboardHeaderLoadedPayload;
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;
