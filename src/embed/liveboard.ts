@@ -37,6 +37,7 @@ import { logger } from '../utils/logger';
 import { SpotterChatViewConfig, StarterPromptsConfig } from './conversation';
 import {
     buildStarterPromptsAppInitData,
+    buildOpenPageViaSpotterAppInitData,
     SpotterExperienceVersion,
     withEmbedParams,
 } from './spotter-utils';
@@ -57,6 +58,7 @@ export interface LiveboardEmbedAppInitData extends DefaultAppInitData {
     embedParams?: {
         spotterVizConfig?: SpotterVizConfig;
         starterPrompts?: StarterPromptsConfig;
+        openPageViaSpotter?: boolean;
         liveboardOverride?: LiveboardOverride;
     };
 }
@@ -670,6 +672,7 @@ export class LiveboardEmbed extends V1Embed {
         const spotterInitData = withEmbedParams(defaultAppInitData, {
             ...buildSpotterVizAppInitData(this.viewConfig),
             ...buildStarterPromptsAppInitData(this.viewConfig),
+            ...buildOpenPageViaSpotterAppInitData(this.viewConfig),
         });
         return buildLiveboardOverrideAppInitData(spotterInitData, this.viewConfig);
     }

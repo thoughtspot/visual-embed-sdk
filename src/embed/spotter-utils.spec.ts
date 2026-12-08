@@ -3,6 +3,7 @@ import {
     buildSpotterSidebarAppInitData,
     buildSpotterShareConversationAppInitData,
     buildStarterPromptsAppInitData,
+    buildOpenPageViaSpotterAppInitData,
     buildSpotterAnalystAppInitData,
     buildSpotterUsageLimitAppInitData,
     withEmbedParams,
@@ -210,6 +211,17 @@ describe('buildSpotterShareConversationAppInitData', () => {
             spotterShareConversationConfig,
         });
         expect(result.spotterShareConversationConfig).toEqual(spotterShareConversationConfig);
+    });
+});
+
+describe('buildOpenPageViaSpotterAppInitData', () => {
+    it('forwards the flag only when it is set', () => {
+        expect(buildOpenPageViaSpotterAppInitData({})).toEqual({});
+        expect(buildOpenPageViaSpotterAppInitData({ spotterChatConfig: {} })).toEqual({});
+        expect(buildOpenPageViaSpotterAppInitData({ spotterChatConfig: { openPageViaSpotter: true } }))
+            .toEqual({ openPageViaSpotter: true });
+        expect(buildOpenPageViaSpotterAppInitData({ spotterChatConfig: { openPageViaSpotter: false } }))
+            .toEqual({ openPageViaSpotter: false });
     });
 });
 

@@ -441,6 +441,23 @@ export interface SpotterChatViewConfig {
      */
     openSpotterOnLiveboardByDefault?: boolean;
     /**
+     * Allows users to open a page from the Spotter chat.
+     *
+     * Supported embed types: `LiveboardEmbed`, `AppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     * @example
+     * ```js
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    liveboardId: 'liveboard-id',
+     *    spotterChatConfig: {
+     *        openPageViaSpotter: true,
+     *    },
+     * })
+     * ```
+     */
+    openPageViaSpotter?: boolean;
+    /**
      * Hides the Spotter avatar in the chat header.
      *
      * Note: this flag only takes effect when `spotterExperienceVersion` is set

@@ -28,6 +28,7 @@ import {
     buildSpotterSidebarAppInitData,
     buildSpotterShareConversationAppInitData,
     buildStarterPromptsAppInitData,
+    buildOpenPageViaSpotterAppInitData,
     buildSpotterUsageLimitAppInitData,
     SpotterExperienceVersion,
     withEmbedParams,
@@ -1068,6 +1069,7 @@ export interface AppEmbedAppInitData extends DefaultAppInitData {
         spotterVizConfig?: SpotterVizConfig;
         spotterShareConversationConfig?: SpotterShareConversationConfig;
         starterPrompts?: StarterPromptsConfig;
+        openPageViaSpotter?: boolean;
         enableSpotterInstructionAndMoreSettings?: boolean;
         spotterUsageLimitConfig?: SpotterUsageLimitConfig;
         liveboardOverrides?: LiveboardOverrides;
@@ -1119,6 +1121,7 @@ export class AppEmbed extends V1Embed {
             ...buildSpotterVizAppInitData(this.viewConfig),
             ...buildSpotterShareConversationAppInitData(this.viewConfig),
             ...buildStarterPromptsAppInitData(this.viewConfig),
+            ...buildOpenPageViaSpotterAppInitData(this.viewConfig),
             ...buildSpotterUsageLimitAppInitData(this.viewConfig),
         });
         return buildLiveboardOverridesAppInitData(spotterInitData, this.viewConfig.liveboardOverrides);

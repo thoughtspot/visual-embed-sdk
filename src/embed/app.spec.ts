@@ -880,6 +880,29 @@ describe('App embed tests', () => {
         });
     });
 
+    test('should include openPageViaSpotter in APP_INIT embedParams', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { openPageViaSpotter: true },
+        } as AppViewConfig);
+
+        mockMessageChannel();
+        appEmbed.render();
+
+        const mockPort: any = { postMessage: jest.fn() };
+        await executeAfterWait(() => {
+            postMessageToParent(
+                getIFrameEl().contentWindow,
+                { type: EmbedEvent.APP_INIT, data: {} },
+                mockPort,
+            );
+        });
+        await executeAfterWait(() => {
+            expect(mockPort.postMessage.mock.calls[0][0].data.embedParams.openPageViaSpotter)
+                .toBe(true);
+        });
+    });
+
     test('should include spotterUsageLimitConfig in APP_INIT embedParams', async () => {
         const appEmbed = new AppEmbed(getRootEl(), {
             ...defaultViewConfig,
