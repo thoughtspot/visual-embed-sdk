@@ -6427,34 +6427,6 @@ describe('ShowPreRender with UpdateEmbedParams', () => {
         });
     });
 
-    test('sends the shown embed\'s EmbedContext when it takes over a pre-render', async () => {
-        const embed1 = await setupPreRenderTest('embed-context-test', {
-            liveboardId: 'original-lb',
-        });
-        // Earlier tests leave their pre-render iframes in the body.
-        const iframe: HTMLIFrameElement = (embed1 as any).iFrame;
-        const postMessage = jest.spyOn(iframe.contentWindow, 'postMessage');
-
-        const embed2 = new LiveboardEmbed('#tsEmbedDiv', {
-            preRenderId: 'embed-context-test',
-            liveboardId: 'updated-lb',
-        });
-        embed2.showPreRender();
-
-        await executeAfterWait(() => {
-            const pushed = postMessage.mock.calls
-                .filter(([message]) => message?.type === HostEvent.EmbedContext)
-                .map(([message]) => message.data);
-            expect(pushed).toEqual([
-                expect.objectContaining({
-                    viewConfig: expect.objectContaining({ liveboardId: 'updated-lb' }),
-                    authToken: '',
-                }),
-            ]);
-        });
-        postMessage.mockRestore();
-    });
-
     test('should trigger UpdateEmbedParams with runtime filters and visible vizs', async () => {
         await setupPreRenderTest('url-param-test', { liveboardId: 'original-lb' });
 

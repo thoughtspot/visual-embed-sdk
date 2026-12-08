@@ -308,10 +308,6 @@ export class TsEmbed {
 
     private renderAuthTokenUsers = new Set<'appInit' | 'embedContext'>();
 
-    // Whether this instance has sent the embed context. An instance that
-    // takes over a pre-rendered iframe has not, and sends its own on show.
-    private hasSentEmbedContext = false;
-
     /*
      * This is the base to access ThoughtSpot V2.
      */
@@ -543,7 +539,6 @@ export class TsEmbed {
      * did not send it, so it is not reported as a host event.
      */
     private sendEmbedContext() {
-        this.hasSentEmbedContext = true;
         this.getEmbedContextData(true)
             .then((data) => {
                 if (!this.iFrame) return;
@@ -2128,11 +2123,6 @@ export class TsEmbed {
             this.executeAfterEmbedContainerLoaded(async () => {
                 try {
                     await this.triggerUpdateEmbedParams();
-                    // The iframe loaded for the pre-rendered instance, so the
-                    // app has that instance's context. Send this one's.
-                    if (this.isEmbedContextEnabled() && !this.hasSentEmbedContext) {
-                        this.sendEmbedContext();
-                    }
                 } finally {
                     setTimeout(resolve, UPDATE_EMBED_PARAMS_SETTLE_MS);
                 }
