@@ -3696,15 +3696,22 @@ export enum EmbedEvent {
      */
     APP_INIT = 'appInit',
     /**
+     * Internal event the ThoughtSpot app sends to request the embed's
+     * context. The SDK responds with `{ initConfig, viewConfig, authToken }`:
+     * the config passed to `init()` and the view config passed to the embed
+     * constructor, both as the developer wrote them, before defaults are
+     * merged in. The top-level auth keys (`authType`, `username`, `password`,
+     * `authToken`, `getAuthToken`) are removed from both configs. `authToken`
+     * is the current auth token for `AuthType.TrustedAuthTokenCookieless`,
+     * and an empty string for every other auth type.
+     * @hidden
+     */
+    GetEmbedContext = 'getEmbedContext',
+    /**
      * Internal event the ThoughtSpot app sends to request the config the
-     * embed was created with. The SDK responds with
-     * `{ initConfig, viewConfig, authToken }`: the config passed to `init()`
-     * and the view config passed to the embed constructor, both as the
-     * developer wrote them, before defaults are merged in. The top-level auth
-     * keys (`authType`, `username`, `password`, `authToken`, `getAuthToken`)
-     * are removed from both configs. `authToken` is the current auth token
-     * for `AuthType.TrustedAuthTokenCookieless`, and an empty string for
-     * every other auth type.
+     * embed was created with. The SDK sends the same reply as
+     * {@link EmbedEvent.GetEmbedContext}.
+     * @deprecated Use {@link EmbedEvent.GetEmbedContext} instead.
      * @hidden
      */
     GetEmbedConfig = 'getEmbedConfig',

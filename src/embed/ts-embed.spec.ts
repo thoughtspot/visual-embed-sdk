@@ -353,7 +353,7 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
-    describe('GetEmbedConfig event', () => {
+    describe('GetEmbedContext event', () => {
         test('responds with the raw init config and raw view config, without login info', async () => {
             init({
                 thoughtSpotHost: 'tshost',
@@ -373,13 +373,13 @@ describe('Unit test case for ts embed', () => {
                 const iframe = getIFrameEl();
                 postMessageToParent(
                     iframe.contentWindow,
-                    { type: EmbedEvent.GetEmbedConfig, data: {} },
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
                     mockPort,
                 );
             });
             await executeAfterWait(() => {
                 expect(mockPort.postMessage).toHaveBeenCalledWith({
-                    type: EmbedEvent.GetEmbedConfig,
+                    type: EmbedEvent.GetEmbedContext,
                     data: {
                         // No CONFIG_DEFAULTS merged in, and no auth info.
                         initConfig: {
@@ -413,6 +413,35 @@ describe('Unit test case for ts embed', () => {
                 const iframe = getIFrameEl();
                 postMessageToParent(
                     iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedContext,
+                    data: {
+                        // getAuthToken stays stripped from the config itself.
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'test_auth_token_gec',
+                    },
+                });
+            });
+        });
+
+        test('answers the deprecated GetEmbedConfig alias with the same reply', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+            });
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), { liveboardId } as any);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
                     { type: EmbedEvent.GetEmbedConfig, data: {} },
                     mockPort,
                 );
@@ -421,10 +450,9 @@ describe('Unit test case for ts embed', () => {
                 expect(mockPort.postMessage).toHaveBeenCalledWith({
                     type: EmbedEvent.GetEmbedConfig,
                     data: {
-                        // getAuthToken stays stripped from the config itself.
                         initConfig: { thoughtSpotHost: 'tshost' },
                         viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
-                        authToken: 'test_auth_token_gec',
+                        authToken: '',
                     },
                 });
             });
