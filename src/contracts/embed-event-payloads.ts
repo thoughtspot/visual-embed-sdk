@@ -358,7 +358,7 @@ export interface DataAppReadyData extends EmbedEventPayloadBase {
 /**
  * A runtime filter in force on the App open in `DataAppEmbed`, in the
  * {@link RuntimeFilter} shape.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppRuntimeFilter {
     /** The column the filter is on. */
@@ -371,7 +371,7 @@ export interface DataAppRuntimeFilter {
 
 /**
  * A runtime parameter in force on the App open in `DataAppEmbed`.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppRuntimeParameter {
     /** The parameter's name. */
@@ -382,7 +382,7 @@ export interface DataAppRuntimeParameter {
 
 /**
  * {@link EmbedEvent.DataAppRuntimeFiltersChanged}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppRuntimeFiltersChangedPayload extends EmbedEventPayloadBase {
     /** The App whose filters changed. */
@@ -393,7 +393,7 @@ export interface DataAppRuntimeFiltersChangedPayload extends EmbedEventPayloadBa
 
 /**
  * {@link EmbedEvent.DataAppRuntimeParametersChanged}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppRuntimeParametersChangedPayload extends EmbedEventPayloadBase {
     /** The App whose parameters changed. */
@@ -404,7 +404,7 @@ export interface DataAppRuntimeParametersChangedPayload extends EmbedEventPayloa
 
 /**
  * {@link EmbedEvent.DataAppControlsChanged}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppControlsChangedPayload extends EmbedEventPayloadBase {
     /** The App whose controls changed. */
@@ -470,7 +470,7 @@ export interface SpotterUsageLimitUpgradePayload extends EmbedEventPayloadBase {
 /**
  * {@link EmbedEvent.TileClick} and {@link EmbedEvent.TileLoad}: a tile of the
  * App open in `DataAppEmbed`.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppTilePayload extends EmbedEventPayloadBase {
     /** ID of the App the tile belongs to. */
@@ -481,7 +481,7 @@ export interface DataAppTilePayload extends EmbedEventPayloadBase {
 
 /**
  * A ThoughtSpot Model or a connector named in {@link DataAppTileErrorPayload}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppTileSource {
     /** The source's name. */
@@ -491,7 +491,7 @@ export interface DataAppTileSource {
 /**
  * {@link EmbedEvent.TileError}: a tile whose data failed to load, with what
  * the App knows about the failure.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface DataAppTileErrorPayload extends DataAppTilePayload {
     /** Error code, for example `connector.not_connected`. */
