@@ -4060,9 +4060,13 @@ export enum EmbedEvent {
      * {@link HostEvent.CreateShareableLink} does not emit it.
      *
      * The `link` is your own link to the Liveboard where you have set one up
-     * under **Develop** > **Links**, with the `share_id` query parameter where
-     * its template has the `{ts-query-params}` slot; otherwise it is the
-     * ThoughtSpot link. Requires shareable Liveboard links
+     * under **Develop** > **Links**, with the `tab_id`, `view_id` and
+     * `share_id` query parameters where its format has the
+     * `{ts-query-params}` slot; otherwise it is the ThoughtSpot link. Pass
+     * them to `LiveboardEmbed` as `activeTabId`, `personalizedViewId` and
+     * `shareId` to open the link in your page. `tabId` and `viewId` are the
+     * tab and Personalized View the link opens on, and are empty when there
+     * is none. Requires shareable Liveboard links
      * (`isLiveboardAdHocSharingEnabled`).
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
@@ -4072,6 +4076,8 @@ export enum EmbedEvent {
      * liveboardEmbed.on(EmbedEvent.ShareableLinkCreated, (payload) => {
      *   console.log(payload.data.liveboardId);
      *   console.log(payload.data.shareId);
+     *   console.log(payload.data.tabId);
+     *   console.log(payload.data.viewId);
      *   console.log(payload.data.link);
      * })
      * ```
@@ -7291,10 +7297,13 @@ export enum HostEvent {
      * **Copy link** or that option. It copies nothing to the clipboard and
      * emits no embed event.
      *
-     * The promise returned by `trigger` resolves with `{ shareId, link }`.
-     * When nothing on the Liveboard differs from its saved state, `shareId` is
-     * an empty string and `link` is the plain link to the Liveboard. The
-     * `link` is built as for {@link EmbedEvent.ShareableLinkCreated}.
+     * The promise returned by `trigger` resolves with
+     * `{ shareId, link, tabId, viewId }`. `tabId` and `viewId` are the tab
+     * and Personalized View the link opens on, and are empty when there is
+     * none. When nothing on the Liveboard differs from its saved state,
+     * `shareId`, `tabId` and `viewId` are empty strings and `link` is the
+     * plain link to the Liveboard. The `link` is built as for
+     * {@link EmbedEvent.ShareableLinkCreated}.
      *
      * The promise rejects with the reason when the link can't be created:
      * shareable Liveboard links are off (`isLiveboardAdHocSharingEnabled`),
@@ -7307,7 +7316,7 @@ export enum HostEvent {
      * Response: {@link CreateShareableLinkResponse}.
      * @example
      * ```js
-     * const { shareId, link } = await liveboardEmbed.trigger(
+     * const { shareId, link, tabId, viewId } = await liveboardEmbed.trigger(
      *     HostEvent.CreateShareableLink,
      * );
      * ```
@@ -11393,6 +11402,14 @@ export enum EmbedErrorCodes {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
      */
     SHAREABLE_LINK_CREATE_FAILED = 'SHAREABLE_LINK_CREATE_FAILED',
+
+    /**
+     * The shareable Liveboard link passed in `shareId` could not be applied:
+     * it has expired, was deleted, is for another Liveboard or is not a valid
+     * share ID. The Liveboard opened without the shared changes.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SHAREABLE_LINK_NOT_APPLIED = 'SHAREABLE_LINK_NOT_APPLIED',
 }
 
 /**

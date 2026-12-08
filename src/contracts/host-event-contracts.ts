@@ -325,6 +325,16 @@ export interface CreateShareableLinkResponse {
      * Liveboard when `shareId` is empty.
      */
     link: string;
+    /**
+     * GUID of the tab the link opens on. Empty when there is none, or when
+     * `shareId` is empty.
+     */
+    tabId?: string;
+    /**
+     * GUID of the Personalized View the link opens on. Empty when there is
+     * none, or when `shareId` is empty.
+     */
+    viewId?: string;
 }
 
 /**

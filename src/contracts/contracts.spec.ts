@@ -270,6 +270,14 @@ describe('event contracts (drift guardrails)', () => {
         expectType<ShareableLinkCreatedPayload>(
             (undefined as unknown) as EmbedEventData<EmbedEvent.ShareableLinkCreated>,
         );
+        const createdLink: EmbedEventData<EmbedEvent.ShareableLinkCreated> = {
+            liveboardId: 'lb-1',
+            shareId: 'f1c2d3e4',
+            link: 'https://example.com/liveboard?tab_id=t1&share_id=f1c2d3e4',
+            tabId: 't1',
+            viewId: '',
+        };
+        expectType<ShareableLinkCreatedPayload>(createdLink);
         // Untyped event stays `any` (backward compatible).
         const untyped: HostEventRequest<HostEvent.LiveboardInfo> = { anything: 'goes' };
         expect(untyped).toBeDefined();
@@ -281,7 +289,9 @@ describe('event contracts (drift guardrails)', () => {
         // not `any` (an `any` response would also pass the check below).
         const sharedLink: HostEventResponse<HostEvent.CreateShareableLink> = {
             shareId: 'f1c2d3e4',
-            link: 'https://example.com/liveboard?share_id=f1c2d3e4',
+            link: 'https://example.com/liveboard?tab_id=t1&view_id=v1&share_id=f1c2d3e4',
+            tabId: 't1',
+            viewId: 'v1',
         };
         expectType<CreateShareableLinkResponse>(sharedLink);
         // @ts-expect-error — the response has no `success` field
