@@ -1591,6 +1591,45 @@ describe('Unit test case for ts embed', () => {
             });
         });
 
+        test('should send the EmbedContext event on iframe load without a request', async () => {
+            const { iFrame } = await setup(true);
+
+            await executeAfterWait(() => {
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.EmbedContext,
+                    'http://tshost',
+                    {
+                        // No auth keys, no CONFIG_DEFAULTS.
+                        initConfig: {
+                            thoughtSpotHost,
+                            loginFailedMessage: 'Failed to Login',
+                        },
+                        viewConfig: expect.objectContaining({
+                            embedComponentType: 'SearchEmbed',
+                        }),
+                        // Not cookieless, so no token.
+                        authToken: '',
+                    },
+                    undefined,
+                );
+            });
+        });
+
+        test('should send the EmbedContext event even when overrideOrgId is set', async () => {
+            const { iFrame } = await setup(true, 123);
+
+            await executeAfterWait(() => {
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.EmbedContext,
+                    'http://tshost',
+                    expect.objectContaining({ authToken: '' }),
+                    undefined,
+                );
+            });
+        });
+
         test('should not call InfoSuccess Event if overrideOrgId is true', async () => {
             const { mockGetPreauthInfo } = await setup(true, 123);
             expect(mockGetPreauthInfo).toHaveBeenCalledTimes(0);

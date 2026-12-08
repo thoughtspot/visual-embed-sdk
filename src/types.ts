@@ -7336,6 +7336,13 @@ export enum HostEvent {
      */
     InfoSuccess = 'InfoSuccess',
     /**
+     * @hidden
+     * Sends the embed's context to the ThoughtSpot app when the iframe loads,
+     * without the app asking for it. The payload is the same as the reply to
+     * {@link EmbedEvent.GetEmbedContext}: `{ initConfig, viewConfig, authToken }`.
+     */
+    EmbedContext = 'EmbedContext',
+    /**
      * Save an Answer, the same as the save action.
      * To programmatically save an answer without opening the
      * *Describe your Answer* modal, define the `name` and `description`
