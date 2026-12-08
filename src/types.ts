@@ -722,7 +722,7 @@ export interface EmbedConfig {
      * Only `LiveboardEmbed`, `AppEmbed` and `DataAppEmbed` send them.
      * Without the flag, the app does not wait for the embed context.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.13.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
      * @default false
      */
     disableEmbedContext?: boolean;
