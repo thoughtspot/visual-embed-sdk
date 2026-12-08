@@ -98,6 +98,11 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
             }, [viewConfig, listeners]);
 
             const preRenderStyles = isPreRenderedComponent ? { display: 'none' } : {};
+            // The iframe defaults to height: 100%, which only resolves when
+            // this wrapper has a height. Fill the host's container by default,
+            // unless a className (host CSS) or fullHeight sizes it instead.
+            const isFullHeight = !!(viewConfig as { fullHeight?: boolean }).fullHeight;
+            const defaultContainerStyles = className || isFullHeight ? {} : { height: '100%' };
 
             // We dont add any component for preRenderedComponent
             if (isPreRenderedComponent) return <></>;
@@ -105,7 +110,7 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
             return viewConfig.insertAsSibling ? (
                 <span data-testid="tsEmbed" ref={ref} style={{ position: 'absolute', ...preRenderStyles }}></span>
             ) : (
-                <div data-testid="tsEmbed" ref={ref} style={{ ...style, ...preRenderStyles }} className={`ts-embed-container ${className}`}></div>
+                <div data-testid="tsEmbed" ref={ref} style={{ ...defaultContainerStyles, ...style, ...preRenderStyles }} className={`ts-embed-container ${className}`}></div>
             );
         },
     );

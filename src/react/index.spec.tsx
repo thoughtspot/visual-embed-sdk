@@ -230,6 +230,21 @@ describe('React Components', () => {
             ).toBe(true);
             expect(containerSibling.querySelector('div')).toBe(null);
         });
+
+        it.each([
+            ['no sizing props', {}, '100%'],
+            ['a style height', { style: { height: '600px' } }, '600px'],
+            ['a className', { className: 'host-sized' }, ''],
+            ['fullHeight', { fullHeight: true }, ''],
+        ])('Should size the container div when given %s', async (_label, props, expectedHeight) => {
+            const { container } = render(
+                <LiveboardEmbed liveboardId="abcd" {...props} />,
+            );
+
+            await waitFor(() => getIFrameEl(container));
+
+            expect(getIFrameEl(container).parentElement.style.height).toBe(expectedHeight);
+        });
     });
 
     describe('SearchBarEmbed', () => {
