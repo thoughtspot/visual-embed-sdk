@@ -11,12 +11,46 @@ export const storeAuthTokenInCache = (token: string): void => {
     storeValueInWindow(cacheAuthTokenKey, token);
 };
 
-// This method can be used to get the authToken using the embedConfig
+// A token request still in flight, shared by callers asking at the same time
+// (for example APP_INIT and the EmbedContext push), so getAuthToken runs once.
+let pendingAuthToken: { embedConfig: EmbedConfig; promise: Promise<string> } | null = null;
+
+/**
+ * Gets the auth token for the embed config. A call made while another one for
+ * the same config is in flight shares its request, unless it skips validation
+ * (a forced refresh), which always fetches a new token.
+ * @param embedConfig
+ * @param skipvalidation
+ */
+export function getAuthenticationToken(
+    embedConfig: EmbedConfig,
+    skipvalidation: boolean = false,
+): Promise<string> {
+    if (skipvalidation) {
+        return fetchAuthenticationToken(embedConfig, skipvalidation);
+    }
+    if (pendingAuthToken?.embedConfig === embedConfig) {
+        return pendingAuthToken.promise;
+    }
+    const promise = fetchAuthenticationToken(embedConfig, skipvalidation);
+    const pending = { embedConfig, promise };
+    pendingAuthToken = pending;
+    const clear = () => {
+        if (pendingAuthToken === pending) pendingAuthToken = null;
+    };
+    promise.then(clear, clear);
+    return promise;
+}
+
 /**
  *
  * @param embedConfig
+ * @param skipvalidation
  */
-export async function getAuthenticationToken(embedConfig: EmbedConfig, skipvalidation: boolean = false): Promise<string> {
+async function fetchAuthenticationToken(
+    embedConfig: EmbedConfig,
+    skipvalidation: boolean,
+): Promise<string> {
     const cachedAuthToken = getCacheAuthToken();
     // Since we don't have token validation enabled , we cannot tell if the
     // cached token is valid or not. So we will always fetch a new token.

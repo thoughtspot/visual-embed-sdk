@@ -15,6 +15,7 @@ import {
     AnswerService,
     SpotterEmbed,
     SpotterEmbedViewConfig,
+    DataAppEmbed,
 } from '../index';
 import {
     Action,
@@ -473,6 +474,200 @@ describe('Unit test case for ts embed', () => {
                     },
                 });
             });
+        });
+    });
+
+    describe('EmbedContext push on iframe load', () => {
+        const pushedContexts = (postMessage: jest.SpyInstance) => postMessage.mock.calls
+            .filter(([message]) => message?.type === HostEvent.EmbedContext)
+            .map(([message]) => message.data);
+
+        // Renders the embed, then fires the iframe load event, which is
+        // when the SDK sends the embed context.
+        const renderAndLoad = async (embed: tsEmbedInstance.TsEmbed) => {
+            embed.render();
+            let iframe: HTMLIFrameElement;
+            await executeAfterWait(() => {
+                iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+            });
+            const postMessage = spy(iframe.contentWindow, 'postMessage');
+            iframe.dispatchEvent(new Event('load'));
+            return { iframe, postMessage };
+        };
+
+        // Undone after each test, so nothing leaks into later suites. A method
+        // another suite already mocks keeps its mock, with its implementation
+        // put back; only spies created here are restored.
+        let cleanups: (() => void)[] = [];
+        const spy = (object: any, method: string): jest.SpyInstance => {
+            if (jest.isMockFunction(object[method])) {
+                const mock = object[method] as jest.Mock;
+                const implementation = mock.getMockImplementation();
+                cleanups.push(() => mock.mockImplementation(implementation));
+                return mock as unknown as jest.SpyInstance;
+            }
+            const instance = jest.spyOn(object, method);
+            cleanups.push(() => instance.mockRestore());
+            return instance;
+        };
+
+        beforeEach(() => {
+            resetCachedAuthToken();
+            spy(authService, 'verifyTokenService').mockResolvedValue(true);
+        });
+
+        afterEach(() => {
+            cleanups.forEach((cleanup) => cleanup());
+            cleanups = [];
+        });
+
+        test('sends the cookieless token, without getAuthToken in initConfig', async () => {
+            const getAuthToken = jest.fn().mockResolvedValue('cookieless_push_token');
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken,
+            });
+            const uploadMixpanelEvent = spy(mixpanelInstance, 'uploadMixpanelEvent');
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    {
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'cookieless_push_token',
+                    },
+                ]);
+            });
+            expect(postMessage).toHaveBeenCalledWith(
+                expect.objectContaining({ type: HostEvent.EmbedContext }),
+                'http://tshost',
+                [],
+            );
+            expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
+            // The token fetched at render is reused at load.
+            expect(getAuthToken).toHaveBeenCalledTimes(1);
+            // Sent by the SDK, not the developer, so not reported as a trigger.
+            expect(uploadMixpanelEvent).not.toHaveBeenCalledWith(
+                `${MIXPANEL_EVENT.VISUAL_SDK_TRIGGER}-${HostEvent.EmbedContext}`,
+                expect.anything(),
+            );
+        });
+
+        test('uses the token fetched at render for both the push and APP_INIT', async () => {
+            let calls = 0;
+            const getAuthToken = jest.fn(() => {
+                calls += 1;
+                return Promise.resolve(`token_${calls}`);
+            });
+            // No cache, so every request runs getAuthToken.
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken,
+                disableTokenVerification: true,
+                // The preauth info fetch on load gets its own token; leave it
+                // out.
+                disablePreauthCache: true,
+            });
+            await executeAfterWait(() => undefined);
+            const callsBeforeRender = getAuthToken.mock.calls.length;
+
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+            const mockPort: any = { postMessage: jest.fn() };
+            postMessageToParent(
+                iframe.contentWindow,
+                { type: EmbedEvent.APP_INIT, data: {} },
+                mockPort,
+            );
+
+            let appInitToken: string;
+            await executeAfterWait(() => {
+                appInitToken = mockPort.postMessage.mock.calls[0]?.[0]?.data?.authToken;
+                expect(appInitToken).toBeTruthy();
+                expect(pushedContexts(postMessage)).toHaveLength(1);
+            });
+            expect(pushedContexts(postMessage)[0].authToken).toBe(appInitToken);
+            expect(getAuthToken.mock.calls.length - callsBeforeRender).toBe(1);
+        });
+
+        test.each([
+            {
+                name: 'LiveboardEmbed',
+                create: () => new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+                expected: true,
+            },
+            { name: 'AppEmbed', create: () => new AppEmbed(getRootEl(), {} as any), expected: true },
+            {
+                name: 'DataAppEmbed',
+                create: () => new DataAppEmbed(getRootEl(), { dataAppId: 'app' }),
+                expected: true,
+            },
+            {
+                name: 'SearchEmbed',
+                create: () => new SearchEmbed(getRootEl(), {} as any),
+                expected: false,
+            },
+            {
+                name: 'SpotterEmbed',
+                create: () => new SpotterEmbed(getRootEl(), { worksheetId: 'ws' } as any),
+                expected: false,
+            },
+        ])('$name sets the embedContext URL flag: $expected', async ({ create, expected }) => {
+            init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
+            create().render();
+
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+                expect(new URL(iframe.src).searchParams.has(Param.EmbedContext)).toBe(expected);
+            });
+        });
+
+        test('sets no URL flag and sends nothing with disableEmbedContext', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                disableEmbedContext: true,
+            });
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toHaveLength(0);
+            });
+            expect(new URL(iframe.src).searchParams.has(Param.EmbedContext)).toBe(false);
+        });
+
+        test('still sends the context with an empty token when getting the token fails', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('unused_token'),
+            });
+            spy(authToken, 'getAuthenticationToken').mockRejectedValue(
+                new Error('token service down'),
+            );
+            const loggerError = spy(logger, 'error').mockImplementation(() => undefined);
+            const { postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    expect.objectContaining({ authToken: '' }),
+                ]);
+            });
+            expect(loggerError).toHaveBeenCalledWith(
+                'EmbedContext: failed to get auth token, Error : token service down',
+            );
         });
     });
 
@@ -1516,18 +1711,7 @@ describe('Unit test case for ts embed', () => {
             });
         });
 
-        const setup = async (
-            isLoggedIn = false,
-            overrideOrgId: number | undefined = undefined,
-            disableEmbedContext: boolean | undefined = undefined,
-        ) => {
-            if (disableEmbedContext !== undefined) {
-                jest.spyOn(embedConfig, 'getEmbedConfig').mockReturnValueOnce({
-                    thoughtSpotHost,
-                    authType: AuthType.None,
-                    disableEmbedContext,
-                });
-            }
+        const setup = async (isLoggedIn = false, overrideOrgId: number | undefined = undefined) => {
             jest.spyOn(window, 'addEventListener').mockImplementationOnce(
                 (event, handler, options) => {
                     (handler as EventListener)({
@@ -1602,52 +1786,8 @@ describe('Unit test case for ts embed', () => {
             });
         });
 
-        test('should send the EmbedContext event on iframe load without a request', async () => {
+        test('does not send EmbedContext or set its URL flag for SearchEmbed', async () => {
             const { iFrame } = await setup(true);
-
-            await executeAfterWait(() => {
-                expect(mockProcessTrigger).toHaveBeenCalledWith(
-                    iFrame,
-                    HostEvent.EmbedContext,
-                    'http://tshost',
-                    {
-                        // No auth keys, no CONFIG_DEFAULTS.
-                        initConfig: {
-                            thoughtSpotHost,
-                            loginFailedMessage: 'Failed to Login',
-                        },
-                        viewConfig: expect.objectContaining({
-                            embedComponentType: 'SearchEmbed',
-                        }),
-                        // Not cookieless, so no token.
-                        authToken: '',
-                    },
-                    undefined,
-                );
-                expect(new URL(iFrame.src).searchParams.get(Param.EmbedContext)).toBe('true');
-            });
-        });
-
-        test('should send the EmbedContext event even when overrideOrgId is set', async () => {
-            const { iFrame } = await setup(true, 123);
-
-            await executeAfterWait(() => {
-                expect(mockProcessTrigger).toHaveBeenCalledWith(
-                    iFrame,
-                    HostEvent.EmbedContext,
-                    'http://tshost',
-                    expect.objectContaining({ authToken: '' }),
-                    undefined,
-                );
-            });
-        });
-
-        test('sends no EmbedContext and no URL flag when disableEmbedContext is set', async () => {
-            // An earlier test leaves getPreauthInfo returning undefined.
-            jest.spyOn(sessionInfoService, 'getPreauthInfo').mockResolvedValue({
-                info: { test: 'data' },
-            } as any);
-            const { iFrame } = await setup(true, undefined, true);
 
             await executeAfterWait(() => {
                 expect(mockProcessTrigger).toHaveBeenCalledWith(
@@ -1657,15 +1797,12 @@ describe('Unit test case for ts embed', () => {
                     expect.anything(),
                     undefined,
                 );
-                expect(mockProcessTrigger).not.toHaveBeenCalledWith(
-                    iFrame,
-                    HostEvent.EmbedContext,
-                    expect.anything(),
-                    expect.anything(),
-                    undefined,
-                );
-                expect(new URL(iFrame.src).searchParams.has(Param.EmbedContext)).toBe(false);
             });
+            const pushed = iFrame.contentWindow.postMessage.mock.calls.filter(
+                ([message]: any[]) => message?.type === HostEvent.EmbedContext,
+            );
+            expect(pushed).toHaveLength(0);
+            expect(new URL(iFrame.src).searchParams.has(Param.EmbedContext)).toBe(false);
         });
 
         test('should not call InfoSuccess Event if overrideOrgId is true', async () => {

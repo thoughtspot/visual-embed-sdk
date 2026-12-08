@@ -1225,6 +1225,10 @@ export class LiveboardEmbed extends V1Embed {
      * @param renderOptions An object specifying the Liveboard ID,
      * visualization ID and the runtime filters.
      */
+    protected canShowLiveboard(): boolean {
+        return true;
+    }
+
     public async render(): Promise<LiveboardEmbed> {
         await super.render();
 
