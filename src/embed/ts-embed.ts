@@ -149,6 +149,8 @@ export const BOOTSTRAP_URL_PARAMS: ReadonlySet<string> = new Set<string>([
     Param.cookieless,
     // Lets the app use the pre-fetched auth info.
     Param.preAuthCache,
+    // Tells the app the SDK sends the embed context on iframe load.
+    Param.EmbedContext,
     // Blocks access to the full app outside the embed.
     Param.blockNonEmbedFullAppAccess,
     // The org to load, which the auth info depends on.
@@ -504,6 +506,16 @@ export class TsEmbed {
             this.embedConfig.disablePreauthCache === true ||
             this.isFullAppEmbedWithVisiblePrimaryNavbar();
         return !isDisabled;
+    }
+
+    /**
+     * Whether the SDK sends {@link HostEvent.EmbedContext} on iframe load and
+     * sets the `embedContext` URL flag, so the app knows to wait for it.
+     * On unless `disableEmbedContext` is set in the embed config.
+     * @returns boolean
+     */
+    private isEmbedContextEnabled() {
+        return this.embedConfig.disableEmbedContext !== true;
     }
 
     /**
@@ -1144,6 +1156,10 @@ export class TsEmbed {
             queryParams[Param.preAuthCache] = true;
         }
 
+        if (this.isEmbedContextEnabled()) {
+            queryParams[Param.EmbedContext] = true;
+        }
+
         queryParams[Param.OverrideNativeConsole] = true;
         queryParams[Param.ClientLogLevel] = this.embedConfig.logLevel;
 
@@ -1327,13 +1343,15 @@ export class TsEmbed {
                         });
                         // Send the embed context so the app does not
                         // have to ask for it.
-                        this.getEmbedContextData()
-                            .then((data) => this.trigger(HostEvent.EmbedContext, data))
-                            .catch((e) => {
-                                logger.error(
-                                    `EmbedContext: failed to send, Error : ${e?.message}`,
-                                );
-                            });
+                        if (this.isEmbedContextEnabled()) {
+                            this.getEmbedContextData()
+                                .then((data) => this.trigger(HostEvent.EmbedContext, data))
+                                .catch((e) => {
+                                    logger.error(
+                                        `EmbedContext: failed to send, Error : ${e?.message}`,
+                                    );
+                                });
+                        }
                         // Send info event  if preauth cache is enabled
                         if (this.isPreAuthCacheEnabled()) {
                             getPreauthInfo().then((data) => {

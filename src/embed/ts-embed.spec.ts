@@ -1516,7 +1516,18 @@ describe('Unit test case for ts embed', () => {
             });
         });
 
-        const setup = async (isLoggedIn = false, overrideOrgId: number | undefined = undefined) => {
+        const setup = async (
+            isLoggedIn = false,
+            overrideOrgId: number | undefined = undefined,
+            disableEmbedContext: boolean | undefined = undefined,
+        ) => {
+            if (disableEmbedContext !== undefined) {
+                jest.spyOn(embedConfig, 'getEmbedConfig').mockReturnValueOnce({
+                    thoughtSpotHost,
+                    authType: AuthType.None,
+                    disableEmbedContext,
+                });
+            }
             jest.spyOn(window, 'addEventListener').mockImplementationOnce(
                 (event, handler, options) => {
                     (handler as EventListener)({
@@ -1613,6 +1624,7 @@ describe('Unit test case for ts embed', () => {
                     },
                     undefined,
                 );
+                expect(new URL(iFrame.src).searchParams.get(Param.EmbedContext)).toBe('true');
             });
         });
 
@@ -1627,6 +1639,32 @@ describe('Unit test case for ts embed', () => {
                     expect.objectContaining({ authToken: '' }),
                     undefined,
                 );
+            });
+        });
+
+        test('sends no EmbedContext and no URL flag when disableEmbedContext is set', async () => {
+            // An earlier test leaves getPreauthInfo returning undefined.
+            jest.spyOn(sessionInfoService, 'getPreauthInfo').mockResolvedValue({
+                info: { test: 'data' },
+            } as any);
+            const { iFrame } = await setup(true, undefined, true);
+
+            await executeAfterWait(() => {
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.InfoSuccess,
+                    'http://tshost',
+                    expect.anything(),
+                    undefined,
+                );
+                expect(mockProcessTrigger).not.toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.EmbedContext,
+                    expect.anything(),
+                    expect.anything(),
+                    undefined,
+                );
+                expect(new URL(iFrame.src).searchParams.has(Param.EmbedContext)).toBe(false);
             });
         });
 
