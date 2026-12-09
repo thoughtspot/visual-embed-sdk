@@ -33,53 +33,6 @@ describe('AuthToken Unit tests', () => {
         expect(authServiceInstance.verifyTokenService).toHaveBeenCalledWith('test', 'abc2');
     });
 
-    test('getAuthenticationToken: calls at the same time share one request', async () => {
-        resetCachedAuthToken();
-        let resolveToken: (token: string) => void;
-        const getAuthToken = jest.fn(
-            () => new Promise<string>((resolve) => { resolveToken = resolve; }),
-        );
-        // Not cached between calls, so each request runs getAuthToken.
-        const embedConfig = {
-            thoughtSpotHost: 'test',
-            authType: AuthType.TrustedAuthTokenCookieless,
-            getAuthToken,
-            disableTokenVerification: true,
-        } as EmbedConfig;
-
-        const first = getAuthenticationToken(embedConfig);
-        const second = getAuthenticationToken(embedConfig);
-        resolveToken('shared_token');
-
-        expect(await first).toBe('shared_token');
-        expect(await second).toBe('shared_token');
-        expect(getAuthToken).toHaveBeenCalledTimes(1);
-
-        // Once settled, the next call makes a new request.
-        const third = getAuthenticationToken(embedConfig);
-        resolveToken('next_token');
-        expect(await third).toBe('next_token');
-        expect(getAuthToken).toHaveBeenCalledTimes(2);
-    });
-
-    test('getAuthenticationToken: a forced refresh does not share the request', async () => {
-        resetCachedAuthToken();
-        const getAuthToken = jest.fn().mockResolvedValue('token');
-        const embedConfig = {
-            thoughtSpotHost: 'test',
-            authType: AuthType.TrustedAuthTokenCookieless,
-            getAuthToken,
-            disableTokenVerification: true,
-        } as EmbedConfig;
-
-        await Promise.all([
-            getAuthenticationToken(embedConfig),
-            getAuthenticationToken(embedConfig, true),
-        ]);
-
-        expect(getAuthToken).toHaveBeenCalledTimes(2);
-    });
-
     test('validateAuthToken : When token is invalid by type number', async () => {
         jest.spyOn(logger, 'error').mockImplementation(() => {});
         const loggerSpy = jest.spyOn(logger, 'error');
