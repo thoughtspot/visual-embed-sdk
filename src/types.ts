@@ -717,6 +717,16 @@ export interface EmbedConfig {
     disablePreauthCache?: boolean;
 
     /**
+     * Stops the SDK from sending the embed context to the ThoughtSpot app when
+     * the iframe loads, and from adding the `embedContext` flag to the iframe URL.
+     * Without the flag, the app does not wait for the embed context.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     */
+    disableEmbedContext?: boolean;
+
+    /**
      * Disable fullscreen presentation mode functionality. When enabled, prevents entering
      * and exiting fullscreen mode for embedded visualizations during presentations.
      * @version SDK: 1.40.0 | ThoughtSpot: 10.11.0.cl
@@ -3696,6 +3706,18 @@ export enum EmbedEvent {
      * @hidden
      */
     APP_INIT = 'appInit',
+    /**
+     * Internal event the ThoughtSpot app sends to request the embed's
+     * context. The SDK responds with `{ initConfig, viewConfig, authToken }`:
+     * the config passed to `init()` and the view config passed to the embed
+     * constructor, both as the developer wrote them, before defaults are
+     * merged in. The top-level auth keys (`authType`, `username`, `password`,
+     * `authToken`, `getAuthToken`) are removed from both configs. `authToken`
+     * is the current auth token for `AuthType.TrustedAuthTokenCookieless`,
+     * and an empty string for every other auth type.
+     * @hidden
+     */
+    GetEmbedContext = 'getEmbedContext',
     /**
      * Internal event the ThoughtSpot app sends to request the config the
      * embed was created with. The SDK responds with
@@ -7334,6 +7356,15 @@ export enum HostEvent {
      */
     InfoSuccess = 'InfoSuccess',
     /**
+     * @hidden
+     * Sends the embed's context to the ThoughtSpot app when the iframe loads,
+     * without the app asking for it. The payload is the same as the reply to
+     * {@link EmbedEvent.GetEmbedContext}: `{ initConfig, viewConfig, authToken }`.
+     * The SDK also sets the `embedContext` URL flag so the app knows to wait
+     * for it. Turned off with `disableEmbedContext` in the embed config.
+     */
+    EmbedContext = 'EmbedContext',
+    /**
      * Save an Answer, the same as the save action.
      * To programmatically save an answer without opening the
      * *Describe your Answer* modal, define the `name` and `description`
@@ -8124,6 +8155,7 @@ export enum Param {
     IsForceRedirect = 'isForceRedirect',
     DataSourceId = 'dataSourceId',
     preAuthCache = 'preAuthCache',
+    EmbedContext = 'embedContext',
     ShowSpotterLimitations = 'showSpotterLimitations',
     CoverAndFilterOptionInPDF = 'arePdfCoverFilterPageCheckboxesEnabled',
     PrimaryAction = 'primaryAction',

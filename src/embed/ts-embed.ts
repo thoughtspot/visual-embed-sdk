@@ -25,7 +25,7 @@ import {
     TriggerResponse,
 } from '../contracts/host-event-contracts';
 import { EmbedEventPayload } from '../contracts/embed-event-payloads';
-import { isMessageFromIframe } from '../utils/transport/iframe-transport';
+import { isMessageFromIframe, postMessageToIframe } from '../utils/transport/iframe-transport';
 import { logger } from '../utils/logger';
 import { getAuthenticationToken } from '../authToken';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
@@ -149,6 +149,8 @@ export const BOOTSTRAP_URL_PARAMS: ReadonlySet<string> = new Set<string>([
     Param.cookieless,
     // Lets the app use the pre-fetched auth info.
     Param.preAuthCache,
+    // Tells the app the SDK sends the embed context on iframe load.
+    Param.EmbedContext,
     // Blocks access to the full app outside the embed.
     Param.blockNonEmbedFullAppAccess,
     // The org to load, which the auth info depends on.
@@ -374,7 +376,8 @@ export class TsEmbed {
 
     /**
      * Sanitized snapshot of the view config exactly as the developer passed it,
-     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedConfig}.
+     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedConfig},
+     * {@link EmbedEvent.GetEmbedContext} and {@link HostEvent.EmbedContext}.
      */
     private readonly providedViewConfig: Record<string, any>;
 
@@ -503,6 +506,36 @@ export class TsEmbed {
             this.embedConfig.disablePreauthCache === true ||
             this.isFullAppEmbedWithVisiblePrimaryNavbar();
         return !isDisabled;
+    }
+
+    /**
+     * Whether the SDK sends {@link HostEvent.EmbedContext} on iframe load and
+     * sets the `embedContext` URL flag, so the app knows to wait for it.
+     * On unless `disableEmbedContext` is set in the embed config.
+     * @returns boolean
+     */
+    private isEmbedContextEnabled() {
+        return this.embedConfig?.disableEmbedContext !== true;
+    }
+
+    /**
+     * Sends {@link HostEvent.EmbedContext} to the app. A plain postMessage,
+     * not {@link TsEmbed.trigger}: nothing replies to it, and the developer
+     * did not send it, so it is not reported as a host event.
+     */
+    private sendEmbedContext() {
+        this.getEmbedContextData()
+            .then((data) => {
+                if (!this.iFrame) return;
+                postMessageToIframe(
+                    this.iFrame,
+                    { type: HostEvent.EmbedContext, data },
+                    this.thoughtSpotHost,
+                );
+            })
+            .catch((e) => {
+                logger.error(`EmbedContext: failed to send, Error : ${e?.message}`);
+            });
     }
 
     /**
@@ -772,6 +805,43 @@ export class TsEmbed {
     };
 
     /**
+     * Builds the embed context: the raw `init()` config and the raw view
+     * config, with top-level auth information removed, plus the auth token.
+     * For `AuthType.TrustedAuthTokenCookieless`, `authToken` is the current
+     * auth token; for other auth types it is an empty string. If getting the
+     * token fails, the error is logged and `authToken` is an empty string.
+     * @returns The payload for {@link EmbedEvent.GetEmbedContext} and
+     * {@link HostEvent.EmbedContext}.
+     */
+    private async getEmbedContextData() {
+        let authToken = '';
+        if (this.embedConfig?.authType === AuthType.TrustedAuthTokenCookieless) {
+            try {
+                authToken = await getAuthenticationToken(this.embedConfig);
+            } catch (e) {
+                logger.error(`EmbedContext: failed to get auth token, Error : ${e?.message}`);
+            }
+        }
+        return {
+            initConfig: getProvidedInitConfig() ?? {},
+            viewConfig: this.providedViewConfig,
+            authToken,
+        };
+    }
+
+    /**
+     * Replies to {@link EmbedEvent.GetEmbedContext} with the embed context.
+     * @param _
+     * @param responder
+     */
+    private getEmbedContextCb = async (_: any, responder: any) => {
+        responder({
+            type: EmbedEvent.GetEmbedContext,
+            data: await this.getEmbedContextData(),
+        });
+    };
+
+    /**
      * Helper method to refresh/update auth token for TrustedAuthTokenCookieless auth type
      * @param responder - Function to send response back
      * @param eventType - The embed event type to send
@@ -870,6 +940,7 @@ export class TsEmbed {
     private registerAppInit = () => {
         this.on(EmbedEvent.APP_INIT, this.appInitCb, { start: false }, true);
         this.on(EmbedEvent.GetEmbedConfig, this.getEmbedConfigCb, { start: false }, true);
+        this.on(EmbedEvent.GetEmbedContext, this.getEmbedContextCb, { start: false }, true);
         this.on(EmbedEvent.AuthExpire, this.updateAuthToken, { start: false }, true);
         this.on(EmbedEvent.IdleSessionTimeout, this.idleSessionTimeout, { start: false }, true);
 
@@ -1105,6 +1176,10 @@ export class TsEmbed {
             queryParams[Param.preAuthCache] = true;
         }
 
+        if (this.isEmbedContextEnabled()) {
+            queryParams[Param.EmbedContext] = true;
+        }
+
         queryParams[Param.OverrideNativeConsole] = true;
         queryParams[Param.ClientLogLevel] = this.embedConfig.logLevel;
 
@@ -1286,6 +1361,11 @@ export class TsEmbed {
                             elHeight: this.iFrame.clientHeight,
                             timeTookToLoad: loadTimestamp - initTimestamp,
                         });
+                        // Send the embed context so the app does not
+                        // have to ask for it.
+                        if (this.isEmbedContextEnabled()) {
+                            this.sendEmbedContext();
+                        }
                         // Send info event  if preauth cache is enabled
                         if (this.isPreAuthCacheEnabled()) {
                             getPreauthInfo().then((data) => {
