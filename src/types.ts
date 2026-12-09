@@ -1853,6 +1853,12 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * the element, and leaves the element itself in place. Use
      * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
      *
+     * Give the editor an element of its own and keep it empty: anything
+     * inside it is removed when the editor opens. To cancel an editor that
+     * shows an error or a sign-in page instead of the answer, remove its
+     * iframe from the element; the next Edit click then reports that edit as
+     * `discarded` and opens a new editor.
+     *
      * The element is looked up when Edit is clicked, so it can be added to
      * the page later. If it is not found then, a warning is logged and no
      * editor opens.

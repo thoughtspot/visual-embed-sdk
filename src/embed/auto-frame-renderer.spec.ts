@@ -1564,7 +1564,7 @@ describe('startAutoMCPFrameRenderer', () => {
 
             const editorUrl = new URL(editor().src);
             const [route, query] = editorUrl.hash.slice(1).split('?');
-            expect(route).toBe('/embed/conv-assist-answer-edit');
+            expect(route).toBe('/embed/mcp-answer-edit');
             expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
                 sessionId: 's1',
                 genNo: '3',
@@ -1650,6 +1650,41 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(embeds).toHaveLength(2);
             expect(onEditStart).toHaveBeenCalledTimes(1);
             warnSpy.mockRestore();
+        });
+
+        test('reopens on Edit after the host removed the editor frame', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            await clickEdit();
+            editor().embed.iFrame.remove();
+            await clickEdit();
+
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+            expect(embeds).toHaveLength(3);
+            expect(panel.querySelectorAll('iframe')).toHaveLength(1);
+        });
+
+        test('ignores Edit whose generation number is missing', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            await renderAnswer();
+            await clickEdit({ ...EDIT_DATA, genNo: null });
+            await clickEdit({ ...EDIT_DATA, genNo: '' });
+
+            expect(embeds).toHaveLength(1);
+            warnSpy.mockRestore();
+        });
+
+        test('drops the old AC ids when the saved edit has none', async () => {
+            await renderAnswer();
+            await clickEdit();
+            await fromEditor(EmbedEvent.MCPAnswerEditSaved, { sessionId: 's1', genNo: 5 });
+
+            const query = chart().embed.iFrame.src.split('#')[1].split('?')[1];
+            expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+                sessionId: 's1',
+                genNo: '5',
+            });
         });
 
         test('shows the saved answer and removes the editor when the edit is saved', async () => {

@@ -32,7 +32,7 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
  * Route of the full-page answer editor. It edits the answer session of the
  * frame Edit was clicked on, and has its own Done and Discard.
  */
-const ANSWER_EDITOR_ROUTE = '/embed/conv-assist-answer-edit';
+const ANSWER_EDITOR_ROUTE = '/embed/mcp-answer-edit';
 
 /**
  * Hidden in the editor so the user cannot save the answer anywhere else:
@@ -467,8 +467,13 @@ class AutoFrameRenderer extends TsEmbed {
         const src = this.iFrame.src;
         const hashStart = src.indexOf('#');
         const base = hashStart === -1 ? src : src.slice(0, hashStart);
-        const hash = hashStart === -1 ? '' : src.slice(hashStart + 1);
-        this.iFrame.src = `${base}#${buildAnswerHash(hash, toAnswerSessionParams(ids))}`;
+        const [route, query] = (hashStart === -1 ? '' : src.slice(hashStart + 1)).split('?');
+        // The AC ids belong to the old session; a save without them must not
+        // keep them.
+        const kept = new URLSearchParams(query || '');
+        kept.delete('acSessionId');
+        kept.delete('acGenNo');
+        this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toAnswerSessionParams(ids))}`;
     }
     /**
      * Extends the base embed params with the curated MCP-answer denylist
@@ -765,7 +770,13 @@ class AutoFrameRenderer extends TsEmbed {
  * @returns The ids, or `null` when any required one is missing.
  */
 function readEditIds(data: any): AnswerEditIds | null {
-    const genNo = Number(data?.genNo);
+    // Number(null) and Number('') are 0, so only numbers and digit strings
+    // count.
+    const toGenNo = (value: unknown): number => (
+        typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
+            ? Number(value) : NaN
+    );
+    const genNo = toGenNo(data?.genNo);
     if (
         typeof data?.convId !== 'string' || !data.convId
         || typeof data?.messageId !== 'string' || !data.messageId
@@ -774,14 +785,14 @@ function readEditIds(data: any): AnswerEditIds | null {
     ) {
         return null;
     }
-    const acGenNo = Number(data.acGenNo);
+    const acGenNo = toGenNo(data.acGenNo);
     return {
         convId: data.convId,
         messageId: data.messageId,
         sessionId: data.sessionId,
         genNo,
         acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,
-        acGenNo: data.acGenNo !== undefined && Number.isInteger(acGenNo) ? acGenNo : undefined,
+        acGenNo: Number.isInteger(acGenNo) ? acGenNo : undefined,
     };
 }
 
@@ -823,8 +834,19 @@ class AnswerEditorFrame extends TsEmbed {
         return queryParams;
     }
 
+    private destroyed = false;
+
+    /** True once the host has taken the loaded editor frame off the page. */
+    public isRemovedByHost(): boolean {
+        return this.isRendered && !this.iFrame?.isConnected;
+    }
+
     /** Keeps the observer from ever treating the editor frame as new. */
     protected handleInsertionIntoDOM(child: string | Node): void {
+        // Closed while it was still waiting to load: stay off the page.
+        if (this.destroyed) {
+            return;
+        }
         super.handleInsertionIntoDOM(child);
         if (this.insertedDomEl) {
             renderedFrames.add(this.insertedDomEl);
@@ -850,6 +872,9 @@ class AnswerEditorFrame extends TsEmbed {
         const query = getQueryParamString(this.getUrlQueryParamsObject(), true);
         const basePath = this.getEmbedBasePath(query ? `?${query}` : '');
         await this.renderIFrame(`${basePath}${ANSWER_EDITOR_ROUTE}?${params}`);
+        if (this.destroyed) {
+            return;
+        }
         this.isRendered = true;
     }
 
@@ -858,7 +883,12 @@ class AnswerEditorFrame extends TsEmbed {
      * leaves in place. In a host's own element nothing else would remove it.
      */
     public destroy(): void {
+        if (this.isRemovedByHost()) {
+            // Nothing to tell a frame that is off the page.
+            this.isRendered = false;
+        }
         const neverLoaded = !this.isRendered;
+        this.destroyed = true;
         super.destroy();
         if (neverLoaded && this.insertedDomEl instanceof Node) {
             this.insertedDomEl.parentNode?.removeChild(this.insertedDomEl);
@@ -878,7 +908,7 @@ interface OpenAnswerEdit {
  * one renderer. The editor brings its Done and Discard, saves the edit itself
  * and says how it ended. The answer frame stays on the page the whole time
  * and is pointed at the saved session afterwards. The element is the host's
- * and is only ever emptied of the editor.
+ * and must be kept for the editor alone: opening the editor empties it.
  */
 class AnswerEditor {
     private current: OpenAnswerEdit | null = null;
@@ -897,6 +927,11 @@ class AnswerEditor {
 
     /** Opens the editor on an answer. Ignored while another edit is open. */
     public open(renderer: AutoFrameRenderer, iframe: HTMLIFrameElement, answer: AnswerEditIds): void {
+        if (this.current?.editor.isRemovedByHost()) {
+            // The host removed the editor frame, its way to cancel an editor
+            // that never reported back (a sign-in or error page, say).
+            this.close('discarded');
+        }
         if (this.current) {
             logger.warn('[AutoFrameRenderer] The answer editor is already open; ignoring Edit.');
             return;
