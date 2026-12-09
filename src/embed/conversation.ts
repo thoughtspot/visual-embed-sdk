@@ -85,7 +85,7 @@ export interface SpotterSidebarViewConfig {
      * The cluster must also have the schedules feature enabled; this flag
      * only decides whether an embed host exposes it.
      * @default false
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     enableSchedules?: boolean;
     /**
@@ -444,7 +444,7 @@ export interface SpotterChatViewConfig {
      * Allows users to open a page from the Spotter chat.
      *
      * Supported embed types: `LiveboardEmbed`, `AppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      * @default false
      * @example
      * ```js
