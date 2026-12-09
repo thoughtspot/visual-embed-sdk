@@ -509,23 +509,13 @@ export class TsEmbed {
     }
 
     /**
-     * Whether this embed can show a Liveboard. Overridden by the embeds that
-     * can; the embed context is only pushed for those.
-     * @returns boolean
-     */
-    protected canShowLiveboard(): boolean {
-        return false;
-    }
-
-    /**
      * Whether the SDK sends {@link HostEvent.EmbedContext} on iframe load and
      * sets the `embedContext` URL flag, so the app knows to wait for it.
-     * On for embeds that can show a Liveboard, unless `disableEmbedContext`
-     * is set in the embed config.
+     * On unless `disableEmbedContext` is set in the embed config.
      * @returns boolean
      */
     private isEmbedContextEnabled() {
-        return this.canShowLiveboard() && this.embedConfig?.disableEmbedContext !== true;
+        return this.embedConfig?.disableEmbedContext !== true;
     }
 
     /**

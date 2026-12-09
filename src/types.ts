@@ -719,7 +719,6 @@ export interface EmbedConfig {
     /**
      * Stops the SDK from sending the embed context to the ThoughtSpot app when
      * the iframe loads, and from adding the `embedContext` flag to the iframe URL.
-     * Only `LiveboardEmbed`, `AppEmbed` and `DataAppEmbed` send them.
      * Without the flag, the app does not wait for the embed context.
      * @hidden
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
@@ -7351,10 +7350,8 @@ export enum HostEvent {
      * Sends the embed's context to the ThoughtSpot app when the iframe loads,
      * without the app asking for it. The payload is the same as the reply to
      * {@link EmbedEvent.GetEmbedContext}: `{ initConfig, viewConfig, authToken }`.
-     * Sent only by embeds that can show a Liveboard: `LiveboardEmbed`,
-     * `AppEmbed` and `DataAppEmbed`. They also set the `embedContext` URL flag
-     * so the app knows to wait for it. Turned off with `disableEmbedContext`
-     * in the embed config.
+     * The SDK also sets the `embedContext` URL flag so the app knows to wait
+     * for it. Turned off with `disableEmbedContext` in the embed config.
      */
     EmbedContext = 'EmbedContext',
     /**

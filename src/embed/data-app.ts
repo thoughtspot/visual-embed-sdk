@@ -309,10 +309,6 @@ export class DataAppEmbed extends TsEmbed {
         });
     }
 
-    protected canShowLiveboard(): boolean {
-        return true;
-    }
-
     public async render(): Promise<DataAppEmbed> {
         if (!this.viewConfig.dataAppId) {
             this.reportMissingDataAppId();

@@ -571,12 +571,12 @@ describe('Unit test case for ts embed', () => {
             {
                 name: 'SearchEmbed',
                 create: () => new SearchEmbed(getRootEl(), {} as any),
-                expected: false,
+                expected: true,
             },
             {
                 name: 'SpotterEmbed',
                 create: () => new SpotterEmbed(getRootEl(), { worksheetId: 'ws' } as any),
-                expected: false,
+                expected: true,
             },
         ])('$name sets the embedContext URL flag: $expected', async ({ create, expected }) => {
             init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
@@ -1745,7 +1745,7 @@ describe('Unit test case for ts embed', () => {
             });
         });
 
-        test('does not send EmbedContext or set its URL flag for SearchEmbed', async () => {
+        test('sends EmbedContext and sets its URL flag for SearchEmbed', async () => {
             const { iFrame } = await setup(true);
 
             await executeAfterWait(() => {
@@ -1760,8 +1760,8 @@ describe('Unit test case for ts embed', () => {
             const pushed = iFrame.contentWindow.postMessage.mock.calls.filter(
                 ([message]: any[]) => message?.type === HostEvent.EmbedContext,
             );
-            expect(pushed).toHaveLength(0);
-            expect(new URL(iFrame.src).searchParams.has(Param.EmbedContext)).toBe(false);
+            expect(pushed).toHaveLength(1);
+            expect(new URL(iFrame.src).searchParams.get(Param.EmbedContext)).toBe('true');
         });
 
         test('should not call InfoSuccess Event if overrideOrgId is true', async () => {
