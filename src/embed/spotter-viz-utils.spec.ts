@@ -45,4 +45,10 @@ describe('buildSpotterVizAppInitData', () => {
         expect(result.spotterVizConfig?.fileUploadEnabled).toBe(false);
         expect(result.spotterVizConfig?.fileUploadFileTypes).toEqual(['csv', '.pdf']);
     });
+
+    it('passes terms through spotterVizConfig', () => {
+        const terms = { liveboard: 'Dashboard', answer: 'Tile', support_contact: 'Acme Support' };
+        const result = buildSpotterVizAppInitData({ spotterViz: { terms } });
+        expect(result.spotterVizConfig?.terms).toEqual(terms);
+    });
 });
