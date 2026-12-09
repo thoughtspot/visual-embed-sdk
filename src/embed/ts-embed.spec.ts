@@ -549,52 +549,11 @@ describe('Unit test case for ts embed', () => {
                 [],
             );
             expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
-            // The token fetched at render is reused at load.
-            expect(getAuthToken).toHaveBeenCalledTimes(1);
             // Sent by the SDK, not the developer, so not reported as a trigger.
             expect(uploadMixpanelEvent).not.toHaveBeenCalledWith(
                 `${MIXPANEL_EVENT.VISUAL_SDK_TRIGGER}-${HostEvent.EmbedContext}`,
                 expect.anything(),
             );
-        });
-
-        test('uses the token fetched at render for both the push and APP_INIT', async () => {
-            let calls = 0;
-            const getAuthToken = jest.fn(() => {
-                calls += 1;
-                return Promise.resolve(`token_${calls}`);
-            });
-            // No cache, so every request runs getAuthToken.
-            init({
-                thoughtSpotHost: 'tshost',
-                authType: AuthType.TrustedAuthTokenCookieless,
-                getAuthToken,
-                disableTokenVerification: true,
-                // The preauth info fetch on load gets its own token; leave it
-                // out.
-                disablePreauthCache: true,
-            });
-            await executeAfterWait(() => undefined);
-            const callsBeforeRender = getAuthToken.mock.calls.length;
-
-            const { iframe, postMessage } = await renderAndLoad(
-                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
-            );
-            const mockPort: any = { postMessage: jest.fn() };
-            postMessageToParent(
-                iframe.contentWindow,
-                { type: EmbedEvent.APP_INIT, data: {} },
-                mockPort,
-            );
-
-            let appInitToken: string;
-            await executeAfterWait(() => {
-                appInitToken = mockPort.postMessage.mock.calls[0]?.[0]?.data?.authToken;
-                expect(appInitToken).toBeTruthy();
-                expect(pushedContexts(postMessage)).toHaveLength(1);
-            });
-            expect(pushedContexts(postMessage)[0].authToken).toBe(appInitToken);
-            expect(getAuthToken.mock.calls.length - callsBeforeRender).toBe(1);
         });
 
         test.each([

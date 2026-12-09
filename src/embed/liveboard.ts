@@ -1220,15 +1220,15 @@ export class LiveboardEmbed extends V1Embed {
         this.fullHeightController?.onRender();
     }
 
+    protected canShowLiveboard(): boolean {
+        return true;
+    }
+
     /**
      * Render an embedded ThoughtSpot Liveboard or visualization
      * @param renderOptions An object specifying the Liveboard ID,
      * visualization ID and the runtime filters.
      */
-    protected canShowLiveboard(): boolean {
-        return true;
-    }
-
     public async render(): Promise<LiveboardEmbed> {
         await super.render();
 

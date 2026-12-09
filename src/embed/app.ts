@@ -1597,15 +1597,15 @@ export class AppEmbed extends V1Embed {
         this.fullHeightController?.onRender();
     }
 
+    protected canShowLiveboard(): boolean {
+        return true;
+    }
+
     /**
      * Renders the embedded application pages in the ThoughtSpot app.
      * @param renderOptions An object containing the page ID
      * to be embedded.
      */
-    protected canShowLiveboard(): boolean {
-        return true;
-    }
-
     public async render(): Promise<AppEmbed> {
         await super.render();
 

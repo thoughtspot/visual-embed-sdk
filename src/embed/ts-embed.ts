@@ -303,11 +303,6 @@ export class TsEmbed {
      */
     protected thoughtSpotHost: string;
 
-    // The cookieless token fetched at render, and which of its callers took it.
-    private renderAuthToken: Promise<string> | null = null;
-
-    private renderAuthTokenUsers = new Set<'appInit' | 'embedContext'>();
-
     /*
      * This is the base to access ThoughtSpot V2.
      */
@@ -539,7 +534,7 @@ export class TsEmbed {
      * did not send it, so it is not reported as a host event.
      */
     private sendEmbedContext() {
-        this.getEmbedContextData(true)
+        this.getEmbedContextData()
             .then((data) => {
                 if (!this.iFrame) return;
                 postMessageToIframe(
@@ -551,43 +546,6 @@ export class TsEmbed {
             .catch((e) => {
                 logger.error(`EmbedContext: failed to send, Error : ${e?.message}`);
             });
-    }
-
-    /**
-     * Starts getting the cookieless auth token when the embed renders, so it
-     * is ready by the time the iframe loads. The first APP_INIT reply and the
-     * embed context push both use this one request; anything later gets the
-     * token anew.
-     */
-    private prefetchCookielessAuthToken() {
-        this.renderAuthToken = null;
-        this.renderAuthTokenUsers.clear();
-        if (
-            this.embedConfig?.authType !== AuthType.TrustedAuthTokenCookieless
-            || !this.isEmbedContextEnabled()
-        ) {
-            return;
-        }
-        const promise = getAuthenticationToken(this.embedConfig);
-        this.renderAuthToken = promise;
-        // A caller that has not taken it yet asks again instead. Each caller
-        // handles its own failure.
-        promise.catch(() => {
-            if (this.renderAuthToken === promise) this.renderAuthToken = null;
-        });
-    }
-
-    /**
-     * The token fetched at render, the first time each caller asks for it;
-     * otherwise a token fetched now.
-     * @param user Which caller is asking.
-     */
-    private getLoadAuthToken(user: 'appInit' | 'embedContext'): Promise<string> {
-        if (this.renderAuthToken && !this.renderAuthTokenUsers.has(user)) {
-            this.renderAuthTokenUsers.add(user);
-            return this.renderAuthToken;
-        }
-        return getAuthenticationToken(this.embedConfig);
     }
 
     /**
@@ -752,7 +710,7 @@ export class TsEmbed {
         if (this.embedConfig.authType !== AuthType.TrustedAuthTokenCookieless) return authToken;
 
         try {
-            authToken = await this.getLoadAuthToken('appInit');
+            authToken = await getAuthenticationToken(this.embedConfig);
         } catch (e) {
             processAuthFailure(e, this.getEmbedRootElement());
             throw e;
@@ -862,18 +820,14 @@ export class TsEmbed {
      * For `AuthType.TrustedAuthTokenCookieless`, `authToken` is the current
      * auth token; for other auth types it is an empty string. If getting the
      * token fails, the error is logged and `authToken` is an empty string.
-     * @param isPush Whether this is the push on iframe load, which uses the
-     * token fetched at render.
      * @returns The payload for {@link EmbedEvent.GetEmbedContext} and
      * {@link HostEvent.EmbedContext}.
      */
-    private async getEmbedContextData(isPush = false) {
+    private async getEmbedContextData() {
         let authToken = '';
         if (this.embedConfig.authType === AuthType.TrustedAuthTokenCookieless) {
             try {
-                authToken = await (isPush
-                    ? this.getLoadAuthToken('embedContext')
-                    : getAuthenticationToken(this.embedConfig));
+                authToken = await getAuthenticationToken(this.embedConfig);
             } catch (e) {
                 logger.error(`EmbedContext: failed to get auth token, Error : ${e?.message}`);
             }
@@ -1897,7 +1851,6 @@ export class TsEmbed {
         }
         if (this.shouldWaitForRenderPromise) await this.isReadyForRenderPromise;
         this.isRendered = true;
-        this.prefetchCookielessAuthToken();
 
         return this;
     }
