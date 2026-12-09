@@ -1924,8 +1924,11 @@ export type AutoMCPFrameRendererViewConfig = Omit<
 export interface AnswerEditIds {
     /** Conversation the answer belongs to. */
     convId: string;
-    /** Conversation message holding the answer. */
-    messageId: string;
+    /**
+     * Conversation message holding the answer. Missing for a SpotterX answer, which has
+     * none.
+     */
+    messageId?: string;
     /** Answer session. */
     sessionId: string;
     /** Generation of the answer session. */
@@ -1945,8 +1948,8 @@ export interface MCPAnswerEditDetail {
     iframe: HTMLIFrameElement;
     /** Conversation the answer belongs to. */
     convId: string;
-    /** Conversation message the answer belongs to. */
-    messageId: string;
+    /** Conversation message the answer belongs to. Missing for a SpotterX answer. */
+    messageId?: string;
     /** The answer as it was when the user clicked Edit. */
     answer: AnswerEditIds;
 }
