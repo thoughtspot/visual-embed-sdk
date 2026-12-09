@@ -1021,8 +1021,10 @@ export class LiveboardEmbed extends V1Embed {
         if (effectiveViewId) {
             additionalParams.view = effectiveViewId;
         }
-        if (shareId) {
-            // The app's own URL key for a shareable link.
+        // A shareable link carries the state of a whole Liveboard, so it is
+        // not sent for a single visualization. `share_id` is the app's own
+        // URL key for it.
+        if (shareId && !vizId) {
             additionalParams.share_id = shareId;
         }
         const tsPostHashParams = this.getThoughtSpotPostUrlParams(additionalParams);
@@ -1194,8 +1196,8 @@ export class LiveboardEmbed extends V1Embed {
             liveboardId, vizId, activeTabId, personalizedViewId, shareId,
         } = this.viewConfig;
         // A share id is applied only when its Liveboard loads, so any route on
-        // that Liveboard has to be left first.
-        if (shareId) return previousRoute.liveboardId === liveboardId;
+        // that Liveboard has to be left first. It is not sent with a vizId.
+        if (shareId && !vizId) return previousRoute.liveboardId === liveboardId;
         return previousRoute.liveboardId === liveboardId
             && previousRoute.vizId === vizId
             && previousRoute.activeTabId === activeTabId
