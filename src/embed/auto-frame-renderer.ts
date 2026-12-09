@@ -779,7 +779,6 @@ function readEditIds(data: any): AnswerEditIds | null {
     const genNo = toGenNo(data?.genNo);
     if (
         typeof data?.convId !== 'string' || !data.convId
-        || typeof data?.messageId !== 'string' || !data.messageId
         || typeof data?.sessionId !== 'string' || !data.sessionId
         || !Number.isInteger(genNo)
     ) {
@@ -788,7 +787,8 @@ function readEditIds(data: any): AnswerEditIds | null {
     const acGenNo = toGenNo(data.acGenNo);
     return {
         convId: data.convId,
-        messageId: data.messageId,
+        // A SpotterX answer has no conversation message.
+        messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
         sessionId: data.sessionId,
         genNo,
         acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,

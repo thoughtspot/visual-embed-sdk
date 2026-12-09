@@ -1603,8 +1603,18 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(query.has('acGenNo')).toBe(false);
         });
 
+        test('opens the editor for a SpotterX answer, which has no message', async () => {
+            const onEditStart = jest.fn();
+            await renderAnswer({ answerEditContainer: '#answer-editor', onEditStart });
+            await clickEdit({ ...EDIT_DATA, messageId: undefined });
+
+            const query = new URLSearchParams(new URL(editor().src).hash.split('?')[1]);
+            expect(query.get('convId')).toBe('conv-1');
+            expect(query.has('messageId')).toBe(false);
+            expect(onEditStart).toHaveBeenCalledWith(expect.objectContaining({ convId: 'conv-1', messageId: undefined }));
+        });
+
         test.each([
-            ['the message id', { messageId: undefined }],
             ['the conversation id', { convId: undefined }],
             ['the session id', { sessionId: undefined }],
             ['the generation number', { genNo: undefined }],
