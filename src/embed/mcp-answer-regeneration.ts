@@ -78,6 +78,16 @@ export type ResolvableAnswerSource = Extract<
     { kind: 'replay' | 'spotter3' | 'spotterx' }
 >;
 
+/**
+ * An answer with a live session, and the conversation message it came from.
+ * The ids let the app save an edit to it. A SpotterX answer has no message.
+ */
+export interface ResolvedAnswer {
+    params: AnswerSessionParams;
+    convId: string;
+    messageId?: string;
+}
+
 /** A SpotterX answer at one of its versions */
 interface SpotterXAnswer {
     session: AnswerSessionFields;
@@ -97,18 +107,17 @@ interface SpotterXAnswer {
  * answer's position in the conversation.
  *
  * @param host - The ThoughtSpot host.
- * @returns The session params, or `undefined` to use the ones in the URL.
+ * @returns The answer, or `undefined` to use the session in the URL.
  * @throws When the answer cannot be shown. The error says why.
  */
 export async function resolveAnswerSession(
     host: string,
     source: ResolvableAnswerSource,
-): Promise<AnswerSessionParams | undefined> {
+): Promise<ResolvedAnswer | undefined> {
     if (source.kind === 'replay') {
-        const answerId = await findAnswerId(host, source.conversationId, source.answerIndex);
-        return toCompleteSession(
-            await loadConversationAnswer(host, source.conversationId, answerId),
-        );
+        const { conversationId, answerIndex } = source;
+        const messageId = await findAnswerId(host, conversationId, answerIndex);
+        return resolveMessageAnswer(host, conversationId, messageId);
     }
     try {
         return source.kind === 'spotter3'
@@ -124,38 +133,48 @@ export async function resolveAnswerSession(
     }
 }
 
+async function resolveMessageAnswer(
+    host: string,
+    conversationId: string,
+    messageId: string,
+    original?: AnswerSessionFields,
+): Promise<ResolvedAnswer> {
+    const session = await loadConversationAnswer(host, conversationId, messageId);
+    return { params: toCompleteSession(session, original), convId: conversationId, messageId };
+}
+
 async function resolveSpotter3Answer(
     host: string,
     {
         conversationId, messageId, expired, original,
     }: Extract<AnswerSource, { kind: 'spotter3' }>,
-): Promise<AnswerSessionParams | undefined> {
+): Promise<ResolvedAnswer | undefined> {
     // Loading gives the latest version, so an expired answer needs no check
     if (!expired && !await isMessageEdited(host, conversationId, messageId)) {
         return undefined;
     }
-    return toCompleteSession(
-        await loadConversationAnswer(host, conversationId, messageId),
-        original,
-    );
+    return resolveMessageAnswer(host, conversationId, messageId, original);
 }
 
 async function resolveSpotterXAnswer(
     host: string,
     { conversationId, expired, original }: Extract<AnswerSource, { kind: 'spotterx' }>,
-): Promise<AnswerSessionParams | undefined> {
+): Promise<ResolvedAnswer | undefined> {
     const edited = await findSpotterXEdit(host, conversationId, original);
     if (!expired) {
-        return edited && toCompleteSession(edited.session);
+        return edited && { params: toCompleteSession(edited.session), convId: conversationId };
     }
     const { session, recipeName } = edited ?? {
         session: original,
         recipeName: getRecipeName(original.sessionId, original.genNo),
     };
-    return toCompleteSession(
-        await remintSpotterXAnswer(host, conversationId, recipeName),
-        session,
-    );
+    return {
+        params: toCompleteSession(
+            await remintSpotterXAnswer(host, conversationId, recipeName),
+            session,
+        ),
+        convId: conversationId,
+    };
 }
 
 /**

@@ -236,10 +236,14 @@ export function stripSdkOnlyParams(url: URL): void {
  *   Falls back to the conversational-answer route when empty, so a host app
  *   replaying a chat need only supply the conversation identifier.
  */
-export function buildAnswerHash(sourceHash: string, resolved: AnswerSessionParams): string {
+export function buildAnswerHash(sourceHash: string, resolved: Partial<AnswerSessionParams>): string {
     const withoutHash = (sourceHash || '').replace('#', '');
     const [route, existingQuery] = withoutHash.split('?');
     const params = new URLSearchParams(existingQuery || '');
-    Object.entries(resolved).forEach(([key, value]) => params.set(key, value));
+    Object.entries(resolved).forEach(([key, value]) => {
+        if (value !== undefined) {
+            params.set(key, value);
+        }
+    });
     return `${route || CONV_ASSIST_ANSWER_ROUTE}?${params.toString()}`;
 }

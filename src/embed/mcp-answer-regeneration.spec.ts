@@ -98,7 +98,7 @@ describe('resolveAnswerSession', () => {
         test('loads the answer again through its message', async () => {
             fetchMock.mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
             const [url, init] = fetchMock.mock.calls[0];
@@ -134,7 +134,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(conversation(2)))
                 .mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
         });
@@ -193,7 +193,7 @@ describe('resolveAnswerSession', () => {
         test('uses the session its latest edit was saved with, without a remint', async () => {
             fetchMock.mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)));
 
-            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toEqual(EDITED_SESSION);
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toMatchObject({ params: EDITED_SESSION });
 
             expect(urls()).toEqual([SESSION_URL]);
             // The gateway's wildcard CORS origin rules credentials out
@@ -219,7 +219,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(fetchMock).toHaveBeenCalledTimes(3);
             const [recipeUrl, recipeInit] = fetchMock.mock.calls[1];
@@ -238,8 +238,10 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response({ ...REMINT_BODY, ac_state: null }));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual({
-                sessionId: 'new-s', genNo: '1', acSessionId: 'edit-ac', acGenNo: '5',
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({
+                params: {
+                    sessionId: 'new-s', genNo: '1', acSessionId: 'edit-ac', acGenNo: '5',
+                },
             });
 
             expect(urls()[1]).toBe('/agents/v1/sessions/conv-1/artifacts/recipe-edit-s-6-json?category=ASSETS');
@@ -251,7 +253,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(urls()[1]).toContain('recipe-old-s-2-json');
         });
@@ -314,8 +316,10 @@ describe('resolveAnswerSession', () => {
     ) => {
         responses.forEach((r) => fetchMock.mockResolvedValueOnce(r));
 
-        await expect(resolveAnswerSession(HOST, source)).resolves.toEqual({
-            sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
+        await expect(resolveAnswerSession(HOST, source)).resolves.toMatchObject({
+            params: {
+                sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
+            },
         });
     });
 });
