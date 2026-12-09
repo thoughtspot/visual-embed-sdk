@@ -219,6 +219,9 @@ export interface LiveboardViewConfig
      * value. Read them from your page URL and pass them as `activeTabId`,
      * `personalizedViewId` and `shareId`.
      *
+     * The changes are applied when the Liveboard loads. To open a link for
+     * the Liveboard the embed already shows, create the embed again.
+     *
      * If the link can't be applied, for example because it has expired, was
      * deleted or is for another Liveboard, the Liveboard opens without the
      * changes and {@link EmbedEvent.Error} is emitted with the `code`

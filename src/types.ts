@@ -2387,7 +2387,8 @@ export interface LiveboardAppEmbedViewConfig {
      * Liveboard in view mode saves the changes the user has made, such as
      * filter and Parameter values, and the link restores those changes for
      * the person who opens it. If this flag is not set, the embed follows the
-     * setting on your ThoughtSpot instance, which is off by default.
+     * setting on your ThoughtSpot instance, which is off by default. To open
+     * these links in your own page, see {@link LiveboardViewConfig.shareId}.
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
