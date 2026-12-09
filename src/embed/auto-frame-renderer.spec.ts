@@ -1,6 +1,9 @@
 import { startAutoMCPFrameRenderer, HiddenActionItemByDefaultForMCPAnswers } from './auto-frame-renderer';
-import { Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param } from '../types';
+import {
+    Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param,
+} from '../types';
 import { init } from '../index';
+import { logger } from '../utils/logger';
 import * as authInstance from '../auth';
 import { TsEmbed } from './ts-embed';
 import { LiveboardEmbed, LiveboardViewConfig } from './liveboard';
@@ -402,6 +405,68 @@ describe('startAutoMCPFrameRenderer', () => {
         test('rendered src always contains a query string before the hash', async () => {
             const src = await captureRenderedSrc();
             expect(src).toMatch(/\?[^#]+#/);
+        });
+    });
+
+    // ─── Telling the app the host supports editing
+    // ───────────────────────────────────────────────
+
+    describe('MCP-answer edit support', () => {
+        const editSupported = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.McpAnswerEditSupported);
+        };
+        const hideAction = (src: string): string[] => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
+        };
+
+        // The host supports editing once it gave an element to edit in.
+        const answerEditContainer = document.createElement('div');
+
+        test('keeps Edit hidden and says the host supports editing', async () => {
+            const src = await captureRenderedSrc({ answerEditContainer });
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editSupported(src)).toBe('true');
+        });
+
+        test.each([
+            ['Edit', { hiddenActions: [Action.Edit] }],
+            ['EditVisualization', { hiddenActions: [Action.EditVisualization] }],
+            ['an allowlist without Edit', { visibleActions: [Action.Pin] }],
+            ['Edit through additionalFlags', { additionalFlags: { hideAction: `${Action.Share}, ${Action.Edit}` } }],
+        ])('does not say so when the host hides %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(
+                { answerEditContainer, ...viewConfig } as AutoMCPFrameRendererViewConfig,
+            );
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test('says so when the host allowlist includes Edit', async () => {
+            const src = await captureRenderedSrc({
+                answerEditContainer,
+                visibleActions: [Action.Edit, Action.Pin],
+            });
+            expect(editSupported(src)).toBe('true');
+        });
+
+        test('does not say so when the source iframe hides Edit', async () => {
+            let capturedSrc = '';
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    capturedSrc = src;
+                });
+            const observer = startAutoMCPFrameRenderer({ answerEditContainer });
+            const iframe = document.createElement('iframe');
+            const [beforeHash, hash] = TSMCP_SRC.split('#');
+            iframe.src = `${beforeHash}&hideAction=${encodeURIComponent(JSON.stringify([Action.Edit]))}#${hash}`;
+            document.body.appendChild(iframe);
+            await new Promise((r) => setTimeout(r, 50));
+            observer.disconnect();
+
+            expect(hideAction(capturedSrc)).toContain(Action.Edit);
+            expect(editSupported(capturedSrc)).toBeNull();
         });
     });
 
@@ -910,6 +975,14 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(detailsCall).toContain('/message/ans_second/load/public');
         });
 
+        test('gives the replayed answer its conversation and message ids', async () => {
+            const { renderedSrc } = await renderReplayFrame();
+            const [beforeHash] = renderedSrc.split('#');
+            const params = new URL(beforeHash).searchParams;
+            expect(params.get(Param.TsmcpConvId)).toBe(CONVERSATION_ID);
+            expect(params.get(Param.TsmcpMessageId)).toBe('ans_second');
+        });
+
         test('defaults to the conversational answer route when none is given', async () => {
             const { renderedSrc } = await renderReplayFrame();
             expect(renderedSrc).toContain('/embed/conv-assist-answer');
@@ -1337,6 +1410,388 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(fetchMock).not.toHaveBeenCalled();
             expect(renderedSrc).toContain('/embed/viz/lb1');
             expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+        });
+    });
+    // ─── answer editor
+    // ────────────────────────────────────────────────────────
+
+    describe('editing an answer in the host page\'s own element', () => {
+        const ANSWER_SRC =
+            `https://${thoughtSpotHost}/v2/?${Param.Tsmcp}=true&tsmcpConvId=conv-1&tsmcpMessageId=msg-1`
+            + '#/embed/conv-assist-answer?sessionId=s1&genNo=2&acSessionId=ac1&acGenNo=1';
+
+        const EDIT_DATA = {
+            convId: 'conv-1',
+            messageId: 'msg-1',
+            vizId: 'viz-1',
+            sessionId: 's1',
+            genNo: 3,
+            acSessionId: 'ac1',
+            acGenNo: 2,
+        };
+
+        /** Embeds rendered so far, with the src each one got. */
+        let embeds: { embed: any; src: string }[];
+        let fetchMock: jest.SpyInstance;
+        let observer: MutationObserver;
+        let panel: HTMLDivElement;
+
+        const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+        const chart = () => embeds[0];
+        const editor = () => embeds[1];
+
+        beforeEach(() => {
+            embeds = [];
+            panel = document.createElement('div');
+            panel.id = 'answer-editor';
+            document.body.appendChild(panel);
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    const iframe = document.createElement('iframe');
+                    iframe.src = src;
+                    this.setIframeElement(iframe);
+                    this.handleInsertionIntoDOM(iframe);
+                    this.subscribeToMessageEvents();
+                    embeds.push({ embed: this, src });
+                });
+            fetchMock = jest.spyOn(global, 'fetch')
+                .mockResolvedValue({ ok: true, status: 204 } as any);
+        });
+
+        afterEach(() => {
+            observer?.disconnect();
+            fetchMock.mockRestore();
+            panel.remove();
+        });
+
+        /** Renders one answer frame. */
+        async function renderAnswer(
+            viewConfig: AutoMCPFrameRendererViewConfig = { answerEditContainer: '#answer-editor' },
+            src = ANSWER_SRC,
+        ) {
+            observer = startAutoMCPFrameRenderer(viewConfig);
+            const iframe = document.createElement('iframe');
+            iframe.src = src;
+            document.body.appendChild(iframe);
+            await tick();
+        }
+
+        /** Fires Edit from the answer frame, the way the app does. */
+        async function clickEdit(data: any = EDIT_DATA) {
+            postMessageToParent(chart().embed.iFrame.contentWindow, {
+                type: EmbedEvent.Edit,
+                data,
+                status: 'end',
+            });
+            await tick();
+        }
+
+        const fromEditor = (type: EmbedEvent, data: any) => {
+            postMessageToParent(editor().embed.iFrame.contentWindow, { type, data });
+            return tick();
+        };
+
+        const editSupported = () => new URL(chart().src).searchParams.get(Param.McpAnswerEditSupported);
+
+        test('tells the answer frame the host edits when it gave an element', async () => {
+            await renderAnswer();
+
+            expect(editSupported()).toBe('true');
+            // Still hidden by default, for releases that cannot edit.
+            const hidden = JSON.parse(new URL(chart().src).searchParams.get(Param.HideActions)!);
+            expect(hidden).toContain(Action.Edit);
+        });
+
+        test('does not tell the answer frame so without an element', async () => {
+            await renderAnswer({});
+
+            expect(editSupported()).toBeNull();
+        });
+
+        test('ignores Edit without an element', async () => {
+            const onEditStart = jest.fn();
+            await renderAnswer({ onEditStart });
+            await clickEdit();
+
+            expect(embeds).toHaveLength(1);
+            expect(onEditStart).not.toHaveBeenCalled();
+        });
+
+        test('does not tell the answer frame so when the host hid Edit', async () => {
+            await renderAnswer({ answerEditContainer: panel, hiddenActions: [Action.Edit] });
+
+            expect(editSupported()).toBeNull();
+        });
+
+        test('ignores an edit marker a source URL carries', async () => {
+            await renderAnswer(
+                {},
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.McpAnswerEditSupported}=true&tsmcpConvId`),
+            );
+
+            expect(editSupported()).toBeNull();
+        });
+
+        test('does not tell the answer frame so when the source frame hid Edit', async () => {
+            await renderAnswer(
+                { answerEditContainer: panel },
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}&tsmcpConvId`),
+            );
+
+            expect(editSupported()).toBeNull();
+        });
+
+        test('keeps the edit options out of the frame URL', async () => {
+            await renderAnswer({
+                answerEditContainer: '#answer-editor',
+                onEditStart: () => undefined,
+                onEditEnd: () => undefined,
+            });
+
+            expect(chart().src).not.toMatch(/onEdit|answerEditContainer|answer-editor/);
+        });
+
+        test('opens the editor in the element on Edit', async () => {
+            const onEditStart = jest.fn();
+            await renderAnswer({ answerEditContainer: '#answer-editor', onEditStart });
+            await clickEdit();
+
+            expect(panel.contains(editor().embed.iFrame)).toBe(true);
+            // Nothing else is added to the page, and it is left as it was.
+            expect(document.querySelector('[role="dialog"]')).toBeNull();
+            expect(document.body.style.overflow).toBe('');
+
+            const editorUrl = new URL(editor().src);
+            const [route, query] = editorUrl.hash.slice(1).split('?');
+            expect(route).toBe('/embed/conv-assist-answer-edit');
+            expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+                sessionId: 's1',
+                genNo: '3',
+                acSessionId: 'ac1',
+                acGenNo: '2',
+                convId: 'conv-1',
+                messageId: 'msg-1',
+            });
+            const hidden = JSON.parse(editorUrl.searchParams.get(Param.HideActions)!);
+            expect(hidden).toEqual(expect.arrayContaining([Action.Save, Action.Pin, Action.Share]));
+
+            expect(onEditStart).toHaveBeenCalledWith({
+                iframe: chart().embed.iFrame,
+                convId: 'conv-1',
+                messageId: 'msg-1',
+                answer: {
+                    convId: 'conv-1',
+                    messageId: 'msg-1',
+                    sessionId: 's1',
+                    genNo: 3,
+                    acSessionId: 'ac1',
+                    acGenNo: 2,
+                },
+            });
+            // The observer left the editor frame alone.
+            expect(embeds).toHaveLength(2);
+        });
+
+        test('opens the editor for a SpotQL answer, which has no AC session', async () => {
+            await renderAnswer();
+            await clickEdit({ ...EDIT_DATA, acSessionId: undefined, acGenNo: undefined });
+
+            const query = new URLSearchParams(new URL(editor().src).hash.split('?')[1]);
+            expect(query.get('sessionId')).toBe('s1');
+            expect(query.has('acSessionId')).toBe(false);
+            expect(query.has('acGenNo')).toBe(false);
+        });
+
+        test.each([
+            ['the message id', { messageId: undefined }],
+            ['the conversation id', { convId: undefined }],
+            ['the session id', { sessionId: undefined }],
+            ['the generation number', { genNo: undefined }],
+        ])('does not open without %s', async (_label, missing) => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            await renderAnswer();
+            await clickEdit({ ...EDIT_DATA, ...missing });
+
+            expect(embeds).toHaveLength(1);
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(warnSpy).toHaveBeenCalled();
+            warnSpy.mockRestore();
+        });
+
+        test('warns and opens nothing when the element is missing', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const onEditStart = jest.fn();
+            await renderAnswer({ answerEditContainer: '#not-there', onEditStart });
+            await clickEdit();
+
+            expect(embeds).toHaveLength(1);
+            expect(onEditStart).not.toHaveBeenCalled();
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('answerEditContainer was not found'));
+            warnSpy.mockRestore();
+        });
+
+        test('finds an element added after the renderer started', async () => {
+            panel.remove();
+            await renderAnswer();
+            document.body.appendChild(panel);
+            await clickEdit();
+
+            expect(panel.contains(editor().embed.iFrame)).toBe(true);
+        });
+
+        test('ignores a second Edit while the editor is open', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const onEditStart = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditStart });
+            await clickEdit();
+            await clickEdit();
+
+            expect(embeds).toHaveLength(2);
+            expect(onEditStart).toHaveBeenCalledTimes(1);
+            warnSpy.mockRestore();
+        });
+
+        test('shows the saved answer and removes the editor when the edit is saved', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            await clickEdit();
+            const srcBeforeHash = chart().embed.iFrame.src.split('#')[0];
+            await fromEditor(EmbedEvent.MCPAnswerEditSaved, {
+                convId: 'conv-1',
+                messageId: 'msg-1',
+                sessionId: 's1',
+                genNo: 5,
+                acSessionId: 'ac1',
+                acGenNo: 3,
+            });
+
+            // The app saved it; the SDK saves nothing itself.
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(panel.isConnected).toBe(true);
+            expect(panel.querySelector('iframe')).toBeNull();
+            const [beforeHash, hash] = chart().embed.iFrame.src.split('#');
+            // Only the hash changes, so the page inside is not reloaded.
+            expect(beforeHash).toBe(srcBeforeHash);
+            const [route, query] = hash.split('?');
+            expect(route).toBe('/embed/conv-assist-answer');
+            expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+                sessionId: 's1',
+                genNo: '5',
+                acSessionId: 'ac1',
+                acGenNo: '3',
+            });
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({
+                iframe: chart().embed.iFrame,
+                status: 'saved',
+                editedAnswer: {
+                    convId: 'conv-1',
+                    messageId: 'msg-1',
+                    sessionId: 's1',
+                    genNo: 5,
+                    acSessionId: 'ac1',
+                    acGenNo: 3,
+                },
+            }));
+        });
+
+        test('closes the editor but leaves the answer when the saved edit has no session', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            await clickEdit();
+            const before = chart().embed.iFrame.src;
+            await fromEditor(EmbedEvent.MCPAnswerEditSaved, { convId: 'conv-1', messageId: 'msg-1' });
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(chart().embed.iFrame.src).toBe(before);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'saved' }));
+            expect(onEditEnd.mock.calls[0][0].editedAnswer).toBeUndefined();
+            warnSpy.mockRestore();
+        });
+
+        test('removes the editor when the answer frame left the page meanwhile', async () => {
+            await renderAnswer();
+            await clickEdit();
+            const chartFrame = chart().embed.iFrame as HTMLIFrameElement;
+            const before = chartFrame.src;
+            chartFrame.remove();
+            await fromEditor(EmbedEvent.MCPAnswerEditSaved, { sessionId: 's1', genNo: 5 });
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(chartFrame.src).toBe(before);
+        });
+
+        test.each([
+            [{ status: 'unchanged' }, 'unchanged'],
+            [{ status: 'discarded' }, 'discarded'],
+            [{}, 'discarded'],
+        ])('removes the editor and leaves the answer alone on close %j', async (data, status) => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            await clickEdit();
+            const before = chart().embed.iFrame.src;
+            await fromEditor(EmbedEvent.MCPAnswerEditClose, data);
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(chart().embed.iFrame.src).toBe(before);
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status }));
+        });
+
+        test('can be opened again after an edit ended', async () => {
+            await renderAnswer();
+            await clickEdit();
+            await fromEditor(EmbedEvent.MCPAnswerEditClose, { status: 'discarded' });
+            await clickEdit();
+
+            expect(embeds).toHaveLength(3);
+            expect(panel.querySelectorAll('iframe')).toHaveLength(1);
+        });
+
+        test('removes an editor that fails to load', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            renderIFrameSpy.mockImplementationOnce(async function (this: any) {
+                this.handleInsertionIntoDOM(document.createElement('iframe'));
+                throw new Error('no editor');
+            });
+            await clickEdit();
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+            warnSpy.mockRestore();
+        });
+
+        test('keeps going when a host callback throws', async () => {
+            const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+            await renderAnswer({
+                answerEditContainer: panel,
+                onEditStart: () => { throw new Error('start'); },
+                onEditEnd: () => { throw new Error('end'); },
+            });
+            await clickEdit();
+            expect(panel.querySelector('iframe')).not.toBeNull();
+            await fromEditor(EmbedEvent.MCPAnswerEditClose, {});
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(2);
+            errorSpy.mockRestore();
+        });
+
+        test('stopping the renderer removes the editor and ignores Edit after it', async () => {
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            await clickEdit();
+            observer.disconnect();
+
+            expect(panel.querySelector('iframe')).toBeNull();
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+
+            await clickEdit();
+            expect(embeds).toHaveLength(2);
         });
     });
 });
