@@ -293,6 +293,13 @@ export interface ShareableLinkCreatedPayload extends LiveboardScope {
     shareId?: string;
     /** The copied link. */
     link?: string;
+    /** GUID of the tab the link opens on; empty when there is none. */
+    tabId?: string;
+    /**
+     * GUID of the Personalized View the link opens on; empty when there is
+     * none.
+     */
+    viewId?: string;
 }
 
 export interface ExitPresentModePayload extends EmbedEventPayloadBase {
