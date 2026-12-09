@@ -815,7 +815,7 @@ export class TsEmbed {
      */
     private async getEmbedContextData() {
         let authToken = '';
-        if (this.embedConfig.authType === AuthType.TrustedAuthTokenCookieless) {
+        if (this.embedConfig?.authType === AuthType.TrustedAuthTokenCookieless) {
             try {
                 authToken = await getAuthenticationToken(this.embedConfig);
             } catch (e) {

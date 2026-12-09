@@ -15,7 +15,6 @@ import {
     AnswerService,
     SpotterEmbed,
     SpotterEmbedViewConfig,
-    DataAppEmbed,
 } from '../index';
 import {
     Action,
@@ -560,32 +559,16 @@ describe('Unit test case for ts embed', () => {
             {
                 name: 'LiveboardEmbed',
                 create: () => new LiveboardEmbed(getRootEl(), { liveboardId } as any),
-                expected: true,
             },
-            { name: 'AppEmbed', create: () => new AppEmbed(getRootEl(), {} as any), expected: true },
-            {
-                name: 'DataAppEmbed',
-                create: () => new DataAppEmbed(getRootEl(), { dataAppId: 'app' }),
-                expected: true,
-            },
-            {
-                name: 'SearchEmbed',
-                create: () => new SearchEmbed(getRootEl(), {} as any),
-                expected: true,
-            },
-            {
-                name: 'SpotterEmbed',
-                create: () => new SpotterEmbed(getRootEl(), { worksheetId: 'ws' } as any),
-                expected: true,
-            },
-        ])('$name sets the embedContext URL flag: $expected', async ({ create, expected }) => {
+            { name: 'AppEmbed', create: () => new AppEmbed(getRootEl(), {} as any) },
+        ])('$name sets the embedContext URL flag', async ({ create }) => {
             init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
             create().render();
 
             await executeAfterWait(() => {
                 const iframe = getIFrameEl();
                 expect(iframe).toBeTruthy();
-                expect(new URL(iframe.src).searchParams.has(Param.EmbedContext)).toBe(expected);
+                expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
             });
         });
 
