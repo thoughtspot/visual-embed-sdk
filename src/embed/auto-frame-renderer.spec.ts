@@ -1562,6 +1562,26 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(editSupported()).toBeNull();
         });
 
+        const editInFrame = () => new URL(chart().src).searchParams.get(Param.McpAnswerEditInFrame);
+
+        test('ignores an in-frame edit marker a source URL carries', async () => {
+            await renderAnswer(
+                { hiddenActions: [Action.Edit] },
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.McpAnswerEditInFrame}=true&tsmcpConvId`),
+            );
+
+            expect(editInFrame()).toBeNull();
+        });
+
+        test('does not open Edit in the frame when the source frame hid Edit', async () => {
+            await renderAnswer(
+                {},
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}&tsmcpConvId`),
+            );
+
+            expect(editInFrame()).toBeNull();
+        });
+
         test('keeps the edit options out of the frame URL', async () => {
             await renderAnswer({
                 answerEditContainer: '#answer-editor',

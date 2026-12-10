@@ -550,11 +550,12 @@ class AutoFrameRenderer extends TsEmbed {
         delete existingQueryParamsObject[Param.HideActions];
         // Whether the host supports editing is the SDK's call alone: a source
         // URL must never turn it on.
-        delete existingQueryParamsObject[Param.McpAnswerEditSupported];
+        const editParams = [Param.McpAnswerEditSupported, Param.McpAnswerEditInFrame];
+        editParams.forEach((param) => delete existingQueryParamsObject[param]);
         // An Edit hide on the source iframe is the host's own choice too, so
         // the app must not be told the host supports editing.
         if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
-            delete queryParams[Param.McpAnswerEditSupported];
+            editParams.forEach((param) => delete queryParams[param]);
         }
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
