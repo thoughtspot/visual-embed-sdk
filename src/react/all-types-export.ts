@@ -149,6 +149,7 @@ export {
     SpotterUsageLimitStatus,
     SpotterUsageCounterDisplayMode,
     SpotterExperienceVersion,
+    SpotterVizTerms,
     StarterPromptsConfig,
     StarterPromptCategory,
     StarterPreviewDataCategory,

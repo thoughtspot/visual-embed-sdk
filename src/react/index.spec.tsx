@@ -18,6 +18,7 @@ import {
     SearchEmbed, AppEmbed, DataAppEmbed, LiveboardEmbed, useEmbedRef, SearchBarEmbed, PreRenderedLiveboardEmbed, PreRenderedSearchEmbed, PreRenderedAppEmbed, useSpotterAgent, SpotterMessage, useInit
 } from './index';
 import * as allExports from './index';
+import type { SpotterVizTerms } from './all-types-export';
 import {
     AuthType, init,
 } from '../index';
@@ -152,6 +153,20 @@ describe('React Components', () => {
                     expect.anything(),
                 );
             });
+        });
+
+        it('Should pass spotterViz terms through to the app init data', async () => {
+            const terms: SpotterVizTerms = { liveboard: 'Dashboard', answer: 'Tile' };
+            let embedRef: ReturnType<typeof useEmbedRef<typeof LiveboardEmbed>>;
+            const TestComponent = () => {
+                embedRef = useEmbedRef<typeof LiveboardEmbed>();
+                return <LiveboardEmbed ref={embedRef} liveboardId="abcd" spotterViz={{ terms }} />;
+            };
+
+            const { container } = render(<TestComponent />);
+            await waitFor(() => getIFrameEl(container));
+            const initData = await (embedRef.current as any).getAppInitData();
+            expect(initData.embedParams?.spotterVizConfig?.terms).toEqual(terms);
         });
 
         it('Should render liveboard with runtime filters', async () => {
