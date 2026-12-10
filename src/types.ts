@@ -8138,6 +8138,16 @@ export enum Param {
      */
     McpAnswerEditSupported = 'mcpAnswerEditSupported',
     /**
+     * Tells the app that the host did not hide Edit on an MCP answer and gave
+     * no element for the editor, so Edit opens the editor inside the answer
+     * frame. Added by {@link AutoFrameRenderer}. Edit stays in the hidden
+     * actions, so a ThoughtSpot release that does not know this param keeps
+     * it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    McpAnswerEditInFrame = 'mcpAnswerEditInFrame',
+    /**
      * The conversation an MCP answer belongs to. The MCP server puts it on
      * the frame it returns; {@link AutoFrameRenderer} adds it to a replayed
      * answer, whose source URL only names the conversation and the answer's

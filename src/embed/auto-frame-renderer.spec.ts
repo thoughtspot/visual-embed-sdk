@@ -416,6 +416,10 @@ describe('startAutoMCPFrameRenderer', () => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return new URLSearchParams(query).get(Param.McpAnswerEditSupported);
         };
+        const editInFrame = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.McpAnswerEditInFrame);
+        };
         const hideAction = (src: string): string[] => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
@@ -428,6 +432,22 @@ describe('startAutoMCPFrameRenderer', () => {
             const src = await captureRenderedSrc({ answerEditContainer });
             expect(hideAction(src)).toContain(Action.Edit);
             expect(editSupported(src)).toBe('true');
+            expect(editInFrame(src)).toBeNull();
+        });
+
+        test('says Edit opens in the frame when the host gave no element', async () => {
+            const src = await captureRenderedSrc({});
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editInFrame(src)).toBe('true');
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test.each([
+            ['hides Edit', { hiddenActions: [Action.Edit] }],
+            ['has an allowlist without Edit', { visibleActions: [Action.Pin] }],
+        ])('does not say so when the host %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(viewConfig as AutoMCPFrameRendererViewConfig);
+            expect(editInFrame(src)).toBeNull();
         });
 
         test.each([

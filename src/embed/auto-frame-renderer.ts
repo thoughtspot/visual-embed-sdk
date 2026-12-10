@@ -130,8 +130,10 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * session first. If that fails, the frame is replaced with a short text
  * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
  *
- * Set `answerEditContainer` to let users edit the answers: Edit then shows on
- * each answer, and the editor opens in that element of your page.
+ * Users can edit the answers on a ThoughtSpot release that supports it. Set
+ * `answerEditContainer` to open the editor in that element of your page.
+ * Without it, the editor opens inside the answer's own frame. Hide
+ * {@link Action.Edit} to turn editing off.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
  * returned observer to stop monitoring the DOM. This also ends an edit that
@@ -503,10 +505,13 @@ class AutoFrameRenderer extends TsEmbed {
             );
         }
         queryParams[Param.IsMcpAnswerEmbed] = true;
-        // Edit opens the editor in the host's element, so without one the
-        // app must keep Edit hidden.
-        if (editAllowedByHost && this.editSession?.editor) {
-            queryParams[Param.McpAnswerEditSupported] = true;
+        // Edit opens the editor in the host's element. Without one, it opens
+        // inside the answer frame.
+        if (editAllowedByHost) {
+            const editParam = this.editSession?.editor
+                ? Param.McpAnswerEditSupported
+                : Param.McpAnswerEditInFrame;
+            queryParams[editParam] = true;
         }
         return queryParams;
     }
