@@ -7727,6 +7727,16 @@ export enum Param {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     MCPAnswerEditSupported = 'mcpAnswerEditSupported',
+    /**
+     * Tells the app that the host did not hide Edit on an MCP answer and gave
+     * no element for the editor, so Edit opens the editor inside the answer
+     * frame. Added by {@link AutoFrameRenderer}. Edit stays in the hidden
+     * actions, so a ThoughtSpot release that does not know this param keeps
+     * it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCPAnswerEditInFrame = 'mcpAnswerEditInFrame',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',
