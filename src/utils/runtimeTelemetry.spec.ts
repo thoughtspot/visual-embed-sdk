@@ -211,7 +211,7 @@ describe('summarizeCustomizationsForTelemetry', () => {
 
     test('accepts the menu separator variable under its documented and its deprecated name', () => {
         // Both spellings type-check: the documented one is new (SCAL-355692),
-        // the misspelt one stays for hosts that followed the old sample CSS.
+        // the misspelled one stays for hosts that followed the old sample CSS.
         const variables: CustomCssVariables = {
             '--ts-var-menu-separator-background': '#d9d9d9',
             '--ts-var-menu-seperator-background': '#d9d9d9',

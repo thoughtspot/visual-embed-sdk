@@ -1883,7 +1883,7 @@ export interface CustomCssVariables {
 
     /**
      * Background color of the separator line between sections of a menu.
-     * @deprecated Misspelt name, kept for compatibility. Use
+     * @deprecated Misspelled name, kept for compatibility. Use
      * `--ts-var-menu-separator-background` instead. From ThoughtSpot Cloud 27.2.0.cl
      * the application reads the correct spelling first and falls back to this one.
      */
