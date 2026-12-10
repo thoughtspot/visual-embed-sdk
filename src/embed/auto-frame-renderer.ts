@@ -130,8 +130,10 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * session first. If that fails, the frame is replaced with a short text
  * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
  *
- * Set `answerEditContainer` to let users edit the answers: Edit then shows on
- * each answer, and the editor opens in that element of your page.
+ * Users can edit the answers on a ThoughtSpot release that supports it. Set
+ * `answerEditContainer` to open the editor in that element of your page.
+ * Without it, the editor opens inside the answer's own frame. Hide
+ * {@link Action.Edit} to turn editing off.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
  * returned observer to stop monitoring the DOM. This also ends an edit that
@@ -503,10 +505,13 @@ class AutoFrameRenderer extends TsEmbed {
             );
         }
         queryParams[Param.IsMcpAnswerEmbed] = true;
-        // Edit opens the editor in the host's element, so without one the
-        // app must keep Edit hidden.
-        if (editAllowedByHost && this.editSession?.editor) {
-            queryParams[Param.McpAnswerEditSupported] = true;
+        // Edit opens the editor in the host's element. Without one, it opens
+        // inside the answer frame.
+        if (editAllowedByHost) {
+            const editParam = this.editSession?.editor
+                ? Param.McpAnswerEditSupported
+                : Param.McpAnswerEditInFrame;
+            queryParams[editParam] = true;
         }
         return queryParams;
     }
@@ -545,11 +550,12 @@ class AutoFrameRenderer extends TsEmbed {
         delete existingQueryParamsObject[Param.HideActions];
         // Whether the host supports editing is the SDK's call alone: a source
         // URL must never turn it on.
-        delete existingQueryParamsObject[Param.McpAnswerEditSupported];
+        const editParams = [Param.McpAnswerEditSupported, Param.McpAnswerEditInFrame];
+        editParams.forEach((param) => delete existingQueryParamsObject[param]);
         // An Edit hide on the source iframe is the host's own choice too, so
         // the app must not be told the host supports editing.
         if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
-            delete queryParams[Param.McpAnswerEditSupported];
+            editParams.forEach((param) => delete queryParams[param]);
         }
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
@@ -779,7 +785,6 @@ function readEditIds(data: any): AnswerEditIds | null {
     const genNo = toGenNo(data?.genNo);
     if (
         typeof data?.convId !== 'string' || !data.convId
-        || typeof data?.messageId !== 'string' || !data.messageId
         || typeof data?.sessionId !== 'string' || !data.sessionId
         || !Number.isInteger(genNo)
     ) {
@@ -788,7 +793,8 @@ function readEditIds(data: any): AnswerEditIds | null {
     const acGenNo = toGenNo(data.acGenNo);
     return {
         convId: data.convId,
-        messageId: data.messageId,
+        // A SpotterX answer has no conversation message.
+        messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
         sessionId: data.sessionId,
         genNo,
         acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,

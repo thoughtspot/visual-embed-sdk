@@ -1900,8 +1900,11 @@ export type AutoMCPFrameRendererViewConfig = Omit<
 export interface AnswerEditIds {
     /** Conversation the answer belongs to. */
     convId: string;
-    /** Conversation message holding the answer. */
-    messageId: string;
+    /**
+     * Conversation message holding the answer. Missing for a SpotterX answer, which has
+     * none.
+     */
+    messageId?: string;
     /** Answer session. */
     sessionId: string;
     /** Generation of the answer session. */
@@ -1921,8 +1924,8 @@ export interface MCPAnswerEditDetail {
     iframe: HTMLIFrameElement;
     /** Conversation the answer belongs to. */
     convId: string;
-    /** Conversation message the answer belongs to. */
-    messageId: string;
+    /** Conversation message the answer belongs to. Missing for a SpotterX answer. */
+    messageId?: string;
     /** The answer as it was when the user clicked Edit. */
     answer: AnswerEditIds;
 }
@@ -8134,6 +8137,16 @@ export enum Param {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     McpAnswerEditSupported = 'mcpAnswerEditSupported',
+    /**
+     * Tells the app that the host did not hide Edit on an MCP answer and gave
+     * no element for the editor, so Edit opens the editor inside the answer
+     * frame. Added by {@link AutoFrameRenderer}. Edit stays in the hidden
+     * actions, so a ThoughtSpot release that does not know this param keeps
+     * it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    McpAnswerEditInFrame = 'mcpAnswerEditInFrame',
     /**
      * The conversation an MCP answer belongs to. The MCP server puts it on
      * the frame it returns; {@link AutoFrameRenderer} adds it to a replayed

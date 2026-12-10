@@ -416,6 +416,10 @@ describe('startAutoMCPFrameRenderer', () => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return new URLSearchParams(query).get(Param.McpAnswerEditSupported);
         };
+        const editInFrame = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.McpAnswerEditInFrame);
+        };
         const hideAction = (src: string): string[] => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
@@ -428,6 +432,22 @@ describe('startAutoMCPFrameRenderer', () => {
             const src = await captureRenderedSrc({ answerEditContainer });
             expect(hideAction(src)).toContain(Action.Edit);
             expect(editSupported(src)).toBe('true');
+            expect(editInFrame(src)).toBeNull();
+        });
+
+        test('says Edit opens in the frame when the host gave no element', async () => {
+            const src = await captureRenderedSrc({});
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editInFrame(src)).toBe('true');
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test.each([
+            ['hides Edit', { hiddenActions: [Action.Edit] }],
+            ['has an allowlist without Edit', { visibleActions: [Action.Pin] }],
+        ])('does not say so when the host %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(viewConfig as AutoMCPFrameRendererViewConfig);
+            expect(editInFrame(src)).toBeNull();
         });
 
         test.each([
@@ -1542,6 +1562,26 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(editSupported()).toBeNull();
         });
 
+        const editInFrame = () => new URL(chart().src).searchParams.get(Param.McpAnswerEditInFrame);
+
+        test('ignores an in-frame edit marker a source URL carries', async () => {
+            await renderAnswer(
+                { hiddenActions: [Action.Edit] },
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.McpAnswerEditInFrame}=true&tsmcpConvId`),
+            );
+
+            expect(editInFrame()).toBeNull();
+        });
+
+        test('does not open Edit in the frame when the source frame hid Edit', async () => {
+            await renderAnswer(
+                {},
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}&tsmcpConvId`),
+            );
+
+            expect(editInFrame()).toBeNull();
+        });
+
         test('keeps the edit options out of the frame URL', async () => {
             await renderAnswer({
                 answerEditContainer: '#answer-editor',
@@ -1603,8 +1643,18 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(query.has('acGenNo')).toBe(false);
         });
 
+        test('opens the editor for a SpotterX answer, which has no message', async () => {
+            const onEditStart = jest.fn();
+            await renderAnswer({ answerEditContainer: '#answer-editor', onEditStart });
+            await clickEdit({ ...EDIT_DATA, messageId: undefined });
+
+            const query = new URLSearchParams(new URL(editor().src).hash.split('?')[1]);
+            expect(query.get('convId')).toBe('conv-1');
+            expect(query.has('messageId')).toBe(false);
+            expect(onEditStart).toHaveBeenCalledWith(expect.objectContaining({ convId: 'conv-1', messageId: undefined }));
+        });
+
         test.each([
-            ['the message id', { messageId: undefined }],
             ['the conversation id', { convId: undefined }],
             ['the session id', { sessionId: undefined }],
             ['the generation number', { genNo: undefined }],
