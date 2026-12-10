@@ -1850,7 +1850,110 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * ```
      */
     unresolvedAnswerNoticeText?: string;
+    /**
+     * An element of your page, or a selector for one, that the answer editor
+     * opens in when the user clicks Edit on a rendered answer. Place and size
+     * it however you want the editor to appear: over the whole window, or as
+     * a panel beside the chat. Setting it is what turns editing on: without
+     * it, Edit stays hidden on the answers.
+     *
+     * The editor has its own Done and Discard buttons. Done saves the edit to
+     * the conversation message and shows it in the answer frame; Discard
+     * changes nothing. Either way the renderer then removes the editor from
+     * the element, and leaves the element itself in place. Use
+     * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
+     *
+     * Give the editor an element of its own and keep it empty: anything
+     * inside it is removed when the editor opens. To cancel an editor that
+     * shows an error or a sign-in page instead of the answer, remove its
+     * iframe from the element; the next Edit click then reports that edit as
+     * `discarded` and opens a new editor.
+     *
+     * The element is looked up when Edit is clicked, so it can be added to
+     * the page later. If it is not found then, a warning is logged and no
+     * editor opens.
+     *
+     * Edit is offered only on ThoughtSpot releases that support it, and only
+     * on answers that carry their conversation and message ids, as answers
+     * from the ThoughtSpot MCP server do. Hide Edit with
+     * `hiddenActions: [Action.Edit]` to turn editing off again.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * const panel = document.getElementById('answer-editor');
+     * startAutoMCPFrameRenderer({
+     *   answerEditContainer: '#answer-editor',
+     *   onEditStart: () => { panel.hidden = false; },
+     *   onEditEnd: ({ status }) => { panel.hidden = true; },
+     * });
+     * ```
+     */
+    answerEditContainer?: DOMSelector;
+    /**
+     * Called when the answer editor opens in {@link answerEditContainer}.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    onEditStart?: (detail: MCPAnswerEditDetail) => void;
+    /**
+     * Called when editing a rendered answer ends: the user clicked Done or
+     * Discard, the editor failed to load, or the renderer was stopped first.
+     * By the time it runs, the editor is gone from the element.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    onEditEnd?: (detail: MCPAnswerEditEndDetail) => void;
 };
+
+/**
+ * Identifies an answer being edited.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface AnswerEditIds {
+    /** Conversation the answer belongs to. */
+    convId: string;
+    /** Conversation message holding the answer. */
+    messageId: string;
+    /** Answer session. */
+    sessionId: string;
+    /** Generation of the answer session. */
+    genNo: number;
+    /** Agent context session. Missing for SpotQL answers. */
+    acSessionId?: string;
+    /** Generation of the agent context session. */
+    acGenNo?: number;
+}
+
+/**
+ * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface MCPAnswerEditDetail {
+    /** The frame that shows the answer being edited. */
+    iframe: HTMLIFrameElement;
+    /** Conversation the answer belongs to. */
+    convId: string;
+    /** Conversation message the answer belongs to. */
+    messageId: string;
+    /** The answer as it was when the user clicked Edit. */
+    answer: AnswerEditIds;
+}
+
+/**
+ * Passed to {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
+    /**
+     * How the edit ended.
+     * - `saved`: the edit was saved to the conversation message.
+     * - `unchanged`: the user clicked Done without changing anything, so
+     *   nothing was saved.
+     * - `discarded`: the user discarded the edit, the editor failed to load,
+     *   or the renderer was stopped while the editor was open.
+     */
+    status: 'saved' | 'unchanged' | 'discarded';
+    /** The saved answer. Set only when `status` is `saved`. */
+    editedAnswer?: AnswerEditIds;
+}
 
 /**
  * The configuration object for Home page embeds configs.
@@ -4747,6 +4850,31 @@ export enum EmbedEvent {
      * @version SDK: 1.51.0 | ThoughtSpot Cloud: 26.9.0.cl
      */
     SpotterResponseComplete = 'spotterResponseComplete',
+
+    /**
+     * Emitted by the answer editor of {@link startAutoMCPFrameRenderer} when
+     * it closes without saving: the user discarded the edit, or clicked Done
+     * with nothing changed. The renderer handles it; use
+     * {@link AutoMCPFrameRendererViewConfig.onEditEnd} to react to it.
+     *
+     * Payload: `{ convId?: string, messageId?: string,
+     * status?: 'unchanged' | 'discarded' }`.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCPAnswerEditClose = 'mcpAnswerEditClose',
+    /**
+     * Emitted when an edit of an answer rendered by
+     * {@link startAutoMCPFrameRenderer} has been saved to its conversation
+     * message by the ThoughtSpot app. The renderer handles it; use
+     * {@link AutoMCPFrameRendererViewConfig.onEditEnd} to react to a save.
+     *
+     * Payload: `{ convId?: string, messageId?: string, sessionId?: string,
+     * genNo?: number, acSessionId?: string, acGenNo?: number }`.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCPAnswerEditSaved = 'mcpAnswerEditSaved',
 
     /**
      * @hidden
@@ -8035,6 +8163,34 @@ export enum Param {
      */
     TsmcpAnswerIndex = 'tsmcpAnswerIndex',
     IsMcpAnswerEmbed = 'isMcpAnswerEmbed',
+    /**
+     * Tells the ThoughtSpot app that the host page edits MCP answers in an
+     * element of its own (see
+     * {@link AutoMCPFrameRendererViewConfig.answerEditContainer}) and has not
+     * hidden Edit itself. The app then shows Edit, and a click only fires
+     * {@link EmbedEvent.Edit}. Added by {@link AutoFrameRenderer}. Edit stays
+     * hidden by default, so a ThoughtSpot release that does not know this
+     * param keeps it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    McpAnswerEditSupported = 'mcpAnswerEditSupported',
+    /**
+     * The conversation an MCP answer belongs to. The MCP server puts it on
+     * the frame it returns; {@link AutoFrameRenderer} adds it to a replayed
+     * answer, whose source URL only names the conversation and the answer's
+     * position. The app needs it to save an edit.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpConvId = 'tsmcpConvId',
+    /**
+     * The conversation message an MCP answer belongs to. Set the same way as
+     * {@link Param.TsmcpConvId}.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpMessageId = 'tsmcpMessageId',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',
