@@ -4733,7 +4733,7 @@ export enum EmbedEvent {
      *     // payload: { open: boolean }
      * })
      * ```
-     * @version SDK: 1.54.0 | ThoughtSpot Cloud: 26.11.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.11.0.cl
      */
     SpotterConversationSearchToggled = 'spotterConversationSearchToggled',
 
@@ -7795,7 +7795,7 @@ export enum HostEvent {
      * ThoughtSpot instance. Contact your admin or ThoughtSpot Support to enable
      * it on your instance.
      *
-     * @version SDK: 1.54.0 | ThoughtSpot Cloud: 26.11.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * spotterEmbed.trigger(HostEvent.OpenSpotterConversationSearch);
@@ -7806,7 +7806,7 @@ export enum HostEvent {
     /**
      * Closes the conversation search page in Spotter embed if it is open.
      *
-     * @version SDK: 1.54.0 | ThoughtSpot Cloud: 26.11.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * spotterEmbed.trigger(HostEvent.CloseSpotterConversationSearch);

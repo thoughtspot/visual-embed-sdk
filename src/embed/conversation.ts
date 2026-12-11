@@ -94,7 +94,7 @@ export interface SpotterSidebarViewConfig {
      * {@link HostEvent.OpenSpotterConversationSearch} even when the
      * button is hidden.
      * @default false
-     * @version SDK: 1.54.0 | ThoughtSpot Cloud: 26.11.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.11.0.cl
      */
     enableConversationSearch?: boolean;
     /**
