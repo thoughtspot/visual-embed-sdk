@@ -98,6 +98,19 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
             }, [viewConfig, listeners]);
 
             const preRenderStyles = isPreRenderedComponent ? { display: 'none' } : {};
+            // The iframe defaults to height: 100%, which only resolves when
+            // this wrapper has a height. Fill the host's container only for a
+            // LiveboardEmbed that nothing else sizes: a className (host CSS), a
+            // frameParams.height, or fullHeight (the iframe grows to its
+            // content, so a fixed wrapper would let later content overlap it).
+            const { frameParams, fullHeight } = viewConfig as {
+                frameParams?: { height?: number | string };
+                fullHeight?: boolean;
+            };
+            const isLiveboardEmbed = (EmbedConstructor as typeof TsEmbed) === _LiveboardEmbed;
+            const shouldFillContainer = isLiveboardEmbed
+                && !className && !frameParams?.height && !fullHeight;
+            const defaultContainerStyles = shouldFillContainer ? { height: '100%' } : {};
 
             // We dont add any component for preRenderedComponent
             if (isPreRenderedComponent) return <></>;
@@ -105,7 +118,7 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
             return viewConfig.insertAsSibling ? (
                 <span data-testid="tsEmbed" ref={ref} style={{ position: 'absolute', ...preRenderStyles }}></span>
             ) : (
-                <div data-testid="tsEmbed" ref={ref} style={{ ...style, ...preRenderStyles }} className={`ts-embed-container ${className}`}></div>
+                <div data-testid="tsEmbed" ref={ref} style={{ ...defaultContainerStyles, ...style, ...preRenderStyles }} className={`ts-embed-container ${className}`}></div>
             );
         },
     );
