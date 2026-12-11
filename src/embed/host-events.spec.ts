@@ -1968,3 +1968,41 @@ describe('Spotter share-conversation HostEvents', () => {
         },
     );
 });
+
+// ---------------------------------------------------------------------------
+// Spotter conversation search HostEvents
+// ---------------------------------------------------------------------------
+describe('Spotter conversation search HostEvents', () => {
+    const searchEvents: Array<[string, HostEvent, string]> = [
+        ['OpenSpotterConversationSearch', HostEvent.OpenSpotterConversationSearch, 'OpenSpotterConversationSearch'],
+        ['CloseSpotterConversationSearch', HostEvent.CloseSpotterConversationSearch, 'CloseSpotterConversationSearch'],
+    ];
+
+    test.each(searchEvents)(
+        '%s: postMessage type is the matching string value',
+        async (name, event, typeString) => {
+            mockMessageChannel();
+            const { lb, iframe } = await renderLiveboard();
+            await executeAfterWait(() => {
+                lb.trigger(event, {} as any);
+                expect(iframe.contentWindow.postMessage).toHaveBeenCalledWith(
+                    expect.objectContaining({ type: typeString }),
+                    thoughtSpotHost,
+                    expect.anything(),
+                );
+            });
+        },
+    );
+
+    test.each(searchEvents)(
+        '%s: returns null and calls handleError when !isRendered',
+        async (name, event) => {
+            const lb = unrenderedLiveboard();
+            const result = await lb.trigger(event, {} as any);
+            expect(result).toBeNull();
+            expect((lb as any).handleError).toHaveBeenCalledWith(
+                expect.objectContaining({ code: EmbedErrorCodes.RENDER_NOT_CALLED }),
+            );
+        },
+    );
+});

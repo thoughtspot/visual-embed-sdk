@@ -981,6 +981,29 @@ describe('EmbedEvent payload and routing', () => {
         }, EVENT_WAIT_TIME);
     });
 
+    test.each([true, false])(
+        'SpotterConversationSearchToggled forwards { open: %s } payload',
+        async (open) => {
+            const handler = jest.fn();
+            const searchEmbed = new SearchEmbed(getRootEl(), defaultViewConfig);
+            searchEmbed.on(EmbedEvent.SpotterConversationSearchToggled, handler).render();
+
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                // Literal wire value, so a change to the enum string fails here
+                postMessageToParent(iframe.contentWindow, {
+                    type: 'spotterConversationSearchToggled',
+                    data: { open },
+                });
+            });
+
+            await executeAfterWait(() => {
+                expect(handler).toHaveBeenCalledTimes(1);
+                expect(handler.mock.calls[0][0].data).toEqual({ open });
+            }, EVENT_WAIT_TIME);
+        },
+    );
+
     test('TableVizRendered payload forwards columnDataLite array intact', async () => {
         const handler = jest.fn();
         const searchEmbed = new SearchEmbed(getRootEl(), defaultViewConfig);

@@ -528,6 +528,8 @@ export interface HostEventRequestMap {
     [HostEvent.SpotterRefreshUsageLimit]: SpotterRefreshUsageLimitRequest;
     [HostEvent.PinSpotterConversation]: ConversationScopedRequest;
     [HostEvent.UnpinSpotterConversation]: ConversationScopedRequest;
+    [HostEvent.OpenSpotterConversationSearch]: void;
+    [HostEvent.CloseSpotterConversationSearch]: void;
     [HostEvent.EditLastPrompt]: string;
     [HostEvent.DeleteLastPrompt]: void;
     [HostEvent.PreviewSpotterData]: void;
