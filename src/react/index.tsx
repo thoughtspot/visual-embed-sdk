@@ -107,7 +107,6 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
                 frameParams?: { height?: number | string };
                 fullHeight?: boolean;
             };
-            // Cast needed: TS cannot relate generic T to LiveboardEmbed.
             const isLiveboardEmbed = (EmbedConstructor as typeof TsEmbed) === _LiveboardEmbed;
             const shouldFillContainer = isLiveboardEmbed
                 && !className && !frameParams?.height && !fullHeight;
