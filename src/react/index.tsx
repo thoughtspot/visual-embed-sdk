@@ -27,6 +27,9 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
     // Embed.preRender() method instead of the usual render method, and it will
     // not be destroyed when the component is unmounted.
     isPreRenderedComponent = false,
+    // fillContainerByDefault: Gives the wrapper div height: 100% when the
+    // embed has no sizing of its own, so the iframe fills the host container.
+    fillContainerByDefault = false,
  ) => {
     const Component = React.forwardRef<InstanceType<T>, U>(
         (props: U, forwardedRef: React.MutableRefObject<InstanceType<T>>) => {
@@ -99,9 +102,17 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
 
             const preRenderStyles = isPreRenderedComponent ? { display: 'none' } : {};
             // The iframe defaults to height: 100%, which only resolves when
-            // this wrapper has a height. Fill the host's container by default,
-            // unless a className lets host CSS size it instead.
-            const defaultContainerStyles = className ? {} : { height: '100%' };
+            // this wrapper has a height. Fill the host's container only when
+            // nothing else sizes the embed: a className (host CSS), a
+            // frameParams.height, or fullHeight (the iframe grows to its
+            // content, so a fixed wrapper would let later content overlap it).
+            const { frameParams, fullHeight } = viewConfig as {
+                frameParams?: { height?: number | string };
+                fullHeight?: boolean;
+            };
+            const shouldFillContainer = fillContainerByDefault
+                && !className && !frameParams?.height && !fullHeight;
+            const defaultContainerStyles = shouldFillContainer ? { height: '100%' } : {};
 
             // We dont add any component for preRenderedComponent
             if (isPreRenderedComponent) return <></>;
@@ -266,7 +277,7 @@ export const LiveboardEmbed = componentFactory<
     typeof _LiveboardEmbed,
     LiveboardProps,
     LiveboardViewConfig
->(_LiveboardEmbed);
+>(_LiveboardEmbed, false, true);
 
 export const PinboardEmbed = LiveboardEmbed;
 
