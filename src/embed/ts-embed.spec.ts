@@ -613,6 +613,59 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
+    describe('componentOverrides in APP_INIT embedParams', () => {
+        const componentOverrides = {
+            bundleUrl: 'https://cdn.example.com/acme-bundle.js',
+            globalName: 'AcmeBundle',
+            contractVersion: 1,
+        };
+
+        beforeAll(() => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                customizations: { componentOverrides },
+            });
+        });
+
+        const getAppInitData = async (embed: tsEmbedInstance.TsEmbed) => {
+            embed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                postMessageToParent(
+                    getIFrameEl().contentWindow,
+                    { type: EmbedEvent.APP_INIT, data: {} },
+                    mockPort,
+                );
+            });
+            let data: any;
+            await executeAfterWait(() => {
+                data = mockPort.postMessage.mock.calls[0][0].data;
+            });
+            return data;
+        };
+
+        test('should send componentOverrides in APP_INIT and keep it out of the iframe URL', async () => {
+            const data = await getAppInitData(new AppEmbed(getRootEl(), defaultViewConfig));
+
+            expect(data.embedParams.componentOverrides).toEqual(componentOverrides);
+            expect(getIFrameEl().src).not.toContain('acme-bundle');
+        });
+
+        test('should keep componentOverrides when SearchEmbed adds its own embedParams', async () => {
+            const visualOverrides = { chart: { legend: { show: true } } };
+            const data = await getAppInitData(new SearchEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                visualOverrides,
+            } as SearchViewConfig));
+
+            expect(data.embedParams).toEqual({
+                componentOverrides,
+                visualOverridesParams: visualOverrides,
+            });
+        });
+    });
+
     describe('Called Embed event status for start and end', () => {
         beforeAll(() => {
             init({

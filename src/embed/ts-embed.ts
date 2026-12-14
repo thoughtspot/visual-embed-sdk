@@ -103,6 +103,7 @@ import { ERROR_MESSAGE } from '../errors';
 import { PreRenderController, resolvePreRenderConfig } from '../pre-render';
 import { getPreauthInfo } from '../utils/sessionInfoService';
 import { HostEventClient } from './hostEventClient/host-event-client';
+import { buildComponentOverridesAppInitData } from './component-overrides-utils';
 import {
     getInterceptInitData,
     handleInterceptEvent,
@@ -750,7 +751,7 @@ export class TsEmbed {
             ...getHostEventsConfig(this.viewConfig),
         };
 
-        return baseInitData;
+        return buildComponentOverridesAppInitData(baseInitData, this.embedConfig, this.viewConfig);
     }
 
     protected async getAppInitData() {

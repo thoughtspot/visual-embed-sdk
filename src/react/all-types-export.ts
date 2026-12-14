@@ -59,6 +59,7 @@ export {
     MessageCallback,
     MessagePayload,
     CustomisationsInterface,
+    ComponentOverridesConfig,
     CustomStyles,
     customCssInterface,
     CustomCssVariables,

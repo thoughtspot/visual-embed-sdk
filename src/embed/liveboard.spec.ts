@@ -2203,6 +2203,20 @@ describe('Liveboard/viz embed tests', () => {
             expect(data.embedParams?.liveboardOverride).toBeUndefined();
         });
 
+        test('should send view config componentOverrides alongside liveboardOverride', async () => {
+            const componentOverrides = {
+                bundleUrl: 'https://cdn.example.com/acme-bundle.js',
+                globalName: 'AcmeBundle',
+                contractVersion: 1,
+            };
+            const data = await getAppInitResponse({
+                liveboardOverride,
+                customizations: { componentOverrides },
+            });
+            expect(data.embedParams.liveboardOverride).toEqual(liveboardOverride);
+            expect(data.embedParams.componentOverrides).toEqual(componentOverrides);
+        });
+
         test('should send liveboardOverride alongside spotterVizConfig', async () => {
             const spotterViz = { brandName: 'MyBrand' };
             const data = await getAppInitResponse({ liveboardOverride, spotterViz });
