@@ -25,7 +25,11 @@ import {
     TriggerResponse,
 } from '../contracts/host-event-contracts';
 import { EmbedEventPayload } from '../contracts/embed-event-payloads';
-import { isMessageFromIframe, postMessageToIframe } from '../utils/transport/iframe-transport';
+import {
+    isMessageFromIframe,
+    postMessageToIframe,
+    sendMessageWithResponse,
+} from '../utils/transport/iframe-transport';
 import { logger } from '../utils/logger';
 import { getAuthenticationToken } from '../authToken';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
@@ -124,6 +128,8 @@ const UPDATE_EMBED_PARAMS_SETTLE_MS = 200;
 // truthy, so null or '' leaves the previous embed's values in place. '&' is
 // truthy and parses to {}.
 const NO_RUNTIME_PARAMS = '&';
+
+const DESTROY_EMBED_MESSAGE = { type: HostEvent.DestroyEmbed, data: {} };
 
 /**
  * Params kept on the iframe `src` when `excludeConfigFromURL` is set. The rest
@@ -1985,33 +1991,74 @@ export class TsEmbed {
         try {
             this.removeFullscreenChangeHandler();
             this.unsubscribeToEvents();
-            this.preRenderController.destroy();
             if (!this.isRendered) {
+                this.preRenderController.destroy();
                 return;
             }
-            if (!getEmbedConfig().waitForCleanupOnDestroy) {
-                this.trigger(HostEvent.DestroyEmbed);
-                this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-            } else {
-                const cleanupTimeout = getEmbedConfig().cleanupTimeout;
-                Promise.race([
-                    this.trigger(HostEvent.DestroyEmbed),
-                    new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
-                ])
-                    .catch((e) => {
-                        logger.log('Error destroying TS Embed', e);
-                    })
-                    .finally(() => {
-                        try {
-                            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-                        } catch (e) {
-                            logger.log('Error removing DOM element on destroy', e);
-                        }
-                    });
+            const { waitForCleanupOnDestroy, cleanupTimeout } = getEmbedConfig();
+            if (!waitForCleanupOnDestroy) {
+                this.postDestroyEmbed();
+                this.removeEmbedFromDom();
+                return;
             }
+            Promise.race([
+                this.postDestroyEmbedAndWait(cleanupTimeout),
+                new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
+            ])
+                .catch((e) => {
+                    logger.log('Error destroying TS Embed', e);
+                })
+                .finally(() => {
+                    try {
+                        this.removeEmbedFromDom();
+                    } catch (e) {
+                        logger.log('Error removing DOM element on destroy', e);
+                    }
+                });
         } catch (e) {
             logger.log('Error destroying TS Embed', e);
         }
+    }
+
+    // Both post synchronously: trigger() only posts after a few awaits, and a
+    // detached iframe has no contentWindow, so the event would be dropped.
+    private postDestroyEmbed(): void {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return;
+        }
+        postMessageToIframe(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            new MessageChannel(),
+        );
+    }
+
+    private postDestroyEmbedAndWait(timeoutMs: number): Promise<unknown> {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return Promise.resolve(null);
+        }
+        return sendMessageWithResponse(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            timeoutMs,
+        );
+    }
+
+    private reportDestroyEmbed(): void {
+        reportHostEvent({
+            hostEvent: HostEvent.DestroyEmbed,
+            payload: {},
+            embedComponentType: this.viewConfig?.embedComponentType,
+        });
+    }
+
+    private removeEmbedFromDom(): void {
+        this.preRenderController.destroy();
+        this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {

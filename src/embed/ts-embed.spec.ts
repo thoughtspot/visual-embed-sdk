@@ -54,6 +54,7 @@ import {
 } from '../test/test-utils';
 import * as config from '../config';
 import * as embedConfig from './embedConfig';
+import * as iframeTransport from '../utils/transport/iframe-transport';
 import * as tsEmbedInstance from './ts-embed';
 import { BOOTSTRAP_URL_PARAMS } from './ts-embed';
 import * as mixpanelInstance from '../mixpanel-service';
@@ -5380,6 +5381,28 @@ describe('Unit test case for ts embed', () => {
             expect(getIFrameEl()).toBeFalsy();
         });
 
+        it('should post DestroyEmbed to a pre-rendered iframe while it is still attached', async () => {
+            const embed = new LiveboardEmbed(getRootEl(), {
+                preRenderId: 'destroyOrder',
+                liveboardId: 'lb',
+            });
+            await embed.preRender();
+            await waitFor(() => !!getIFrameEl());
+            const iframe = getIFrameEl();
+            const postMessageSpy = jest.spyOn(iframe.contentWindow, 'postMessage');
+            let attachedWhenPosted: boolean;
+            postMessageSpy.mockImplementation((message: any) => {
+                if (message?.type === HostEvent.DestroyEmbed) {
+                    attachedWhenPosted = iframe.isConnected;
+                }
+            });
+
+            embed.destroy();
+
+            expect(attachedWhenPosted).toBe(true);
+            expect(getIFrameEl()).toBeFalsy();
+        });
+
         it("Should remove the error message on destroy if it's present", async () => {
             jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(false);
             const appEmbed = new AppEmbed(getRootEl(), {
@@ -5400,7 +5423,7 @@ describe('Unit test case for ts embed', () => {
                 frameParams: { width: '100%', height: '100%' },
             });
 
-            const triggerSpy = jest.spyOn(appEmbed, 'trigger');
+            const triggerSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
             const removeChildSpy = jest.spyOn(Node.prototype, 'removeChild');
 
             appEmbed.destroy();
@@ -5422,7 +5445,9 @@ describe('Unit test case for ts embed', () => {
             });
             await appEmbed.render();
 
-            jest.spyOn(appEmbed, 'trigger').mockRejectedValue(new Error('trigger failed'));
+            jest
+                .spyOn(iframeTransport, 'sendMessageWithResponse')
+                .mockRejectedValue(new Error('trigger failed'));
             const removeChildSpy = jest
                 .spyOn(Node.prototype, 'removeChild')
                 .mockImplementation(() => getRootEl());
@@ -5461,14 +5486,19 @@ describe('Unit test case for ts embed', () => {
                 });
                 await appEmbed.render();
 
-                const triggerSpy = jest.spyOn(appEmbed, 'trigger').mockResolvedValue(null);
+                const triggerSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
                 const removeChildSpy = jest
                     .spyOn(Node.prototype, 'removeChild')
                     .mockImplementation(() => getRootEl());
 
                 appEmbed.destroy();
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
 
@@ -5487,7 +5517,7 @@ describe('Unit test case for ts embed', () => {
                 });
                 await appEmbed.render();
 
-                const triggerSpy = jest.spyOn(appEmbed, 'trigger').mockResolvedValue(null);
+                const triggerSpy = jest.spyOn(iframeTransport, 'sendMessageWithResponse').mockResolvedValue(null);
                 const removeChildSpy = jest
                     .spyOn(Node.prototype, 'removeChild')
                     .mockImplementation(() => getRootEl());
@@ -5495,7 +5525,12 @@ describe('Unit test case for ts embed', () => {
                 appEmbed.destroy();
 
                 // Should be called immediately when config is enabled
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
 
                 // Wait for the timeout to complete
                 await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -5520,7 +5555,7 @@ describe('Unit test case for ts embed', () => {
 
                 // Mock trigger to resolve quickly (before timeout)
                 const triggerSpy = jest
-                    .spyOn(appEmbed, 'trigger')
+                    .spyOn(iframeTransport, 'sendMessageWithResponse')
                     .mockImplementation(
                         () => new Promise((resolve) => setTimeout(() => resolve(null), 100)),
                     );
@@ -5533,7 +5568,12 @@ describe('Unit test case for ts embed', () => {
                 // Wait for the trigger to complete
                 await new Promise((resolve) => setTimeout(resolve, 200));
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
 
@@ -5554,7 +5594,7 @@ describe('Unit test case for ts embed', () => {
 
                 // Mock trigger to take longer than timeout
                 const triggerSpy = jest
-                    .spyOn(appEmbed, 'trigger')
+                    .spyOn(iframeTransport, 'sendMessageWithResponse')
                     .mockImplementation(
                         () => new Promise((resolve) => setTimeout(() => resolve(null), 500)),
                     );
@@ -5567,7 +5607,12 @@ describe('Unit test case for ts embed', () => {
                 // Wait for the timeout to complete
                 await new Promise((resolve) => setTimeout(resolve, 200));
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
         });

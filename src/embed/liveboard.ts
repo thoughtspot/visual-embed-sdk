@@ -1140,6 +1140,9 @@ export class LiveboardEmbed extends V1Embed {
         // instance. React builds a new instance per mount, so an equal config
         // is a hide/show, not a hand-over: there is nothing stale to clear.
         const previous = this.getPreRenderObj<LiveboardEmbed>();
+        if (previous && previous !== this) {
+            previous.fullHeightController?.destroy();
+        }
         const previousRoute = this.isSameEmbedConfig(previous)
             ? undefined
             : previous?.currentLiveboardState;
@@ -1269,6 +1272,21 @@ export class LiveboardEmbed extends V1Embed {
     public destroy() {
         super.destroy();
         this.fullHeightController?.destroy();
+    }
+
+    /**
+     * Hides the pre-rendered Liveboard and stops sending it the visible
+     * region on every host scroll or resize until it is shown again.
+     */
+    public hidePreRender(): void {
+        super.hidePreRender();
+        this.fullHeightController?.destroy();
+    }
+
+    public async showPreRender(): Promise<LiveboardEmbed> {
+        await super.showPreRender();
+        this.postRender();
+        return this;
     }
 
     private postRender() {

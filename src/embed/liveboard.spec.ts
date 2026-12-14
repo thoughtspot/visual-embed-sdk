@@ -3213,6 +3213,62 @@ describe('Liveboard/viz embed tests', () => {
         });
     });
 
+    describe('Lazy loading listeners while pre-rendered', () => {
+        const preRenderId = 'lazyLoadPreRender';
+
+        const renderPreRender = async () => {
+            mockMessageChannel();
+            const embed = new LiveboardEmbed(getRootEl(), {
+                preRenderId,
+                fullHeight: true,
+            } as LiveboardViewConfig);
+            await embed.preRender();
+            await waitFor(() => !!getIFrameEl());
+            return embed;
+        };
+
+        test('should stop the scroll listener when the pre-render is hidden', async () => {
+            const embed = await renderPreRender();
+            await embed.showPreRender();
+            const removeSpy = jest.spyOn(window, 'removeEventListener');
+
+            embed.hidePreRender();
+
+            expect(removeSpy).toHaveBeenCalledWith('scroll', expect.any(Function), true);
+            removeSpy.mockRestore();
+            embed.destroy();
+        });
+
+        test('should restart the scroll listener when the pre-render is shown again', async () => {
+            const embed = await renderPreRender();
+            await embed.showPreRender();
+            embed.hidePreRender();
+            const addSpy = jest.spyOn(window, 'addEventListener');
+
+            await embed.showPreRender();
+
+            expect(addSpy).toHaveBeenCalledWith('scroll', expect.any(Function), true);
+            addSpy.mockRestore();
+            embed.destroy();
+        });
+
+        test('should stop the previous instance listeners when a new instance takes over', async () => {
+            const previous = await renderPreRender();
+            await previous.showPreRender();
+            const previousStop = jest.spyOn((previous as any).fullHeightController, 'destroy');
+
+            const next = new LiveboardEmbed(getRootEl(), {
+                preRenderId,
+                fullHeight: true,
+                liveboardId: 'nextLiveboard',
+            } as LiveboardViewConfig);
+            await next.showPreRender();
+
+            expect(previousStop).toHaveBeenCalled();
+            next.destroy();
+        });
+    });
+
     describe('Host events for liveborad', () => {
         test('Host event with empty param', async () => {
             const mockProcessTrigger = jest.spyOn(tsEmbed.TsEmbed.prototype, 'trigger');
