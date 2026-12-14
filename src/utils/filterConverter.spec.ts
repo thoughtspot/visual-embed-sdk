@@ -619,6 +619,91 @@ describe('convertFilterChangedToUpdateFiltersPayload', () => {
             });
         });
     });
+    describe('values UpdateFilters accepts back', () => {
+        const numericFilterPayload = (dataType: string | undefined, keys: (string | number)[]): FilterChangedPayload => ({
+            liveboardFilters: [
+                {
+                    columnInfo: { name: 'revenue', dataType },
+                    filters: [
+                        { filterContent: [{ filterType: 'GE', value: keys.map((key) => ({ key })) }] },
+                    ],
+                },
+            ],
+        });
+
+        test.each([
+            ['INT64', ['3', ' 42 ', 7], [3, 42, 7]],
+            ['INT32', ['-1'], [-1]],
+            ['DOUBLE', ['2.5'], [2.5]],
+            ['FLOAT', ['1e3'], [1000]],
+        ])('sends %s values as numbers', (dataType, keys, expected) => {
+            expect(convertFilterChangedToUpdateFiltersPayload(numericFilterPayload(dataType, keys))).toEqual({
+                filters: [{ columnName: 'revenue', operator: 'GE', values: expected }],
+            });
+        });
+
+        test('keeps a non-numeric key such as {null} on a numeric column as-is', () => {
+            const payload = numericFilterPayload('INT64', ['{null}', '5']);
+            expect(convertFilterChangedToUpdateFiltersPayload(payload).filters[0].values).toEqual(['{null}', 5]);
+        });
+
+        test.each([['CHAR'], [undefined]])(
+            'keeps numeric-looking strings as strings when dataType is %p',
+            (dataType) => {
+                const payload = numericFilterPayload(dataType, ['00501', '3']);
+                expect(convertFilterChangedToUpdateFiltersPayload(payload).filters[0].values)
+                    .toEqual(['00501', '3']);
+            },
+        );
+
+        test('emits a date filter once, from dateFilterContent, ignoring its untyped filterContent copy', () => {
+            const payload: FilterChangedPayload = {
+                liveboardFilters: [
+                    {
+                        columnInfo: { name: 'commit date', dataType: 'DATE' },
+                        filters: [
+                            {
+                                dateFilterContent: [
+                                    {
+                                        negate: false,
+                                        dateFilter: {
+                                            type: 'EXACT_DATE_RANGE',
+                                            op: 'BW_INC',
+                                            datePeriod: 'DAY',
+                                            dateRange: { lowEpoch: '757411200', highEpoch: '883555200' },
+                                            includeCurrentPeriod: false,
+                                        },
+                                    },
+                                ],
+                                filterContent: [
+                                    {
+                                        filterType: 'BW_INC_MIN',
+                                        negate: false,
+                                        value: [{ key: '757411200' }, { key: '883641600' }],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            };
+
+            const result = convertFilterChangedToUpdateFiltersPayload(payload);
+
+            expect(result).toEqual({
+                filters: [{
+                    columnName: 'commit date',
+                    operator: 'BW_INC',
+                    values: [757411200, 883555200],
+                    type: 'EXACT_DATE_RANGE',
+                    datePeriod: 'DAY',
+                    includeCurrentPeriod: false,
+                }],
+            });
+            expect(isValidUpdateFiltersPayload(result)).toBe(true);
+        });
+    });
+
     // A runtime filter needs no reshaping, but it still arrives as JSON. One
     // malformed entry fails isValidUpdateFiltersPayload for the WHOLE filters
     // array, which would take every other converted filter down with it.
