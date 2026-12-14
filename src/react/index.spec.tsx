@@ -232,22 +232,22 @@ describe('React Components', () => {
         });
 
         it.each([
-            ['LiveboardEmbed with no sizing props', () => <LiveboardEmbed liveboardId="abcd" />, '100%'],
-            ['LiveboardEmbed with a style height', () => <LiveboardEmbed liveboardId="abcd" style={{ height: '600px' }} />, '600px'],
-            ['LiveboardEmbed with a className without a height', () => <LiveboardEmbed liveboardId="abcd" className="host-class" />, ''],
-            ['LiveboardEmbed with frameParams.height', () => <LiveboardEmbed liveboardId="abcd" frameParams={{ height: '800px' }} />, ''],
-            ['LiveboardEmbed with fullHeight', () => <LiveboardEmbed liveboardId="abcd" fullHeight />, ''],
-            ['SearchBarEmbed', () => <SearchBarEmbed />, ''],
+            ['LiveboardEmbed with no sizing props', () => <LiveboardEmbed liveboardId="abcd" />, 'contents'],
+            ['LiveboardEmbed with frameParams.height', () => <LiveboardEmbed liveboardId="abcd" frameParams={{ height: '800px' }} />, 'contents'],
+            ['SearchBarEmbed', () => <SearchBarEmbed />, 'contents'],
             ['ConversationMessage via SpotterMessage', () => <SpotterMessage message={{
                 sessionId: 'session123', genNo: 1, acSessionId: 'acSession123', acGenNo: 2,
                 worksheetId: 'worksheet123', convId: 'conv123', messageId: 'message123',
-            }} />, ''],
-        ])('Should size the container div for %s', async (_label, renderElement, expectedHeight) => {
+            }} />, 'contents'],
+            ['LiveboardEmbed with a style', () => <LiveboardEmbed liveboardId="abcd" style={{ height: '600px' }} />, ''],
+            ['LiveboardEmbed with a className', () => <LiveboardEmbed liveboardId="abcd" className="host-class" />, ''],
+            ['LiveboardEmbed with fullHeight', () => <LiveboardEmbed liveboardId="abcd" fullHeight />, ''],
+        ])('Should set the container display for %s', async (_label, renderElement, expectedDisplay) => {
             const { getByTestId } = render(renderElement());
 
             await waitFor(() => getByTestId('tsEmbed'));
 
-            expect(getByTestId('tsEmbed').style.height).toBe(expectedHeight);
+            expect(getByTestId('tsEmbed').style.display).toBe(expectedDisplay);
         });
     });
 
@@ -448,9 +448,9 @@ describe('React Components', () => {
 
                 expect(showPreRenderSpy).toHaveBeenCalledTimes(1);
                 expect(renderSpy).not.toHaveBeenCalled();
-                // The pre-rendered frame is sized from this wrapper, so it
-                // must fill the host container like a normal LiveboardEmbed.
-                expect(getByTestId('tsEmbed').style.height).toBe('100%');
+                // The pre-render placeholder goes in this wrapper, so it must
+                // size against the host container like a normal embed.
+                expect(getByTestId('tsEmbed').style.display).toBe('contents');
 
                 unmount();
 

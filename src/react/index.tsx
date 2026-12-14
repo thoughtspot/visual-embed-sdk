@@ -98,19 +98,14 @@ const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V exte
             }, [viewConfig, listeners]);
 
             const preRenderStyles = isPreRenderedComponent ? { display: 'none' } : {};
-            // The iframe defaults to height: 100%, which only resolves when
-            // this wrapper has a height. Fill the host's container only for a
-            // LiveboardEmbed that nothing else sizes: a className (host CSS), a
-            // frameParams.height, or fullHeight (the iframe grows to its
-            // content, so a fixed wrapper would let later content overlap it).
-            const { frameParams, fullHeight } = viewConfig as {
-                frameParams?: { height?: number | string };
-                fullHeight?: boolean;
-            };
-            const isLiveboardEmbed = (EmbedConstructor as typeof TsEmbed) === _LiveboardEmbed;
-            const shouldFillContainer = isLiveboardEmbed
-                && !className && !frameParams?.height && !fullHeight;
-            const defaultContainerStyles = shouldFillContainer ? { height: '100%' } : {};
+            // The iframe defaults to height: 100% of its parent. With no host
+            // sizing, display: contents drops this wrapper's box so the iframe
+            // sizes against the host's container, as with the plain JS SDK.
+            // fullHeight keeps the box: it observes the iframe's parent.
+            const { fullHeight } = viewConfig as { fullHeight?: boolean };
+            const defaultContainerStyles = !className && !style && !fullHeight
+                ? { display: 'contents' }
+                : {};
 
             // We dont add any component for preRenderedComponent
             if (isPreRenderedComponent) return <></>;
