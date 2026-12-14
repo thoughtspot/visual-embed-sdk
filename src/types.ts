@@ -1925,8 +1925,7 @@ export interface AnswerEditIds {
     /** Conversation the answer belongs to. */
     convId: string;
     /**
-     * Conversation message holding the answer. Missing for a SpotterX answer, which has
-     * none.
+     * Conversation message holding the answer. Missing when the answer has none.
      */
     messageId?: string;
     /** Answer session. */
@@ -1948,7 +1947,7 @@ export interface MCPAnswerEditDetail {
     iframe: HTMLIFrameElement;
     /** Conversation the answer belongs to. */
     convId: string;
-    /** Conversation message the answer belongs to. Missing for a SpotterX answer. */
+    /** Conversation message the answer belongs to. Missing when the answer has none. */
     messageId?: string;
     /** The answer as it was when the user clicked Edit. */
     answer: AnswerEditIds;

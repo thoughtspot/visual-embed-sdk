@@ -578,7 +578,7 @@ function readEditIds(data: any): AnswerEditIds | null {
     const acGenNo = toGenNo(data.acGenNo);
     return {
         convId: data.convId,
-        // A SpotterX answer has no conversation message.
+        // Not every answer has a conversation message.
         messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
         sessionId: data.sessionId,
         genNo,

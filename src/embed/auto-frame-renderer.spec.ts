@@ -1815,7 +1815,7 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(query.has('acGenNo')).toBe(false);
         });
 
-        test('opens the editor for a SpotterX answer, which has no message', async () => {
+        test('opens the editor for an answer that has no message', async () => {
             const onEditStart = jest.fn();
             await renderAnswer({ answerEditContainer: '#answer-editor', onEditStart });
             await clickEdit({ ...EDIT_DATA, messageId: undefined });
