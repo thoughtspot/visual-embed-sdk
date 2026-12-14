@@ -398,6 +398,221 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
+    describe('GetEmbedContext event', () => {
+        test('responds with the raw configs and an empty authToken when not cookieless', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.Basic,
+                username: 'tsuser',
+                password: 'tspass',
+                customizations: customisations,
+            });
+            const viewConfig: any = {
+                liveboardId,
+                frameParams: { width: 100 },
+            };
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), viewConfig);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedContext,
+                    data: {
+                        // No CONFIG_DEFAULTS merged in, and no auth info.
+                        initConfig: {
+                            thoughtSpotHost: 'tshost',
+                            customizations: customisations,
+                        },
+                        // No excludeRuntimeFiltersfromURL default.
+                        viewConfig: {
+                            liveboardId,
+                            frameParams: { width: 100 },
+                            embedComponentType: 'LiveboardEmbed',
+                        },
+                        // Not cookieless, so no token.
+                        authToken: '',
+                    },
+                });
+            });
+        });
+
+        test('sends the current auth token for TrustedAuthTokenCookieless', async () => {
+            jest.spyOn(authService, 'verifyTokenService').mockResolvedValue(true);
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('test_auth_token_gec'),
+            });
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), { liveboardId } as any);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedContext,
+                    data: {
+                        // getAuthToken stays stripped from the config itself.
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'test_auth_token_gec',
+                    },
+                });
+            });
+        });
+    });
+
+    describe('EmbedContext push on iframe load', () => {
+        const pushedContexts = (postMessage: jest.SpyInstance) => postMessage.mock.calls
+            .filter(([message]) => message?.type === HostEvent.EmbedContext)
+            .map(([message]) => message.data);
+
+        // Renders the embed, then fires the iframe load event, which is
+        // when the SDK sends the embed context.
+        const renderAndLoad = async (embed: tsEmbedInstance.TsEmbed) => {
+            embed.render();
+            let iframe: HTMLIFrameElement;
+            await executeAfterWait(() => {
+                iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+            });
+            const postMessage = spy(iframe.contentWindow, 'postMessage');
+            iframe.dispatchEvent(new Event('load'));
+            return { iframe, postMessage };
+        };
+
+        // Undone after each test, so nothing leaks into later suites. A method
+        // another suite already mocks keeps its mock, with its implementation
+        // put back; only spies created here are restored.
+        let cleanups: (() => void)[] = [];
+        const spy = (object: any, method: string): jest.SpyInstance => {
+            if (jest.isMockFunction(object[method])) {
+                const mock = object[method] as jest.Mock;
+                const implementation = mock.getMockImplementation();
+                cleanups.push(() => mock.mockImplementation(implementation));
+                return mock as unknown as jest.SpyInstance;
+            }
+            const instance = jest.spyOn(object, method);
+            cleanups.push(() => instance.mockRestore());
+            return instance;
+        };
+
+        beforeEach(() => {
+            resetCachedAuthToken();
+            spy(authService, 'verifyTokenService').mockResolvedValue(true);
+        });
+
+        afterEach(() => {
+            cleanups.forEach((cleanup) => cleanup());
+            cleanups = [];
+        });
+
+        test('sends the cookieless token, without getAuthToken in initConfig', async () => {
+            const getAuthToken = jest.fn().mockResolvedValue('cookieless_push_token');
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken,
+            });
+            const uploadMixpanelEvent = spy(mixpanelInstance, 'uploadMixpanelEvent');
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    {
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'cookieless_push_token',
+                    },
+                ]);
+            });
+            expect(postMessage).toHaveBeenCalledWith(
+                expect.objectContaining({ type: HostEvent.EmbedContext }),
+                'http://tshost',
+                [],
+            );
+            expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
+            // Sent by the SDK, not the developer, so not reported as a trigger.
+            expect(uploadMixpanelEvent).not.toHaveBeenCalledWith(
+                `${MIXPANEL_EVENT.VISUAL_SDK_TRIGGER}-${HostEvent.EmbedContext}`,
+                expect.anything(),
+            );
+        });
+
+        test.each([
+            {
+                name: 'LiveboardEmbed',
+                create: () => new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            },
+            { name: 'AppEmbed', create: () => new AppEmbed(getRootEl(), {} as any) },
+        ])('$name sets the embedContext URL flag', async ({ create }) => {
+            init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
+            create().render();
+
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+                expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
+            });
+        });
+
+        test('sets no URL flag and sends nothing with disableEmbedContext', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                disableEmbedContext: true,
+            });
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toHaveLength(0);
+            });
+            expect(new URL(iframe.src).searchParams.has(Param.EmbedContext)).toBe(false);
+        });
+
+        test('still sends the context with an empty token when getting the token fails', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('unused_token'),
+            });
+            spy(authToken, 'getAuthenticationToken').mockRejectedValue(
+                new Error('token service down'),
+            );
+            const loggerError = spy(logger, 'error').mockImplementation(() => undefined);
+            const { postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    expect.objectContaining({ authToken: '' }),
+                ]);
+            });
+            expect(loggerError).toHaveBeenCalledWith(
+                'EmbedContext: failed to get auth token, Error : token service down',
+            );
+        });
+    });
+
     describe('Called Embed event status for start and end', () => {
         beforeAll(() => {
             init({
@@ -1511,6 +1726,25 @@ describe('Unit test case for ts embed', () => {
                     undefined,
                 );
             });
+        });
+
+        test('sends EmbedContext and sets its URL flag for SearchEmbed', async () => {
+            const { iFrame } = await setup(true);
+
+            await executeAfterWait(() => {
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.InfoSuccess,
+                    'http://tshost',
+                    expect.anything(),
+                    undefined,
+                );
+            });
+            const pushed = iFrame.contentWindow.postMessage.mock.calls.filter(
+                ([message]: any[]) => message?.type === HostEvent.EmbedContext,
+            );
+            expect(pushed).toHaveLength(1);
+            expect(new URL(iFrame.src).searchParams.get(Param.EmbedContext)).toBe('true');
         });
 
         test('should not call InfoSuccess Event if overrideOrgId is true', async () => {

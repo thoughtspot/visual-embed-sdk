@@ -208,6 +208,44 @@ export interface LiveboardViewConfig
      */
     personalizedViewId?: string;
     /**
+     * The `shareId` of a shareable Liveboard link to open. The Liveboard
+     * loads with the changes saved under it, such as filter and Parameter
+     * values. The saved Liveboard is not changed.
+     *
+     * Use it on the page that your link format under **Develop** > **Links**
+     * points to. When a user copies a link with **Include my current
+     * changes in this link** checked, or you create one with
+     * {@link HostEvent.CreateShareableLink}, ThoughtSpot adds the `tab_id`,
+     * `view_id` and `share_id` query parameters where the format has the
+     * `{ts-query-params}` slot. A parameter is left out when it has no
+     * value. Read them from your page URL and pass them as `activeTabId`,
+     * `personalizedViewId` and `shareId`.
+     *
+     * The changes are applied when the Liveboard loads. To open a link for
+     * the Liveboard the embed already shows, create the embed again.
+     *
+     * If the link can't be applied, for example because it has expired, was
+     * deleted or is for another Liveboard, the Liveboard opens without the
+     * changes and {@link EmbedEvent.Error} is emitted with the `code`
+     * {@link EmbedErrorCodes.SHAREABLE_LINK_NOT_APPLIED}. Requires shareable
+     * Liveboard links (`isLiveboardAdHocSharingEnabled`); when they are
+     * off, `shareId` is ignored.
+     *
+     * Supported embed types: `LiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const params = new URLSearchParams(window.location.search);
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    liveboardId: 'liveboard-guid',
+     *    activeTabId: params.get('tab_id') || undefined,
+     *    personalizedViewId: params.get('view_id') || undefined,
+     *    shareId: params.get('share_id') || undefined,
+     * })
+     * ```
+     */
+    shareId?: string;
+    /**
      * Show or hide the tab panel of the embedded Liveboard.
      *
      * Supported embed types: `LiveboardEmbed`
@@ -955,6 +993,7 @@ export class LiveboardEmbed extends V1Embed {
         vizId: string,
         activeTabId: string,
         personalizedViewId?: string,
+        shareId?: string,
     ) {
         // Extract view from liveboardId if passed along with it (legacy
         // approach)
@@ -985,6 +1024,12 @@ export class LiveboardEmbed extends V1Embed {
         if (effectiveViewId) {
             additionalParams.view = effectiveViewId;
         }
+        // A shareable link carries the state of a whole Liveboard, so it is
+        // not sent for a single visualization. `share_id` is the app's own
+        // URL key for it.
+        if (shareId && !vizId) {
+            additionalParams.share_id = shareId;
+        }
         const tsPostHashParams = this.getThoughtSpotPostUrlParams(additionalParams);
         suffix = `${suffix}${tsPostHashParams}`;
         return suffix;
@@ -995,7 +1040,9 @@ export class LiveboardEmbed extends V1Embed {
      * to be loaded within the iFrame.
      */
     private getIFrameSrc(): string {
-        const { vizId, activeTabId, personalizedViewId } = this.viewConfig;
+        const {
+            vizId, activeTabId, personalizedViewId, shareId,
+        } = this.viewConfig;
         const liveboardId = this.viewConfig.liveboardId ?? this.viewConfig.pinboardId;
 
         if (!liveboardId) {
@@ -1012,6 +1059,7 @@ export class LiveboardEmbed extends V1Embed {
             vizId,
             activeTabId,
             personalizedViewId,
+            shareId,
         )}`;
     }
 
@@ -1118,6 +1166,7 @@ export class LiveboardEmbed extends V1Embed {
                 this.viewConfig.vizId,
                 this.viewConfig.activeTabId,
                 this.viewConfig.personalizedViewId,
+                this.viewConfig.shareId,
             );
             this.currentLiveboardState = {
                 liveboardId: this.viewConfig.liveboardId,
@@ -1147,8 +1196,11 @@ export class LiveboardEmbed extends V1Embed {
     private isAlreadyOnSameRoute(previousRoute?: LiveboardEmbed['currentLiveboardState']): boolean {
         if (!previousRoute?.liveboardId) return false;
         const {
-            liveboardId, vizId, activeTabId, personalizedViewId,
+            liveboardId, vizId, activeTabId, personalizedViewId, shareId,
         } = this.viewConfig;
+        // A share id is applied only when its Liveboard loads, so any route on
+        // that Liveboard has to be left first. It is not sent with a vizId.
+        if (shareId && !vizId) return previousRoute.liveboardId === liveboardId;
         return previousRoute.liveboardId === liveboardId
             && previousRoute.vizId === vizId
             && previousRoute.activeTabId === activeTabId
@@ -1244,12 +1296,20 @@ export class LiveboardEmbed extends V1Embed {
         vizId?: string,
         activeTabId?: string,
         personalizedViewId?: string,
+        shareId?: string,
     ) {
-        const path = this.getIframeSuffixSrc(liveboardId, vizId, activeTabId, personalizedViewId);
+        const path = this.getIframeSuffixSrc(
+            liveboardId,
+            vizId,
+            activeTabId,
+            personalizedViewId,
+            shareId,
+        );
         this.viewConfig.liveboardId = liveboardId;
         this.viewConfig.activeTabId = activeTabId;
         this.viewConfig.vizId = vizId;
         this.viewConfig.personalizedViewId = personalizedViewId;
+        this.viewConfig.shareId = shareId;
         if (this.isRendered) {
             this.trigger(HostEvent.Navigate, path.substring(1));
         } else if (this.getPreRenderConfig().id) {

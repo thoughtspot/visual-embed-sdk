@@ -11,6 +11,7 @@ import {
     RuntimeFilterOp,
     RuntimeParameter,
 } from '../types';
+import { CustomCssVariables } from '../css-variables';
 import { ApplicabilityLevel } from '../contracts/ui-passthrough-contracts';
 
 const customerFilters: RuntimeFilter[] = [
@@ -206,6 +207,23 @@ describe('summarizeCustomizationsForTelemetry', () => {
         expect(props.stringKeys).toEqual(['Liveboards']);
         expect(props.customCSSUrl).toBe('https://cdn.example.com/theme.css');
         expect(props.iconSpriteUrl).toBe('https://cdn.example.com/embed-icons.svg');
+    });
+
+    test('accepts the menu separator variable under its documented and its deprecated name', () => {
+        // Both spellings type-check: the documented one is new (SCAL-355692),
+        // the misspelled one stays for hosts that followed the old sample CSS.
+        const variables: CustomCssVariables = {
+            '--ts-var-menu-separator-background': '#d9d9d9',
+            '--ts-var-menu-seperator-background': '#d9d9d9',
+        };
+        const props = summarizeCustomizationsForTelemetry(embedConfig, {
+            customizations: { style: { customCSS: { variables } } },
+        });
+
+        expect(props.cssVariableKeys).toEqual([
+            '--ts-var-menu-separator-background',
+            '--ts-var-menu-seperator-background',
+        ]);
     });
 
     test('reports empty keys and no file URLs when nothing is customized', () => {

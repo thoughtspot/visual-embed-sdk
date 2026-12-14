@@ -717,6 +717,16 @@ export interface EmbedConfig {
     disablePreauthCache?: boolean;
 
     /**
+     * Stops the SDK from sending the embed context to the ThoughtSpot app when
+     * the iframe loads, and from adding the `embedContext` flag to the iframe URL.
+     * Without the flag, the app does not wait for the embed context.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     */
+    disableEmbedContext?: boolean;
+
+    /**
      * Disable fullscreen presentation mode functionality. When enabled, prevents entering
      * and exiting fullscreen mode for embedded visualizations during presentations.
      * @version SDK: 1.40.0 | ThoughtSpot: 10.11.0.cl
@@ -2387,10 +2397,11 @@ export interface LiveboardAppEmbedViewConfig {
      * Liveboard in view mode saves the changes the user has made, such as
      * filter and Parameter values, and the link restores those changes for
      * the person who opens it. If this flag is not set, the embed follows the
-     * setting on your ThoughtSpot instance, which is off by default.
+     * setting on your ThoughtSpot instance, which is off by default. To open
+     * these links in your own page, see {@link LiveboardViewConfig.shareId}.
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
@@ -3240,7 +3251,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppRenderedData}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
@@ -3264,7 +3275,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppReadyData}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
@@ -3287,7 +3298,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppRuntimeFiltersChangedPayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * embed.on(EmbedEvent.DataAppRuntimeFiltersChanged, (payload) => {
@@ -3306,7 +3317,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppRuntimeParametersChangedPayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * embed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
@@ -3323,7 +3334,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppControlsChangedPayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * embed.on(EmbedEvent.DataAppControlsChanged, (payload) => {
@@ -3696,6 +3707,18 @@ export enum EmbedEvent {
      */
     APP_INIT = 'appInit',
     /**
+     * Internal event the ThoughtSpot app sends to request the embed's
+     * context. The SDK responds with `{ initConfig, viewConfig, authToken }`:
+     * the config passed to `init()` and the view config passed to the embed
+     * constructor, both as the developer wrote them, before defaults are
+     * merged in. The top-level auth keys (`authType`, `username`, `password`,
+     * `authToken`, `getAuthToken`) are removed from both configs. `authToken`
+     * is the current auth token for `AuthType.TrustedAuthTokenCookieless`,
+     * and an empty string for every other auth type.
+     * @hidden
+     */
+    GetEmbedContext = 'getEmbedContext',
+    /**
      * Internal event the ThoughtSpot app sends to request the config the
      * embed was created with. The SDK responds with
      * `{ initConfig, viewConfig }`: the config passed to `init()` and the
@@ -4060,9 +4083,13 @@ export enum EmbedEvent {
      * {@link HostEvent.CreateShareableLink} does not emit it.
      *
      * The `link` is your own link to the Liveboard where you have set one up
-     * under **Develop** > **Links**, with the `share_id` query parameter where
-     * its template has the `{ts-query-params}` slot; otherwise it is the
-     * ThoughtSpot link. Requires shareable Liveboard links
+     * under **Develop** > **Links**, with the `tab_id`, `view_id` and
+     * `share_id` query parameters where its format has the
+     * `{ts-query-params}` slot; otherwise it is the ThoughtSpot link. Pass
+     * them to `LiveboardEmbed` as `activeTabId`, `personalizedViewId` and
+     * `shareId` to open the link in your page. `tabId` and `viewId` are the
+     * tab and Personalized View the link opens on, and are empty when there
+     * is none. Requires shareable Liveboard links
      * (`isLiveboardAdHocSharingEnabled`).
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
@@ -4072,10 +4099,12 @@ export enum EmbedEvent {
      * liveboardEmbed.on(EmbedEvent.ShareableLinkCreated, (payload) => {
      *   console.log(payload.data.liveboardId);
      *   console.log(payload.data.shareId);
+     *   console.log(payload.data.tabId);
+     *   console.log(payload.data.viewId);
      *   console.log(payload.data.link);
      * })
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     ShareableLinkCreated = 'shareableLinkCreated',
     /**
@@ -4898,7 +4927,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppTilePayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * dataAppEmbed.on(EmbedEvent.TileClick, (payload) => {
@@ -4915,7 +4944,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppTilePayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * dataAppEmbed.on(EmbedEvent.TileLoad, (payload) => {
@@ -4933,7 +4962,7 @@ export enum EmbedEvent {
      * Payload: {@link DataAppTileErrorPayload}.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * dataAppEmbed.on(EmbedEvent.TileError, (payload) => {
@@ -7254,7 +7283,7 @@ export enum HostEvent {
      *     .trigger(HostEvent.SavePersonalizedView, { name: 'Cardiology' })
      *     .then(({ viewId }) => console.log('Saved view', viewId));
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     SavePersonalizedView = 'SavePersonalizedView',
     /**
@@ -7279,7 +7308,7 @@ export enum HostEvent {
      *     name: 'Cardiology 2026',
      * })
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     RenamePersonalizedView = 'RenamePersonalizedView',
     /**
@@ -7291,10 +7320,13 @@ export enum HostEvent {
      * **Copy link** or that option. It copies nothing to the clipboard and
      * emits no embed event.
      *
-     * The promise returned by `trigger` resolves with `{ shareId, link }`.
-     * When nothing on the Liveboard differs from its saved state, `shareId` is
-     * an empty string and `link` is the plain link to the Liveboard. The
-     * `link` is built as for {@link EmbedEvent.ShareableLinkCreated}.
+     * The promise returned by `trigger` resolves with
+     * `{ shareId, link, tabId, viewId }`. `tabId` and `viewId` are the tab
+     * and Personalized View the link opens on, and are empty when there is
+     * none. When nothing on the Liveboard differs from its saved state,
+     * `shareId`, `tabId` and `viewId` are empty strings and `link` is the
+     * plain link to the Liveboard. The `link` is built as for
+     * {@link EmbedEvent.ShareableLinkCreated}.
      *
      * The promise rejects with the reason when the link can't be created:
      * shareable Liveboard links are off (`isLiveboardAdHocSharingEnabled`),
@@ -7307,11 +7339,11 @@ export enum HostEvent {
      * Response: {@link CreateShareableLinkResponse}.
      * @example
      * ```js
-     * const { shareId, link } = await liveboardEmbed.trigger(
+     * const { shareId, link, tabId, viewId } = await liveboardEmbed.trigger(
      *     HostEvent.CreateShareableLink,
      * );
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     CreateShareableLink = 'CreateShareableLink',
     /**
@@ -7323,6 +7355,15 @@ export enum HostEvent {
      * @version SDK: 1.36.0 | ThoughtSpot: 10.6.0.cl
      */
     InfoSuccess = 'InfoSuccess',
+    /**
+     * @hidden
+     * Sends the embed's context to the ThoughtSpot app when the iframe loads,
+     * without the app asking for it. The payload is the same as the reply to
+     * {@link EmbedEvent.GetEmbedContext}: `{ initConfig, viewConfig, authToken }`.
+     * The SDK also sets the `embedContext` URL flag so the app knows to wait
+     * for it. Turned off with `disableEmbedContext` in the embed config.
+     */
+    EmbedContext = 'EmbedContext',
     /**
      * Save an Answer, the same as the save action.
      * To programmatically save an answer without opening the
@@ -7508,7 +7549,7 @@ export enum HostEvent {
      *     vizId: '730496d6-6903-4601-937e-2c691821af3c',
      * });
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     SpotterViewExplanation = 'spotterViewExplanation',
     /**
@@ -7876,7 +7917,7 @@ export enum HostEvent {
      *
      * When the App refuses a value, for example because the control ID is
      * unknown, {@link EmbedEvent.Error} is emitted with the `errorType` `API`.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `controls`: **Required.** The controls to set, each as `{ id, value }`.
      * Payload: {@link UpdateDataAppControlsRequest}.
@@ -7916,7 +7957,7 @@ export enum HostEvent {
      * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
      * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
      * the same `message`.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `name`: **Required.** The name to show in the App header.
      * Payload: {@link UpdateDataAppNameRequest}.
@@ -8114,6 +8155,7 @@ export enum Param {
     IsForceRedirect = 'isForceRedirect',
     DataSourceId = 'dataSourceId',
     preAuthCache = 'preAuthCache',
+    EmbedContext = 'embedContext',
     ShowSpotterLimitations = 'showSpotterLimitations',
     CoverAndFilterOptionInPDF = 'arePdfCoverFilterPageCheckboxesEnabled',
     PrimaryAction = 'primaryAction',
@@ -10320,7 +10362,7 @@ export enum Action {
      * The panel only exists when the host opts in with
      * `spotterExperienceVersion`. This action controls its visibility; it does
      * not turn Spotter on.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * hiddenActions: [Action.SpotterOnDataApp]
@@ -10890,7 +10932,7 @@ export enum Action {
      * {@link Action.CopyLink} hides or disables it too. Hiding or disabling
      * only this action keeps **Copy link**, which then copies the plain link.
      * A `visibleActions` list must include this action to show the option.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * {
@@ -11390,9 +11432,17 @@ export enum EmbedErrorCodes {
      * The changes on the Liveboard could not be saved, so no link that
      * carries them was created. Sent when
      * {@link HostEvent.CreateShareableLink} fails.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
      */
     SHAREABLE_LINK_CREATE_FAILED = 'SHAREABLE_LINK_CREATE_FAILED',
+
+    /**
+     * The shareable Liveboard link passed in `shareId` could not be applied:
+     * it has expired, was deleted, is for another Liveboard or is not a valid
+     * share ID. The Liveboard opened without the shared changes.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SHAREABLE_LINK_NOT_APPLIED = 'SHAREABLE_LINK_NOT_APPLIED',
 }
 
 /**
@@ -11528,7 +11578,7 @@ export enum ContextType {
     Other = 'other',
     /**
      * The App open in `DataAppEmbed`.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
      */
     DataApp = 'dataApp',
 }

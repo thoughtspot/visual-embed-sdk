@@ -356,11 +356,13 @@ describe('Liveboard/viz embed tests', () => {
             EmbedEvent.ShareableLinkCreated,
             HostEvent.CreateShareableLink,
             EmbedErrorCodes.SHAREABLE_LINK_CREATE_FAILED,
+            EmbedErrorCodes.SHAREABLE_LINK_NOT_APPLIED,
         ]).toEqual([
             'includeCurrentChangesInLink',
             'shareableLinkCreated',
             'CreateShareableLink',
             'SHAREABLE_LINK_CREATE_FAILED',
+            'SHAREABLE_LINK_NOT_APPLIED',
         ]);
 
         const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
@@ -1639,6 +1641,138 @@ describe('Liveboard/viz embed tests', () => {
         });
     });
 
+    describe('shareId', () => {
+        const shareId = 'share-789-guid';
+        const personalizedViewId = 'view-456-guid';
+
+        test('should add share_id after the view to the iframe path', async () => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+                activeTabId,
+                personalizedViewId,
+                shareId,
+            } as LiveboardViewConfig);
+            liveboardEmbed.render();
+            await executeAfterWait(() => {
+                expect(getIFrameSrc()).toMatch(
+                    new RegExp(
+                        `#/embed/viz/${liveboardId}/tab/${activeTabId}\\?view=${personalizedViewId}&share_id=${shareId}$`,
+                    ),
+                );
+            });
+        });
+
+        test.each([
+            ['without a tab', undefined, `#/embed/viz/${liveboardId}/${vizId}$`],
+            ['with a tab', activeTabId, `#/embed/viz/${liveboardId}/tab/${activeTabId}/${vizId}$`],
+        ])('should not add share_id for a single visualization %s', async (_, tabId, path) => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+                vizId,
+                activeTabId: tabId,
+                shareId,
+            } as LiveboardViewConfig);
+            liveboardEmbed.render();
+            await executeAfterWait(() => {
+                expect(getIFrameSrc()).toMatch(new RegExp(path));
+            });
+        });
+
+        test('should add share_id after a view passed in liveboardId', async () => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId: `${liveboardId}?view=${personalizedViewId}`,
+                shareId,
+            } as LiveboardViewConfig);
+            liveboardEmbed.render();
+            await executeAfterWait(() => {
+                expect(getIFrameSrc()).toMatch(
+                    new RegExp(
+                        `#/embed/viz/${liveboardId}\\?view=${personalizedViewId}&share_id=${shareId}$`,
+                    ),
+                );
+            });
+        });
+
+        test('should not add share_id when shareId is not set', async () => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+            } as LiveboardViewConfig);
+            liveboardEmbed.render();
+            await executeAfterWait(() => {
+                expect(getIFrameSrc()).not.toContain('share_id=');
+            });
+        });
+
+        test('navigateToLiveboard should send the share id, and drop it on the next navigation', async () => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+            } as LiveboardViewConfig);
+            await liveboardEmbed.render();
+            const mockProcessTrigger = jest.spyOn(liveboardEmbed, 'trigger');
+            await executeAfterWait(() => {
+                liveboardEmbed.navigateToLiveboard(
+                    'shared-liveboard-id',
+                    undefined,
+                    activeTabId,
+                    undefined,
+                    shareId,
+                );
+                expect(mockProcessTrigger).toHaveBeenLastCalledWith(
+                    HostEvent.Navigate,
+                    `embed/viz/shared-liveboard-id/tab/${activeTabId}?share_id=${shareId}`,
+                );
+
+                liveboardEmbed.navigateToLiveboard('next-liveboard-id');
+                expect(mockProcessTrigger).toHaveBeenLastCalledWith(
+                    HostEvent.Navigate,
+                    'embed/viz/next-liveboard-id',
+                );
+            });
+        });
+
+        test('navigateToLiveboard before the first render should not keep the configured share id', async () => {
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+                shareId,
+            } as LiveboardViewConfig);
+            // Not rendered yet, so this renders with the updated config: the
+            // share id belongs to the first Liveboard only.
+            liveboardEmbed.navigateToLiveboard('next-liveboard-id');
+            await executeAfterWait(() => {
+                expect(getIFrameSrc()).toContain('#/embed/viz/next-liveboard-id');
+                expect(getIFrameSrc()).not.toContain('share_id=');
+            });
+        });
+
+        test('SetActiveTab should not send the share id again', async () => {
+            const mockProcessTrigger = jest.spyOn(tsEmbed.TsEmbed.prototype, 'trigger');
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId,
+                shareId,
+            } as LiveboardViewConfig);
+            await liveboardEmbed.render();
+            await executeAfterWait(() => {
+                liveboardEmbed.trigger(HostEvent.SetActiveTab, {
+                    tabId: newActiveTabId,
+                });
+                // The share was applied when the Liveboard loaded; sending it
+                // again on a tab change would ask for it a second time.
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    HostEvent.Navigate,
+                    `embed/viz/${liveboardId}/tab/${newActiveTabId}`,
+                );
+            });
+            mockProcessTrigger.mockRestore();
+        });
+    });
+
     test('navigateToLiveboard should trigger the navigate event with the correct path', async () => {
         mockMessageChannel();
         // mock getSessionInfo
@@ -2386,6 +2520,7 @@ describe('Liveboard/viz embed tests', () => {
                     'testVizId',
                     'testActiveTabId',
                     undefined,
+                    undefined,
                 );
                 expect(iFrame.src).toMatch(/http:\/\/tshost\/.*&isLiveboardEmbed=true.*#$/);
 
@@ -2451,6 +2586,7 @@ describe('Liveboard/viz embed tests', () => {
                     testLiveboardId,
                     'testVizId',
                     'testActiveTabId',
+                    undefined,
                     undefined,
                 );
                 expect(iFrame.src).toMatch(/http:\/\/tshost\/.*&isLiveboardEmbed=true.*#$/);
@@ -3151,6 +3287,7 @@ describe('Liveboard/viz embed tests', () => {
                 vizId,
                 activeTabId,
                 undefined,
+                undefined,
             );
         });
 
@@ -3191,10 +3328,131 @@ describe('Liveboard/viz embed tests', () => {
                 vizId,
                 activeTabId,
                 undefined,
+                undefined,
             );
             // Home first, or we would clear what we just asked for.
             expect(triggerSpy.mock.invocationCallOrder[0]).toBeLessThan(
                 navigateToLiveboardSpy.mock.invocationCallOrder[0],
+            );
+        });
+
+        test('should route via home for a share id on a Liveboard the pre-render already shows', async () => {
+            const shareId = 'share-789-guid';
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                liveboardId,
+                activeTabId,
+                shareId,
+                ...defaultViewConfig,
+            } as LiveboardViewConfig);
+
+            // Another tab of the same Liveboard: the container stays mounted,
+            // so the share id would arrive for a Liveboard already open and
+            // never be applied.
+            jest.spyOn(liveboardEmbed as any, 'getPreRenderObj').mockReturnValue({
+                currentLiveboardState: {
+                    liveboardId,
+                    vizId: undefined,
+                    activeTabId: newActiveTabId,
+                    personalizedViewId: undefined,
+                },
+            } as any);
+            const triggerSpy = jest
+                .spyOn(liveboardEmbed, 'trigger')
+                .mockImplementation(() => Promise.resolve(undefined as any));
+            const navigateToLiveboardSpy = jest
+                .spyOn(liveboardEmbed, 'navigateToLiveboard')
+                .mockImplementation(() => Promise.resolve(undefined));
+
+            liveboardEmbed.isEmbedContainerLoaded = false;
+            liveboardEmbed['beforePrerenderVisible']();
+            liveboardEmbed.isEmbedContainerLoaded = true;
+            liveboardEmbed['executeEmbedContainerReadyCallbacks']();
+            await waitForHomeHopNavigate();
+
+            expect(triggerSpy).toHaveBeenCalledWith(HostEvent.Navigate, 'home');
+            expect(navigateToLiveboardSpy).toHaveBeenCalledWith(
+                liveboardId,
+                undefined,
+                activeTabId,
+                undefined,
+                shareId,
+            );
+        });
+
+        test('should not route via home for a share id with a vizId on another tab', async () => {
+            const shareId = 'share-789-guid';
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                liveboardId,
+                vizId,
+                activeTabId,
+                shareId,
+                ...defaultViewConfig,
+            } as LiveboardViewConfig);
+
+            // The share id is not sent for a single visualization, so there
+            // is nothing to apply and no reason to leave the Liveboard.
+            jest.spyOn(liveboardEmbed as any, 'getPreRenderObj').mockReturnValue({
+                currentLiveboardState: {
+                    liveboardId,
+                    vizId,
+                    activeTabId: newActiveTabId,
+                    personalizedViewId: undefined,
+                },
+            } as any);
+            const triggerSpy = jest
+                .spyOn(liveboardEmbed, 'trigger')
+                .mockImplementation(() => Promise.resolve(undefined as any));
+            const navigateToLiveboardSpy = jest
+                .spyOn(liveboardEmbed, 'navigateToLiveboard')
+                .mockImplementation(() => Promise.resolve(undefined));
+
+            liveboardEmbed.isEmbedContainerLoaded = false;
+            liveboardEmbed['beforePrerenderVisible']();
+            liveboardEmbed.isEmbedContainerLoaded = true;
+            liveboardEmbed['executeEmbedContainerReadyCallbacks']();
+            await waitForPreRenderNavigate();
+
+            expect(triggerSpy).not.toHaveBeenCalledWith(HostEvent.Navigate, 'home');
+            expect(navigateToLiveboardSpy).toHaveBeenCalled();
+        });
+
+        test('should not route via home for a share id on another Liveboard', async () => {
+            const shareId = 'share-789-guid';
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                liveboardId,
+                shareId,
+                ...defaultViewConfig,
+            } as LiveboardViewConfig);
+
+            jest.spyOn(liveboardEmbed as any, 'getPreRenderObj').mockReturnValue({
+                currentLiveboardState: {
+                    liveboardId: 'other-liveboard-id',
+                    vizId: undefined,
+                    activeTabId: undefined,
+                    personalizedViewId: undefined,
+                },
+            } as any);
+            const triggerSpy = jest
+                .spyOn(liveboardEmbed, 'trigger')
+                .mockImplementation(() => Promise.resolve(undefined as any));
+            const navigateToLiveboardSpy = jest
+                .spyOn(liveboardEmbed, 'navigateToLiveboard')
+                .mockImplementation(() => Promise.resolve(undefined));
+
+            liveboardEmbed.isEmbedContainerLoaded = false;
+            liveboardEmbed['beforePrerenderVisible']();
+            liveboardEmbed.isEmbedContainerLoaded = true;
+            liveboardEmbed['executeEmbedContainerReadyCallbacks']();
+            await waitForPreRenderNavigate();
+
+            // A new Liveboard loads anyway, so the share applies without it.
+            expect(triggerSpy).not.toHaveBeenCalledWith(HostEvent.Navigate, 'home');
+            expect(navigateToLiveboardSpy).toHaveBeenCalledWith(
+                liveboardId,
+                undefined,
+                undefined,
+                undefined,
+                shareId,
             );
         });
 
@@ -3236,6 +3494,7 @@ describe('Liveboard/viz embed tests', () => {
                 liveboardId,
                 vizId,
                 activeTabId,
+                undefined,
                 undefined,
             );
         });
@@ -3396,6 +3655,7 @@ describe('Liveboard/viz embed tests', () => {
                 vizId,
                 activeTabId,
                 undefined,
+                undefined,
             );
         });
 
@@ -3496,6 +3756,7 @@ describe('Liveboard/viz embed tests', () => {
                 vizId,
                 activeTabId,
                 undefined,
+                undefined,
             );
         });
 
@@ -3527,6 +3788,7 @@ describe('Liveboard/viz embed tests', () => {
                 vizId,
                 activeTabId,
                 undefined,
+                undefined,
             );
         });
 
@@ -3557,6 +3819,7 @@ describe('Liveboard/viz embed tests', () => {
                 customVizId,
                 customActiveTabId,
                 undefined,
+                undefined,
             );
         });
 
@@ -3578,6 +3841,7 @@ describe('Liveboard/viz embed tests', () => {
             // Check that undefined parameters are passed correctly
             expect(navigateToLiveboardSpy).toHaveBeenCalledWith(
                 liveboardId,
+                undefined,
                 undefined,
                 undefined,
                 undefined,
