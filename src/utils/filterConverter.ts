@@ -186,11 +186,15 @@ function convertDateFilterToParam(
 
 // FilterChanged sends numeric keys as strings; UpdateFilters needs numbers.
 const NUMERIC_DATA_TYPES = new Set(['INT32', 'INT64', 'DOUBLE', 'FLOAT']);
+const INTEGER_DATA_TYPES = new Set(['INT32', 'INT64']);
 
-function toNumericIfPossible(value: string | number | boolean): string | number | boolean {
+function toNumericIfPossible(value: string | number | boolean, dataType?: string): string | number | boolean {
     if (typeof value !== 'string') return value;
     const numericValue = toFiniteNumber(value.trim());
-    return numericValue === null ? value : numericValue;
+    if (numericValue === null) return value;
+    // Keep integers beyond 2^53 as strings so they are not rounded.
+    if (INTEGER_DATA_TYPES.has(dataType) && !Number.isSafeInteger(numericValue)) return value;
+    return numericValue;
 }
 
 function convertFilterContentToParam(
@@ -204,7 +208,7 @@ function convertFilterContentToParam(
     const values = (filterContent.value ?? [])
         .map((value) => value?.key)
         .filter((value): value is string | number | boolean => !isNil(value))
-        .map((value) => (isNumericColumn ? toNumericIfPossible(value) : value));
+        .map((value) => (isNumericColumn ? toNumericIfPossible(value, dataType) : value));
 
     const param: UpdateFiltersFilterParam = {
         columnName,
