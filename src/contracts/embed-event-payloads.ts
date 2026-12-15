@@ -107,7 +107,7 @@ export interface ConversationScope extends EmbedEventPayloadBase {
 }
 
 /** The answer session an MCP answer edit was saved as. */
-export interface McpAnswerEditSavedPayload extends ConversationScope {
+export interface MCPAnswerEditSavedPayload extends ConversationScope {
     sessionId?: string;
     genNo?: number;
     acSessionId?: string;
@@ -115,7 +115,7 @@ export interface McpAnswerEditSavedPayload extends ConversationScope {
 }
 
 /** How the MCP answer editor closed without saving. */
-export interface McpAnswerEditClosePayload extends ConversationScope {
+export interface MCPAnswerEditClosePayload extends ConversationScope {
     status?: 'unchanged' | 'discarded';
 }
 
@@ -487,8 +487,8 @@ export interface EmbedEventDataExtension {
     // --- Dialogs and lifecycle ---
     [EmbedEvent.DialogOpen]: EmptyPayload;
     [EmbedEvent.DialogClose]: EmptyPayload;
-    [EmbedEvent.MCPAnswerEditClose]: McpAnswerEditClosePayload;
-    [EmbedEvent.MCPAnswerEditSaved]: McpAnswerEditSavedPayload;
+    [EmbedEvent.MCPAnswerEditClose]: MCPAnswerEditClosePayload;
+    [EmbedEvent.MCPAnswerEditSaved]: MCPAnswerEditSavedPayload;
     [EmbedEvent.LiveboardHeaderLoaded]: LiveboardHeaderLoadedPayload;
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;

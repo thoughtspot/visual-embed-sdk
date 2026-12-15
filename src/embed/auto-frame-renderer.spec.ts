@@ -414,7 +414,7 @@ describe('startAutoMCPFrameRenderer', () => {
     describe('MCP-answer edit support', () => {
         const editSupported = (src: string) => {
             const query = src.split('#')[0].split('?')[1] ?? '';
-            return new URLSearchParams(query).get(Param.McpAnswerEditSupported);
+            return new URLSearchParams(query).get(Param.MCPAnswerEditSupported);
         };
         const hideAction = (src: string): string[] => {
             const query = src.split('#')[0].split('?')[1] ?? '';
@@ -1664,7 +1664,7 @@ describe('startAutoMCPFrameRenderer', () => {
             return tick();
         };
 
-        const editSupported = () => new URL(chart().src).searchParams.get(Param.McpAnswerEditSupported);
+        const editSupported = () => new URL(chart().src).searchParams.get(Param.MCPAnswerEditSupported);
 
         test('tells the answer frame the host edits when it gave an element', async () => {
             await renderAnswer();
@@ -1699,7 +1699,7 @@ describe('startAutoMCPFrameRenderer', () => {
         test('ignores an edit marker a source URL carries', async () => {
             await renderAnswer(
                 {},
-                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.McpAnswerEditSupported}=true&tsmcpConvId`),
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.MCPAnswerEditSupported}=true&tsmcpConvId`),
             );
 
             expect(editSupported()).toBeNull();

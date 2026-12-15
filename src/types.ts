@@ -7723,7 +7723,7 @@ export enum Param {
      * @hidden
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
-    McpAnswerEditSupported = 'mcpAnswerEditSupported',
+    MCPAnswerEditSupported = 'mcpAnswerEditSupported',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',

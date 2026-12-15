@@ -59,6 +59,9 @@ const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><body style="margin:0;height
     + 'display:flex;align-items:center;justify-content:center;'
     + 'font:14px system-ui,sans-serif;color:#8a8f98">Loading&hellip;</body>';
 
+// Hiding either of these hides the Edit button on an answer
+const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
+
 /**
  * Actions hidden by default on Answers rendered by the ThoughtSpot MCP server
  * (iframes carrying the `tsmcp=true` marker). Applied automatically by
@@ -69,7 +72,7 @@ const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><body style="margin:0;height
  *
  * Edit is hidden here so that a ThoughtSpot release that cannot edit these
  * answers keeps it hidden. The renderer also sends
- * {@link Param.McpAnswerEditSupported} when the host gave an element to edit
+ * {@link Param.MCPAnswerEditSupported} when the host gave an element to edit
  * in and has not hidden Edit itself; a release that supports editing then
  * shows Edit.
  *
@@ -77,9 +80,6 @@ const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><body style="margin:0;height
  * here stays visible. It is skipped when the caller supplies a `visibleActions`
  * allowlist (see {@link AutoFrameRenderer.getEmbedParamsObject}).
  */
-// Hiding either of these hides the Edit button on an answer
-const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
-
 export const HiddenActionItemByDefaultForMCPAnswers = [
     Action.Edit,
     Action.InConversationTraining, // Add to Coaching
@@ -240,14 +240,10 @@ function parseHideActions(value: unknown): string[] {
 }
 
 /**
- * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
- * de-duplicated array of action ids.
- */
-/**
  * Whether the host has left Edit on, from the embed params it set: listed in a
  * `visibleActions` allowlist, or, without one, not hidden (through
  * `hiddenActions` or an `additionalFlags` override). Only then is the app told
- * the host supports editing ({@link Param.McpAnswerEditSupported}), since an app
+ * the host supports editing ({@link Param.MCPAnswerEditSupported}), since an app
  * that supports it takes the default hide of Edit off.
  */
 function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
@@ -259,6 +255,10 @@ function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
         .some((action) => EDIT_ACTIONS.includes(action));
 }
 
+/**
+ * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
+ * de-duplicated array of action ids.
+ */
 function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
     return Array.from(
         new Set([...parseHideActions(sdkValue), ...parseHideActions(sourceValue)]),
@@ -376,7 +376,7 @@ class AutoFrameRenderer extends TsEmbed {
         // Edit opens the editor in the host's element, so without one the
         // app must keep Edit hidden.
         if (editAllowedByHost && this.editSession?.editor) {
-            queryParams[Param.McpAnswerEditSupported] = true;
+            queryParams[Param.MCPAnswerEditSupported] = true;
         }
         return queryParams;
     }
@@ -415,11 +415,11 @@ class AutoFrameRenderer extends TsEmbed {
         delete existingQueryParamsObject[Param.HideActions];
         // Whether the host supports editing is the SDK's call alone: a source
         // URL must never turn it on.
-        delete existingQueryParamsObject[Param.McpAnswerEditSupported];
+        delete existingQueryParamsObject[Param.MCPAnswerEditSupported];
         // An Edit hide on the source iframe is the host's own choice too, so
         // the app must not be told the host supports editing.
         if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
-            delete queryParams[Param.McpAnswerEditSupported];
+            delete queryParams[Param.MCPAnswerEditSupported];
         }
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
