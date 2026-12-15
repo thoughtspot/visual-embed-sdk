@@ -135,8 +135,7 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
  * returned observer to stop monitoring the DOM. This also ends an edit that
- * is open, without saving it, and frames already rendered can no longer be
- * edited after it.
+ * is open, without saving it. Frames already rendered can still be edited.
  *
  * @param viewConfig - Optional configuration for the auto-rendered embeds.
  *   Accepts all properties from {@link AutoMCPFrameRendererViewConfig}.
@@ -170,7 +169,7 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         onEditEnd,
         ...embedViewConfig
     } = viewConfig;
-    const editSession: EditSession = { onEditStart, onEditEnd, stopped: false };
+    const editSession: EditSession = { onEditStart, onEditEnd };
     if (answerEditContainer) {
         editSession.editor = new AnswerEditor(embedViewConfig, editSession, answerEditContainer);
     }
@@ -203,7 +202,6 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
     const disconnect = observer.disconnect.bind(observer);
     observer.disconnect = () => {
         disconnect();
-        editSession.stopped = true;
         editSession.editor?.close('discarded');
     };
 
@@ -222,8 +220,6 @@ interface EditSession {
     editor?: AnswerEditor;
     onEditStart?: AutoMCPFrameRendererViewConfig['onEditStart'];
     onEditEnd?: AutoMCPFrameRendererViewConfig['onEditEnd'];
-    /** Set once the renderer is stopped; Edit is ignored after it. */
-    stopped: boolean;
 }
 
 /**
@@ -445,7 +441,7 @@ class AutoFrameRenderer extends TsEmbed {
      */
     private handleEditEvent(payload: any): void {
         const session = this.editSession;
-        if (!session?.editor || session.stopped || !this.iFrame) {
+        if (!session?.editor || !this.iFrame) {
             return;
         }
         const ids = readEditIds(payload?.data ?? payload);
