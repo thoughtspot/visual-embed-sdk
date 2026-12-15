@@ -1868,11 +1868,13 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * An element of your page, or a selector for one, that the answer editor
      * opens in when the user clicks Edit on a rendered answer. Place and size
      * it however you want the editor to appear: over the whole window, or as
-     * a panel beside the chat. Setting it is what turns editing on: without
-     * it, Edit stays hidden on the answers.
+     * a panel beside the chat. Without it, the editor opens inside the
+     * answer's own frame, and {@link onEditStart} and {@link onEditEnd} are
+     * not called.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
-     * the conversation message and shows it in the answer frame; Discard
+     * the conversation (for a Spotter answer, to its message; for a SpotterX
+     * answer, to its agent session) and shows it in the answer frame; Discard
      * changes nothing. Either way the renderer then removes the editor from
      * the element, and leaves the element itself in place. Use
      * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
@@ -1888,8 +1890,8 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * editor opens.
      *
      * Edit is offered only on ThoughtSpot releases that support it, and only
-     * on answers that carry their conversation and message ids, as answers
-     * from the ThoughtSpot MCP server do. Hide Edit with
+     * on answers that carry their conversation id, as answers from the
+     * ThoughtSpot MCP server do. Hide Edit with
      * `hiddenActions: [Action.Edit]` to turn editing off again.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example

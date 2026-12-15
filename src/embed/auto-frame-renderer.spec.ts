@@ -425,7 +425,7 @@ describe('startAutoMCPFrameRenderer', () => {
             return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
         };
 
-        // The host supports editing once it gave an element to edit in.
+        // With an element to edit in, the editor opens in the host's page.
         const answerEditContainer = document.createElement('div');
 
         test('keeps Edit hidden and says the host supports editing', async () => {

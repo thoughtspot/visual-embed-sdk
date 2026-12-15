@@ -71,10 +71,10 @@ const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
  * axis menu remain visible, while the actions below are removed.
  *
  * Edit is hidden here so that a ThoughtSpot release that cannot edit these
- * answers keeps it hidden. The renderer also sends
- * {@link Param.MCPAnswerEditSupported} when the host gave an element to edit
- * in and has not hidden Edit itself; a release that supports editing then
- * shows Edit.
+ * answers keeps it hidden. When the host has not hidden Edit itself, the
+ * renderer also sends {@link Param.MCPAnswerEditSupported} (the host gave an
+ * element to edit in) or {@link Param.MCPAnswerEditInFrame} (it did not); a
+ * release that supports editing then shows Edit.
  *
  * This is a denylist merged into {@link Param.HideActions}; anything not listed
  * here stays visible. It is skipped when the caller supplies a `visibleActions`
@@ -245,8 +245,9 @@ function parseHideActions(value: unknown): string[] {
  * Whether the host has left Edit on, from the embed params it set: listed in a
  * `visibleActions` allowlist, or, without one, not hidden (through
  * `hiddenActions` or an `additionalFlags` override). Only then is the app told
- * the host supports editing ({@link Param.MCPAnswerEditSupported}), since an app
- * that supports it takes the default hide of Edit off.
+ * where to edit ({@link Param.MCPAnswerEditSupported} or
+ * {@link Param.MCPAnswerEditInFrame}), since an app that supports it takes the
+ * default hide of Edit off.
  */
 function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
     const visibleActions = queryParams[Param.VisibleActions];
