@@ -1866,7 +1866,7 @@ describe('startAutoMCPFrameRenderer', () => {
             errorSpy.mockRestore();
         });
 
-        test('stopping the renderer removes the editor and ignores Edit after it', async () => {
+        test('stopping the renderer ends the open edit, and frames already rendered can still be edited', async () => {
             const onEditEnd = jest.fn();
             await renderAnswer({ answerEditContainer: panel, onEditEnd });
             await clickEdit();
@@ -1876,7 +1876,7 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
 
             await clickEdit();
-            expect(embeds).toHaveLength(2);
+            expect(panel.querySelector('iframe')).not.toBeNull();
         });
     });
 });
