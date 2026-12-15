@@ -1283,6 +1283,12 @@ export class LiveboardEmbed extends V1Embed {
         this.fullHeightController?.destroy();
     }
 
+    public async resetPreRender(): Promise<LiveboardEmbed> {
+        await super.resetPreRender();
+        this.fullHeightController?.destroy();
+        return this;
+    }
+
     public async showPreRender(): Promise<LiveboardEmbed> {
         await super.showPreRender();
         this.postRender();

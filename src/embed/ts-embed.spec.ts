@@ -45,6 +45,7 @@ import {
     postMessageToParent,
     defaultParamsForPinboardEmbed,
     waitFor,
+    getAllIframeEl,
     expectUrlMatchesWithParams,
     expectUrlToHaveParamsWithValues,
     mockMessageChannel,
@@ -3526,6 +3527,22 @@ describe('Unit test case for ts embed', () => {
         });
 
         describe('preRenderContainer', () => {
+            let originalEmbedConfig: any;
+
+            beforeEach(() => {
+                originalEmbedConfig = embedConfig.getEmbedConfig();
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 0 });
+            });
+
+            afterEach(() => {
+                embedConfig.setEmbedConfig(originalEmbedConfig);
+            });
+
+            const destroyAndSettle = async (embed: { destroy: () => void }) => {
+                embed.destroy();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            };
+
             it('should append preRenderWrapper to document.body when preRenderContainer is not set', async () => {
                 createRootEleForEmbed();
 
@@ -3650,7 +3667,7 @@ describe('Unit test case for ts embed', () => {
                 await libEmbed.preRender();
                 expect(customContainer.style.position).toBe('relative');
 
-                libEmbed.destroy();
+                await destroyAndSettle(libEmbed);
 
                 // Reverts to the exact value the container had before.
                 expect(customContainer.style.position).toBe('static');
@@ -3740,11 +3757,11 @@ describe('Unit test case for ts embed', () => {
 
                 // Destroying the first embed must not strip the positioning
                 // context the second embed still relies on.
-                firstEmbed.destroy();
+                await destroyAndSettle(firstEmbed);
                 expect(customContainer.style.position).toBe('relative');
 
                 // Once the last embed is destroyed, the override is reverted.
-                secondEmbed.destroy();
+                await destroyAndSettle(secondEmbed);
                 expect(customContainer.style.position).toBe('static');
 
                 customContainer.remove();
@@ -5381,26 +5398,99 @@ describe('Unit test case for ts embed', () => {
             expect(getIFrameEl()).toBeFalsy();
         });
 
-        it('should post DestroyEmbed to a pre-rendered iframe while it is still attached', async () => {
-            const embed = new LiveboardEmbed(getRootEl(), {
-                preRenderId: 'destroyOrder',
-                liveboardId: 'lb',
-            });
-            await embed.preRender();
-            await waitFor(() => !!getIFrameEl());
-            const iframe = getIFrameEl();
-            const postMessageSpy = jest.spyOn(iframe.contentWindow, 'postMessage');
-            let attachedWhenPosted: boolean;
-            postMessageSpy.mockImplementation((message: any) => {
-                if (message?.type === HostEvent.DestroyEmbed) {
-                    attachedWhenPosted = iframe.isConnected;
-                }
+        describe('a pre-rendered embed', () => {
+            let originalEmbedConfig: any;
+            let resolveAck: (value: unknown) => void;
+            let sendSpy: jest.SpyInstance;
+
+            const renderPreRender = async (preRenderId: string) => {
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    preRenderId,
+                    liveboardId: 'lb',
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+                return embed;
+            };
+
+            beforeEach(() => {
+                originalEmbedConfig = embedConfig.getEmbedConfig();
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 1000 });
+                sendSpy = jest.spyOn(iframeTransport, 'sendMessageWithResponse').mockImplementation(
+                    () => new Promise((resolve) => {
+                        resolveAck = resolve;
+                    }),
+                );
             });
 
-            embed.destroy();
+            afterEach(() => {
+                sendSpy.mockRestore();
+                embedConfig.setEmbedConfig(originalEmbedConfig);
+            });
 
-            expect(attachedWhenPosted).toBe(true);
-            expect(getIFrameEl()).toBeFalsy();
+            it('should hide the iframe and keep it until the app acknowledges DestroyEmbed', async () => {
+                const embed = await renderPreRender('destroyAck');
+                const iframe = getIFrameEl();
+                const wrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+
+                embed.destroy();
+
+                expect(wrapper.style.opacity).toBe('0');
+                expect(sendSpy).toHaveBeenCalledWith(
+                    iframe,
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    1000,
+                );
+                expect(iframe.isConnected).toBe(true);
+
+                resolveAck(null);
+                await waitFor(() => !iframe.isConnected);
+                expect(getIFrameEl()).toBeFalsy();
+            });
+
+            it('should remove the iframe after cleanupTimeout when the app never acknowledges', async () => {
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 10 });
+                const embed = await renderPreRender('destroyTimeout');
+                const iframe = getIFrameEl();
+
+                embed.destroy();
+
+                expect(iframe.isConnected).toBe(true);
+                await waitFor(() => !iframe.isConnected);
+            });
+
+            it('should replace the iframe with a fresh hidden one on resetPreRender', async () => {
+                const embed = await renderPreRender('resetPreRender');
+                const oldIframe = document
+                    .getElementById(embed.getPreRenderIds().wrapper)
+                    .querySelector('iframe');
+                const iframeCount = getAllIframeEl().length;
+
+                const reset = embed.resetPreRender();
+                expect(document.getElementById(embed.getPreRenderIds().wrapper)).toBeNull();
+                resolveAck(null);
+                await reset;
+
+                const newWrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+                const newIframe = newWrapper.querySelector('iframe');
+                expect(oldIframe.isConnected).toBe(false);
+                expect(newIframe).toBeTruthy();
+                expect(newIframe).not.toBe(oldIframe);
+                expect(newWrapper.style.opacity).toBe('0');
+                expect(getAllIframeEl()).toHaveLength(iframeCount);
+            });
+
+            it('should warn and do nothing on resetPreRender without a pre-render', async () => {
+                const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+                const embed = new LiveboardEmbed(getRootEl(), { liveboardId: 'lb' });
+
+                await embed.resetPreRender();
+
+                expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('resetPreRender'));
+                expect(sendSpy).not.toHaveBeenCalled();
+                warnSpy.mockRestore();
+            });
         });
 
         it("Should remove the error message on destroy if it's present", async () => {

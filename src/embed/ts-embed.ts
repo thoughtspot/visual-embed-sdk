@@ -1990,6 +1990,10 @@ export class TsEmbed {
     public destroy(): void {
         try {
             this.removeFullscreenChangeHandler();
+            if (this.isRendered && this.preRenderController.isConnected()) {
+                this.teardownPreRender();
+                return;
+            }
             this.unsubscribeToEvents();
             if (!this.isRendered) {
                 this.preRenderController.destroy();
@@ -2059,6 +2063,54 @@ export class TsEmbed {
     private removeEmbedFromDom(): void {
         this.preRenderController.destroy();
         this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+    }
+
+    // The SDK owns a pre-rendered iframe, so it can keep it alive (hidden)
+    // until the app has cancelled pending requests, whatever
+    // waitForCleanupOnDestroy says.
+    private async teardownPreRender(): Promise<void> {
+        const { cleanupTimeout } = getEmbedConfig();
+        this.hidePreRender();
+        const removePreRender = this.preRenderController.release();
+        try {
+            await Promise.race([
+                this.postDestroyEmbedAndWait(cleanupTimeout),
+                new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
+            ]);
+        } catch (e) {
+            logger.log('Error destroying TS Embed', e);
+        }
+        try {
+            removePreRender();
+            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+        } catch (e) {
+            logger.log('Error removing DOM element on destroy', e);
+        }
+    }
+
+    /**
+     * Replaces the pre-rendered iframe with a fresh, hidden one under the same
+     * pre-render id, to free the memory a long-lived pre-render builds up.
+     *
+     * The old iframe is hidden at once, sent {@link HostEvent.DestroyEmbed} so
+     * it can cancel pending requests, and removed once it acknowledges or
+     * `cleanupTimeout` passes. Show the new one as usual, with
+     * `showPreRender()` or by rendering an embed with the same pre-render id.
+     * @example
+     * ```js
+     * await liveboardEmbed.resetPreRender();
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     */
+    public async resetPreRender(): Promise<TsEmbed> {
+        if (!this.preRenderController.isConnected()) {
+            logger.warn('resetPreRender needs a pre-rendered embed. Call preRender first.');
+            return this;
+        }
+        await this.teardownPreRender();
+        // render() reuses this.iFrame; drop it so the reset builds a new one.
+        this.iFrame = undefined;
+        return this.preRender(false, true);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {

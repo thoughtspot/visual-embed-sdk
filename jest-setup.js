@@ -25,6 +25,7 @@ global.MessageChannel = jest.fn().mockImplementation(() => {
             set onmessage(cb) {
                 onmessage = cb;
             },
+            close: () => {},
         },
         port2: {
             postMessage: (data) => {

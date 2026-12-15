@@ -340,6 +340,25 @@ export class PreRenderController {
         this.restoreContainerPosition();
     }
 
+    /**
+     * Lets go of the current wrapper without removing it yet, so the app can
+     * clean up first. Its ids are cleared so a new pre-render with the same
+     * id builds a fresh one instead of connecting to it.
+     * @returns Removes the released wrapper.
+     */
+    public release(): () => void {
+        const { wrapper, child } = this;
+        wrapper?.removeAttribute('id');
+        child?.removeAttribute('id');
+        this.wrapperEl = undefined;
+        this.childEl = undefined;
+        this.disconnectResizeObserver();
+        return () => {
+            wrapper?.remove();
+            this.restoreContainerPosition();
+        };
+    }
+
     public createWrapper(): HTMLDivElement {
         const ids = this.getIds();
         document.getElementById(ids.wrapper)?.remove();
