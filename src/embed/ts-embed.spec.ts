@@ -5398,6 +5398,24 @@ describe('Unit test case for ts embed', () => {
             expect(getIFrameEl()).toBeFalsy();
         });
 
+        describe('handing a pre-render to a new instance', () => {
+            it('should stop the previous shown instance listening, but not the pre-render owner', async () => {
+                const owner = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver' });
+                await owner.preRender();
+                await waitFor(() => !!getIFrameEl());
+                const first = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver', liveboardId: 'a' });
+                await first.showPreRender();
+                const removeSpy = jest.spyOn(window, 'removeEventListener');
+
+                const second = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver', liveboardId: 'b' });
+                await second.showPreRender();
+
+                expect(removeSpy).toHaveBeenCalledWith('message', (first as any).messageEventListener);
+                expect(removeSpy).not.toHaveBeenCalledWith('message', (owner as any).messageEventListener);
+                removeSpy.mockRestore();
+            });
+        });
+
         describe('a pre-rendered embed', () => {
             let originalEmbedConfig: any;
             let resolveAck: (value: unknown) => void;

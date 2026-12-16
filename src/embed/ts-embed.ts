@@ -1643,6 +1643,8 @@ export class TsEmbed {
      */
     private embedContainerReadyCallbacks: Array<() => void> = [];
 
+    private createdPreRender = false;
+
     protected getPreRenderObj<T extends TsEmbed>(): T {
         return this.preRenderController.getOwnerEmbed<T>();
     }
@@ -1941,6 +1943,7 @@ export class TsEmbed {
             }
             return this;
         }
+        this.createdPreRender = true;
 
         if (isAlreadyRendered) {
             // connect() adopted the existing iframe, and renderIFrame() reuses
@@ -2217,6 +2220,13 @@ export class TsEmbed {
         // Setup fullscreen change handler for prerendered components
         if (this.iFrame) {
             this.setupFullscreenChangeHandler();
+        }
+
+        // The instance that called preRender() keeps its handlers; one that
+        // only showed the iframe would otherwise handle every message forever.
+        const previous = this.getPreRenderObj<TsEmbed>();
+        if (previous && previous !== this && !previous.createdPreRender) {
+            previous.unsubscribeToEvents();
         }
 
         // Last, so everything above still sees the instance being taken over
