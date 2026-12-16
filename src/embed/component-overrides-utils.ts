@@ -4,16 +4,15 @@ import type {
     DefaultAppInitData,
     EmbedConfig,
 } from '../types';
+import { getEmbedConfigCustomizations } from '../utils';
 
 export function buildComponentOverridesAppInitData<T extends DefaultAppInitData>(
     initData: T,
     embedConfig: EmbedConfig,
     viewConfig: { customizations?: CustomisationsInterface },
 ): T & { embedParams?: { componentOverrides?: ComponentOverridesConfig } } {
-    const fromEmbedConfig = embedConfig.customizations
-        || ((embedConfig as any).customisations as CustomisationsInterface);
     const componentOverrides = viewConfig.customizations?.componentOverrides
-        || fromEmbedConfig?.componentOverrides;
+        || getEmbedConfigCustomizations(embedConfig)?.componentOverrides;
     if (!componentOverrides) return initData;
     return {
         ...initData,

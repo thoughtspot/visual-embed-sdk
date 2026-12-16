@@ -36,6 +36,7 @@ import {
     getOffsetTop,
     getDOMNode,
     getOperationNameFromQuery,
+    getEmbedConfigCustomizations,
 } from './utils';
 import { RuntimeFilterOp } from './types';
 import { logger } from './utils/logger';
@@ -1453,5 +1454,19 @@ describe('getOperationNameFromQuery', () => {
             }
         `;
         expect(getOperationNameFromQuery(query)).toBe('FetchData');
+    });
+});
+
+describe('getEmbedConfigCustomizations', () => {
+    const customizations = { content: { strings: { A: 'a' } } };
+
+    it('should prefer customizations over the legacy customisations spelling', () => {
+        const embedConfig = { customizations, customisations: { content: {} } } as any;
+        expect(getEmbedConfigCustomizations(embedConfig)).toBe(customizations);
+    });
+
+    it('should fall back to the legacy customisations spelling', () => {
+        expect(getEmbedConfigCustomizations({ customisations: customizations } as any))
+            .toBe(customizations);
     });
 });

@@ -357,8 +357,8 @@ export interface CustomisationsInterface {
      * such as Button with components from your design system.
      *
      * Beta: the fields can change before general availability. The
-     * ThoughtSpot cluster must also have `enableComponentOverrides`
-     * turned on, otherwise the bundle is not loaded.
+     * feature must also be turned on for your ThoughtSpot instance,
+     * otherwise the bundle is not loaded.
      *
      * A value set in an embed's view config takes precedence over the
      * value set in `init()`.
