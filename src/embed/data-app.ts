@@ -210,8 +210,7 @@ export interface DataAppEmbedViewConfig {
     spotterExperienceVersion?: SpotterExperienceVersion;
     /**
      * Starter prompts for the App's Spotter panel, shown while the chat is
-     * empty. Turn them on with `starterPrompts.enable` or
-     * `enableStarterPrompts`, and set up to 4 in
+     * empty. Turn them on with `starterPrompts.enable`, and set up to 4 in
      * `starterPrompts.dataAppEmbed`. Turned on without prompts, the panel
      * shows the default ones.
      *
@@ -233,7 +232,7 @@ export interface DataAppEmbedViewConfig {
      * });
      * ```
      */
-    spotterChatConfig?: Pick<SpotterChatViewConfig, 'enableStarterPrompts' | 'starterPrompts'>;
+    spotterChatConfig?: Pick<SpotterChatViewConfig, 'starterPrompts'>;
     /**
      * Shows Spotter's limitations text under the chat input in the App's
      * Spotter panel.
@@ -361,12 +360,6 @@ export class DataAppEmbed extends TsEmbed {
             this.viewConfig.spotterExperienceVersion,
         );
         setParamIfDefined(params, Param.ShowSpotterLimitations, this.viewConfig.showSpotterLimitations, true);
-        setParamIfDefined(
-            params,
-            Param.IsStarterPromptsEnabled,
-            this.viewConfig.spotterChatConfig?.enableStarterPrompts,
-            true,
-        );
         return params;
     }
 

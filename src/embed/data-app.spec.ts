@@ -127,12 +127,13 @@ describe('DataAppEmbed', () => {
         const embed = new DataAppEmbed(getRootEl(), {
             dataAppId: 'app-1',
             showSpotterLimitations: true,
-            spotterChatConfig: { enableStarterPrompts: true, starterPrompts },
+            spotterChatConfig: { starterPrompts },
         });
         await embed.render();
         const params = new URL(getIFrameSrc()).searchParams;
         expect(params.get('showSpotterLimitations')).toBe('true');
-        expect(params.get('enableStarterPrompts')).toBe('true');
+        // The switch travels with the prompts, not as the legacy URL flag.
+        expect(params.has('enableStarterPrompts')).toBe(false);
         expect(decodeURIComponent(getIFrameSrc())).not.toContain('Which regions sold the most?');
         const initData = await (embed as any).getAppInitData();
         expect(initData.embedParams.starterPrompts).toEqual(starterPrompts);
@@ -143,7 +144,6 @@ describe('DataAppEmbed', () => {
         await embed.render();
         const params = new URL(getIFrameSrc()).searchParams;
         expect(params.has('showSpotterLimitations')).toBe(false);
-        expect(params.has('enableStarterPrompts')).toBe(false);
         const initData = await (embed as any).getAppInitData();
         expect(initData.embedParams?.starterPrompts).toBeUndefined();
     });
