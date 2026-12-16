@@ -5478,6 +5478,42 @@ describe('Unit test case for ts embed', () => {
                 await waitFor(() => !iframe.isConnected);
             });
 
+            it('should use cleanupTimeout from preRenderConfig over init', async () => {
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    liveboardId: 'lb',
+                    preRenderConfig: { id: 'configTimeout', cleanupTimeout: 25 },
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+
+                embed.destroy();
+
+                expect(sendSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 25);
+            });
+
+            it('should remove the iframe without waiting when preRenderConfig opts out', async () => {
+                const postSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    liveboardId: 'lb',
+                    preRenderConfig: { id: 'noWait', waitForCleanupOnDestroy: false },
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+                const iframe = getIFrameEl();
+
+                embed.destroy();
+
+                await waitFor(() => !iframe.isConnected);
+                expect(sendSpy).not.toHaveBeenCalled();
+                expect(postSpy).toHaveBeenCalledWith(
+                    iframe,
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
+                postSpy.mockRestore();
+            });
+
             it('should replace the iframe with a fresh hidden one on resetPreRender', async () => {
                 const embed = await renderPreRender('resetPreRender');
                 const oldIframe = document

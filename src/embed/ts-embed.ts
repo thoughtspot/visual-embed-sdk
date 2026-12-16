@@ -2068,18 +2068,23 @@ export class TsEmbed {
         this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
     }
 
-    // The SDK owns a pre-rendered iframe, so it can keep it alive (hidden)
-    // until the app has cancelled pending requests, whatever
-    // waitForCleanupOnDestroy says.
+    // The SDK owns a pre-rendered iframe, so by default it keeps it alive
+    // (hidden) until the app has cancelled pending requests.
     private async teardownPreRender(): Promise<void> {
-        const { cleanupTimeout } = getEmbedConfig();
+        const preRenderConfig = this.getPreRenderConfig();
+        const waitForCleanup = preRenderConfig.waitForCleanupOnDestroy ?? true;
+        const cleanupTimeout = preRenderConfig.cleanupTimeout ?? getEmbedConfig().cleanupTimeout;
         this.hidePreRender();
         const removePreRender = this.preRenderController.release();
         try {
-            await Promise.race([
-                this.postDestroyEmbedAndWait(cleanupTimeout),
-                new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
-            ]);
+            if (waitForCleanup) {
+                await Promise.race([
+                    this.postDestroyEmbedAndWait(cleanupTimeout),
+                    new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
+                ]);
+            } else {
+                this.postDestroyEmbed();
+            }
         } catch (e) {
             logger.log('Error destroying TS Embed', e);
         }
