@@ -1910,11 +1910,10 @@ export class TsEmbed {
     /**
      * Creates the preRender shell
      * @param showPreRenderByDefault - Show the preRender after render, hidden by default
-     * @param replaceExistingPreRender - If a pre-render with the same `preRenderId`
-     * already exists, switch it to this embed's configuration. The existing iframe
-     * is reused and updated in place, so the ThoughtSpot app does not reload.
+     * @param replaceExistingPreRender - Discard any existing preRender with the same ID
+     * and create a new iframe from this embed's config. By default, the existing
+     * preRender is reused.
      */
-
     public async preRender(
         showPreRenderByDefault = false,
         replaceExistingPreRender = false,
@@ -1930,34 +1929,20 @@ export class TsEmbed {
         this.preRenderController.markPreRendering(showPreRenderByDefault);
 
         const isAlreadyRendered = this.preRenderController.connect();
-        const canReuseIframe = this.preRenderController.child instanceof HTMLIFrameElement
-            && this.canReusePreRenderFrom(this.getPreRenderObj<TsEmbed>());
-        if (isAlreadyRendered && (!replaceExistingPreRender || canReuseIframe)) {
+        if (isAlreadyRendered && !replaceExistingPreRender) {
             if (showPreRenderByDefault) {
                 this.showPreRender();
-            } else if (replaceExistingPreRender) {
-                this.syncPreRenderInBackground();
             }
             return this;
         }
 
         if (isAlreadyRendered) {
-            this.iFrame = undefined;
+            // connect() adopted the existing iframe, and renderIFrame() reuses
+            // an iframe it already has. Drop it so a new one is created.
+            this.setIframeElement(undefined);
         }
 
         return this.handleRenderForPrerender();
-    }
-
-    protected canReusePreRenderFrom(previousOwner: TsEmbed | undefined): boolean {
-        return false;
-    }
-
-    private syncPreRenderInBackground(): void {
-        this.isRendered = true;
-        this.beforePrerenderVisible();
-        this.preRenderController.conceal();
-        this.subscribeToEvents();
-        this.preRenderController.takeOver();
     }
 
     /**
