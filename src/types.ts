@@ -1238,7 +1238,7 @@ export interface BaseViewConfig extends ApiInterceptFlags {
      * pass `true` while it shows the dark theme and `false` while it shows
      * the light theme. Leave it unset to inherit the `init` value.
      *
-     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`, `DataAppEmbed`
      * @version SDK: 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js

@@ -211,8 +211,9 @@ export interface DataAppEmbedViewConfig {
     /**
      * Starter prompts for the App's Spotter panel, shown while the chat is
      * empty. Turn them on with `starterPrompts.enable`, and set up to 4 in
-     * `starterPrompts.dataAppEmbed`. Turned on without prompts, the panel
-     * shows the default ones.
+     * `starterPrompts.dataAppEmbed`. Without `dataAppEmbed`, the panel shows
+     * the prompts in `starterPrompts.quick`, as a Liveboard's panel does, and
+     * the default ones when that is unset too.
      *
      * Supported embed types: `DataAppEmbed`
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
