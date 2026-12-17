@@ -5535,6 +5535,20 @@ describe('Unit test case for ts embed', () => {
                 expect(getAllIframeEl()).toHaveLength(iframeCount);
             });
 
+            it('should keep a shown pre-render shown across resetPreRender', async () => {
+                const embed = await renderPreRender('resetShown');
+                embed.showPreRender();
+                expect(document.getElementById(embed.getPreRenderIds().wrapper).style.opacity).toBe('');
+
+                const reset = embed.resetPreRender();
+                resolveAck(null);
+                await reset;
+
+                const newWrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+                expect(newWrapper.querySelector('iframe')).toBeTruthy();
+                expect(newWrapper.style.opacity).toBe('');
+            });
+
             it('should warn and do nothing on resetPreRender without a pre-render', async () => {
                 const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
                 const embed = new LiveboardEmbed(getRootEl(), { liveboardId: 'lb' });

@@ -2097,13 +2097,14 @@ export class TsEmbed {
     }
 
     /**
-     * Replaces the pre-rendered iframe with a fresh, hidden one under the same
+     * Replaces the pre-rendered iframe with a fresh one under the same
      * pre-render id, to free the memory a long-lived pre-render builds up.
      *
      * The old iframe is hidden at once, sent {@link HostEvent.DestroyEmbed} so
      * it can cancel pending requests, and removed once it acknowledges or
-     * `cleanupTimeout` passes. Show the new one as usual, with
-     * `showPreRender()` or by rendering an embed with the same pre-render id.
+     * `cleanupTimeout` passes. The new one keeps the old one's visibility:
+     * shown with this embed's content if the old one was showing, hidden
+     * otherwise.
      * @example
      * ```js
      * await liveboardEmbed.resetPreRender();
@@ -2115,10 +2116,11 @@ export class TsEmbed {
             logger.warn('resetPreRender needs a pre-rendered embed. Call preRender first.');
             return this;
         }
+        const wasShown = this.preRenderController.isRevealed();
         await this.teardownPreRender();
         // render() reuses this.iFrame; drop it so the reset builds a new one.
         this.iFrame = undefined;
-        return this.preRender(false, true);
+        return this.preRender(wasShown, true);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {

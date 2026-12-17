@@ -272,6 +272,12 @@ export class PreRenderController {
         setStyleProperties(this.wrapper, { pointerEvents: 'auto' });
     }
 
+    // Read from the shared wrapper: another instance may have shown or hidden
+    // it.
+    public isRevealed(): boolean {
+        return !!this.wrapper && this.wrapper.style.opacity !== '0';
+    }
+
     public conceal(): void {
         const { zIndex } = this.host.getConfig();
         // A hidden pre-render frame must add no scroll space to the host page.
