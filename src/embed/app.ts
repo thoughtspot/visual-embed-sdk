@@ -837,14 +837,14 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
     /**
      * Configuration for Spotter usage limits.
      *
-     * Supported embed types: `SpotterEmbed`, `AppEmbed`
+     * Supported embed types: `SpotterEmbed`, `AppEmbed`, `LiveboardEmbed`
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * const embed = new AppEmbed('#tsEmbed', {
      *    ... //other embed view config
      *    spotterUsageLimitConfig: {
-     *        enabled: true,
+     *        isEnabled: true,
      *    },
      * })
      * ```

@@ -34,10 +34,11 @@ import { TsEmbed, V1Embed } from './ts-embed';
 import { addPreviewStylesIfNotPresent } from '../utils/global-styles';
 import { HostEventRequest, TriggerData, TriggerResponse } from '../contracts/host-event-contracts';
 import { logger } from '../utils/logger';
-import { SpotterChatViewConfig, StarterPromptsConfig } from './conversation';
+import { SpotterChatViewConfig, SpotterUsageLimitConfig, StarterPromptsConfig } from './conversation';
 import {
     buildStarterPromptsAppInitData,
     buildOpenPageViaSpotterAppInitData,
+    buildSpotterUsageLimitAppInitData,
     SpotterExperienceVersion,
     withEmbedParams,
 } from './spotter-utils';
@@ -59,6 +60,7 @@ export interface LiveboardEmbedAppInitData extends DefaultAppInitData {
         spotterVizConfig?: SpotterVizConfig;
         starterPrompts?: StarterPromptsConfig;
         openPageViaSpotter?: boolean;
+        spotterUsageLimitConfig?: SpotterUsageLimitConfig;
         liveboardOverride?: LiveboardOverride;
     };
 }
@@ -654,6 +656,24 @@ export interface LiveboardViewConfig
      * ```
      */
     spotterExperienceVersion?: SpotterExperienceVersion;
+    /**
+     * Configuration for Spotter usage limits in the Spotter panel of the
+     * embedded Liveboard.
+     *
+     * Supported embed types: `SpotterEmbed`, `AppEmbed`, `LiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    ... //other embed view config
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+     *    spotterUsageLimitConfig: {
+     *        isEnabled: true,
+     *    },
+     * })
+     * ```
+     */
+    spotterUsageLimitConfig?: SpotterUsageLimitConfig;
 }
 
 /**
@@ -711,6 +731,7 @@ export class LiveboardEmbed extends V1Embed {
             ...buildSpotterVizAppInitData(this.viewConfig),
             ...buildStarterPromptsAppInitData(this.viewConfig),
             ...buildOpenPageViaSpotterAppInitData(this.viewConfig),
+            ...buildSpotterUsageLimitAppInitData(this.viewConfig),
         });
         return buildLiveboardOverrideAppInitData(spotterInitData, this.viewConfig);
     }
