@@ -6133,6 +6133,53 @@ describe('PreRender replaceExistingPreRender scenarios', () => {
         const iframe = getIFrameEl();
         expect(iframe.src).toContain('lb1');
     });
+
+    describe('when replaceExistingPreRender is true', () => {
+        const preRenderId = 'replace-test';
+        const wrapperId = `tsEmbed-pre-render-wrapper-${preRenderId}`;
+        const childId = `tsEmbed-pre-render-child-${preRenderId}`;
+        const getChild = () => document.getElementById(childId) as HTMLIFrameElement;
+        const createEmbed = (lbId: string) => new LiveboardEmbed('#tsEmbedDiv', {
+            preRenderConfig: { id: preRenderId },
+            liveboardId: lbId,
+        });
+        const expectSingleFrameFor = (lbId: string) => {
+            expect(document.querySelectorAll(`[id="${wrapperId}"]`)).toHaveLength(1);
+            expect(document.querySelectorAll('iframe')).toHaveLength(1);
+            expect(getChild().src).toContain(lbId);
+        };
+
+        beforeEach(() => {
+            createRootEleForEmbed();
+        });
+
+        test('should create a new iframe for the new Liveboard', async () => {
+            const embed1 = createEmbed('lb1');
+            await embed1.preRender();
+            await waitFor(() => !!getChild());
+            const oldChild = getChild();
+
+            const embed2 = createEmbed('lb2');
+            await embed2.preRender(false, true);
+            await waitFor(() => getChild() !== oldChild);
+
+            expect(oldChild.isConnected).toBe(false);
+            expect(embed2.getUnderlyingFrameElement()).toBe(getChild());
+            expectSingleFrameFor('lb2');
+        });
+
+        test('should create a new iframe when the same instance replaces itself', async () => {
+            const embed = createEmbed('lb1');
+            await embed.preRender();
+            await waitFor(() => !!getChild());
+            const oldChild = getChild();
+
+            await embed.preRender(false, true);
+            await waitFor(() => getChild() !== oldChild);
+
+            expectSingleFrameFor('lb1');
+        });
+    });
 });
 
 describe('Destroy error handling', () => {
