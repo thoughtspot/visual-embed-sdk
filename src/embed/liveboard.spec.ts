@@ -2685,9 +2685,9 @@ describe('Liveboard/viz embed tests', () => {
             // Should have called prerenderGeneric for the new embed instance
             expect(prerenderGenericSpy).toHaveBeenCalledTimes(1);
 
-            // Wrapper should be replaced (new wrapper element), child iframe
-            // may be reused
+            // Both the wrapper and the iframe should be replaced
             expect(newWrapper).not.toBe(oldWrapper);
+            expect(newChild).not.toBe(oldChild);
 
             // __tsEmbed on wrapper should now point to the new embed instance
             expect((newWrapper as any)[tsKey]).toBe(embedB);

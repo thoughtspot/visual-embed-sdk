@@ -1910,8 +1910,10 @@ export class TsEmbed {
     /**
      * Creates the preRender shell
      * @param showPreRenderByDefault - Show the preRender after render, hidden by default
+     * @param replaceExistingPreRender - Discard any existing preRender with the same ID
+     * and create a new iframe from this embed's config. By default, the existing
+     * preRender is reused.
      */
-
     public async preRender(
         showPreRenderByDefault = false,
         replaceExistingPreRender = false,
@@ -1932,6 +1934,12 @@ export class TsEmbed {
                 this.showPreRender();
             }
             return this;
+        }
+
+        if (isAlreadyRendered) {
+            // connect() adopted the existing iframe, and renderIFrame() reuses
+            // an iframe it already has. Drop it so a new one is created.
+            this.setIframeElement(undefined);
         }
 
         return this.handleRenderForPrerender();
