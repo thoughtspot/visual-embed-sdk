@@ -135,12 +135,13 @@ function buildReport({ release, current, knownNames }) {
 }
 
 function escapeCell(text) {
-    return text.replace(/\|/g, '\\|');
+    return text.replace(/[\\|]/g, '\\$&');
 }
 
 function tableCells(action) {
     return {
         description: escapeCell(action.description.split('\n\n')[0]),
+        thoughtSpotVersion: escapeCell(action.thoughtSpotVersion),
         embedTypes: 'To confirm',
         sdkVersion: action.sdkVersion === PLACEHOLDER_TOKEN ? 'Next SDK release' : action.sdkVersion,
     };
@@ -166,9 +167,9 @@ function toMarkdown(report) {
             '| Action | Value | Description | ThoughtSpot version | SDK version | Embed types |',
             '|---|---|---|---|---|---|',
             ...actions.map((action) => {
-                const { description, embedTypes, sdkVersion } = tableCells(action);
+                const { description, thoughtSpotVersion, embedTypes, sdkVersion } = tableCells(action);
                 return `| \`Action.${action.name}\` | \`${action.value}\` | ${description} `
-                    + `| ${action.thoughtSpotVersion} | ${sdkVersion} | ${embedTypes} |`;
+                    + `| ${thoughtSpotVersion} | ${sdkVersion} | ${embedTypes} |`;
             }),
         ];
     const notes = noteLines(report);
@@ -193,9 +194,9 @@ function toAsciiDoc(report) {
             '|===',
             '|Action ID |Required SDK library |Description |ThoughtSpot version |SDK version',
             ...actions.map((action) => {
-                const { description, embedTypes, sdkVersion } = tableCells(action);
+                const { description, thoughtSpotVersion, embedTypes, sdkVersion } = tableCells(action);
                 return `|xref:Action.adoc#_${action.name.toLowerCase()}[\`Action.${action.name}\`] |${embedTypes} `
-                    + `|${description} |${action.thoughtSpotVersion} |${sdkVersion}`;
+                    + `|${description} |${thoughtSpotVersion} |${sdkVersion}`;
             }),
             '|===',
         ];

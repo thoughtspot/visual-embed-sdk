@@ -169,6 +169,11 @@ describe('toMarkdown', () => {
         );
     });
 
+    test('escapes backslashes and pipes in every free-text cell', () => {
+        const doc = 'Path C:\\x | y.\n@version SDK: 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl | 10.1.0.sw';
+        expect(render(member('Save', doc))).toContain('| Path C:\\\\x \\| y. | 26.12.0.cl \\| 10.1.0.sw | 1.55.0 |');
+    });
+
     test('names the pending SDK version in words', () => {
         expect(render(tagged('Save', '%NEXT_SDK_VERSION%', '26.12'))).toContain('| Next SDK release |');
     });
