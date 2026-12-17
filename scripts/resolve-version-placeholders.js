@@ -97,9 +97,12 @@ const PROBLEM_HINT = {
         + "real ThoughtSpot release (or '*') for the ThoughtSpot half",
 };
 
-// SDK minor and ThoughtSpot Cloud minor advance in lockstep: SDK 1.N.x ships
-// with Cloud 26.(N - CLOUD_MINOR_OFFSET).0.cl. See CLAUDE.md.
+// SDK minor and ThoughtSpot Cloud minor advance in lockstep, with 12 Cloud
+// releases a year: SDK 1.55 ships with 26.12.0.cl and 1.56 with 27.1.0.cl. See
+// CLAUDE.md.
 const CLOUD_MINOR_OFFSET = 43;
+const CLOUD_FIRST_YEAR = 26;
+const CLOUD_RELEASES_PER_YEAR = 12;
 const CLOUD_VERSION = /\b(\d+\.\d+\.\d+)\.cl\b/;
 
 /**
@@ -112,7 +115,9 @@ function expectedCloudVersion(sdkVersion) {
     if (major !== 1 || !Number.isInteger(minor) || minor <= CLOUD_MINOR_OFFSET) {
         return null;
     }
-    return `26.${minor - CLOUD_MINOR_OFFSET}.0.cl`;
+    const releaseIndex = minor - CLOUD_MINOR_OFFSET - 1;
+    const year = CLOUD_FIRST_YEAR + Math.floor(releaseIndex / CLOUD_RELEASES_PER_YEAR);
+    return `${year}.${(releaseIndex % CLOUD_RELEASES_PER_YEAR) + 1}.0.cl`;
 }
 
 /**
