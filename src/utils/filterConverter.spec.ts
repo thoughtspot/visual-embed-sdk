@@ -620,10 +620,14 @@ describe('convertFilterChangedToUpdateFiltersPayload', () => {
         });
     });
     describe('values UpdateFilters accepts back', () => {
-        const numericFilterPayload = (dataType: string | undefined, keys: (string | number)[]): FilterChangedPayload => ({
+        const numericFilterPayload = (
+            dataType: string | undefined,
+            keys: (string | number)[],
+            type?: string,
+        ): FilterChangedPayload => ({
             liveboardFilters: [
                 {
-                    columnInfo: { name: 'revenue', dataType },
+                    columnInfo: { name: 'revenue', dataType, type },
                     filters: [
                         { filterContent: [{ filterType: 'GE', value: keys.map((key) => ({ key })) }] },
                     ],
@@ -647,15 +651,19 @@ describe('convertFilterChangedToUpdateFiltersPayload', () => {
             expect(convertFilterChangedToUpdateFiltersPayload(payload).filters[0].values).toEqual(['{null}', 5]);
         });
 
-        test('keeps integers beyond the safe range as strings so they are not rounded', () => {
-            const bigInt64 = numericFilterPayload('INT64', ['9007199254740993', '9007199254740991']);
-            expect(convertFilterChangedToUpdateFiltersPayload(bigInt64).filters[0].values)
-                .toEqual(['9007199254740993', 9007199254740991]);
+        test('keeps ATTRIBUTE values as-is, since UpdateFilters sends them as text', () => {
+            const bigId = numericFilterPayload('INT64', ['9007199254740993'], 'ATTRIBUTE');
+            expect(convertFilterChangedToUpdateFiltersPayload(bigId).filters[0].values)
+                .toEqual(['9007199254740993']);
 
-            // Doubles are approximate anyway, so they still convert.
-            const bigDouble = numericFilterPayload('DOUBLE', ['9007199254740993']);
-            expect(convertFilterChangedToUpdateFiltersPayload(bigDouble).filters[0].values)
-                .toEqual([9007199254740992]);
+            const decimal = numericFilterPayload('DOUBLE', ['1.50'], 'ATTRIBUTE');
+            expect(convertFilterChangedToUpdateFiltersPayload(decimal).filters[0].values).toEqual(['1.50']);
+        });
+
+        test('converts MEASURE values even beyond the safe range, as a string would fail', () => {
+            const payload = numericFilterPayload('INT64', ['9007199254740993', '3'], 'MEASURE');
+            expect(convertFilterChangedToUpdateFiltersPayload(payload).filters[0].values)
+                .toEqual([9007199254740992, 3]);
         });
 
         test.each([['CHAR'], [undefined]])(
