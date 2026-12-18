@@ -107,6 +107,19 @@ export interface ConversationScope extends EmbedEventPayloadBase {
     messageId?: string;
 }
 
+/** The answer session an MCP answer edit was saved as. */
+export interface McpAnswerEditSavedPayload extends ConversationScope {
+    sessionId?: string;
+    genNo?: number;
+    acSessionId?: string;
+    acGenNo?: number;
+}
+
+/** How the MCP answer editor closed without saving. */
+export interface McpAnswerEditClosePayload extends ConversationScope {
+    status?: 'unchanged' | 'discarded';
+}
+
 /** Scoped to a single visualization (optionally within a conversation). */
 export interface VizScope extends ConversationScope {
     vizId?: string;
@@ -605,6 +618,8 @@ export interface EmbedEventDataExtension {
     // --- Dialogs and lifecycle ---
     [EmbedEvent.DialogOpen]: EmptyPayload;
     [EmbedEvent.DialogClose]: EmptyPayload;
+    [EmbedEvent.MCPAnswerEditClose]: McpAnswerEditClosePayload;
+    [EmbedEvent.MCPAnswerEditSaved]: McpAnswerEditSavedPayload;
     [EmbedEvent.LiveboardHeaderLoaded]: LiveboardHeaderLoadedPayload;
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;
