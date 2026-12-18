@@ -1026,6 +1026,27 @@ export interface PreRenderConfig {
      * @default -1000
      */
     zIndex?: number;
+    /**
+     * Keeps the pre-rendered iframe (hidden) on `destroy()` and
+     * `resetPreRender()` until the app acknowledges
+     * {@link HostEvent.DestroyEmbed}, so it can cancel pending requests before
+     * the iframe goes. Set `false` to remove it straight away.
+     * Applies to pre-rendered embeds only; `waitForCleanupOnDestroy` in `init()`
+     * still governs embeds that are not pre-rendered.
+     *
+     * @default true
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     */
+    waitForCleanupOnDestroy?: boolean;
+    /**
+     * How long, in milliseconds, to wait for that acknowledgement before the
+     * iframe is removed anyway.
+     * Takes precedence over `cleanupTimeout` in `init()`.
+     *
+     * @default the `cleanupTimeout` passed to `init()` (5000)
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     */
+    cleanupTimeout?: number;
 }
 
 /**
