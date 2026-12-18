@@ -76,7 +76,8 @@ Format: `@version SDK: X.Y.Z | ThoughtSpot Cloud: A.B.C.cl` — a space on both
 sides of the pipe, no colon after `@version` itself.
 
 SDK minor and ThoughtSpot Cloud minor advance **in lockstep**. For SDK `1.N.x`
-the Cloud version is `26.(N-43).0.cl`:
+the Cloud version is `26.(N-43).0.cl` up to 1.55 (26.12.0.cl). The year then
+rolls over, with 12 releases a year, so 1.56 is 27.1.0.cl:
 
 | SDK | ThoughtSpot Cloud |
 |---|---|
