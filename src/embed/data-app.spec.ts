@@ -119,6 +119,43 @@ describe('DataAppEmbed', () => {
         expect(new URL(getIFrameSrc()).searchParams.has('spotterExperienceVersion')).toBe(false);
     });
 
+    it('sends the Spotter panel options, with starter prompts at init only', async () => {
+        const starterPrompts = {
+            enable: true,
+            dataAppEmbed: [{ label: 'Top regions', prompt: 'Which regions sold the most?' }],
+        };
+        const embed = new DataAppEmbed(getRootEl(), {
+            dataAppId: 'app-1',
+            showSpotterLimitations: true,
+            spotterChatConfig: { starterPrompts },
+        });
+        await embed.render();
+        const params = new URL(getIFrameSrc()).searchParams;
+        expect(params.get('showSpotterLimitations')).toBe('true');
+        // The switch travels with the prompts, not as the legacy URL flag.
+        expect(params.has('enableStarterPrompts')).toBe(false);
+        expect(decodeURIComponent(getIFrameSrc())).not.toContain('Which regions sold the most?');
+        const initData = await (embed as any).getAppInitData();
+        expect(initData.embedParams.starterPrompts).toEqual(starterPrompts);
+    });
+
+    it('sends no Spotter panel options when the host sets none', async () => {
+        const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+        await embed.render();
+        const params = new URL(getIFrameSrc()).searchParams;
+        expect(params.has('showSpotterLimitations')).toBe(false);
+        const initData = await (embed as any).getAppInitData();
+        expect(initData.embedParams?.starterPrompts).toBeUndefined();
+    });
+
+    it('opens in dark appearance when isDarkMode is set', async () => {
+        const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1', isDarkMode: true });
+        await embed.render();
+        const params = new URL(getIFrameSrc()).searchParams;
+        expect(params.get('isDarkMode')).toBe('true');
+        expect(params.get('radiantThemeEnabled')).toBe('true');
+    });
+
     it('ignores fullHeight with a warning', () => {
         const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
         const embed = new DataAppEmbed(getRootEl(), {

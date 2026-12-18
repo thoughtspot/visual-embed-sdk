@@ -1,6 +1,7 @@
 import {
     Action,
     BaseViewConfig,
+    DefaultAppInitData,
     DisabledActionReasonMap,
     EmbedErrorCodes,
     EmbedErrorSeverity,
@@ -14,7 +15,12 @@ import {
 import { ERROR_MESSAGE } from '../errors';
 import { getQueryParamString, setParamIfDefined } from '../utils';
 import { logger } from '../utils/logger';
-import { SpotterExperienceVersion } from './spotter-utils';
+import { SpotterChatViewConfig } from './conversation';
+import {
+    buildStarterPromptsAppInitData,
+    SpotterExperienceVersion,
+    withEmbedParams,
+} from './spotter-utils';
 import { TsEmbed } from './ts-embed';
 
 /**
@@ -202,6 +208,68 @@ export interface DataAppEmbedViewConfig {
      * ```
      */
     spotterExperienceVersion?: SpotterExperienceVersion;
+    /**
+     * Starter prompts for the App's Spotter panel, shown while the chat is
+     * empty. Turn them on with `starterPrompts.enable`, and set up to 4 in
+     * `starterPrompts.dataAppEmbed`. Without `dataAppEmbed`, the panel shows
+     * the prompts in `starterPrompts.quick`, as a Liveboard's panel does, and
+     * the default ones when that is unset too.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+     *    spotterChatConfig: {
+     *        starterPrompts: {
+     *            enable: true,
+     *            dataAppEmbed: [
+     *                { label: 'Top regions', prompt: 'Which regions sold the most?' },
+     *            ],
+     *        },
+     *    },
+     * });
+     * ```
+     */
+    spotterChatConfig?: Pick<SpotterChatViewConfig, 'starterPrompts'>;
+    /**
+     * Shows Spotter's limitations text under the chat input in the App's
+     * Spotter panel.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    showSpotterLimitations: true,
+     * });
+     * ```
+     */
+    showSpotterLimitations?: boolean;
+    /**
+     * Opens the App, its header and its Spotter panel in dark appearance
+     * when `true`, overriding the `isDarkMode` value passed to `init`. To
+     * switch after the App opens, use `HostEvent.UpdateTheme`.
+     *
+     * An App built with one appearance, or set to one, keeps it.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    isDarkMode: true,
+     * });
+     * // Later, when your application switches theme
+     * embed.trigger(HostEvent.UpdateTheme, { isDarkMode: false });
+     * ```
+     */
+    isDarkMode?: boolean;
 }
 
 /**
@@ -292,7 +360,14 @@ export class DataAppEmbed extends TsEmbed {
             Param.SpotterExperienceVersion,
             this.viewConfig.spotterExperienceVersion,
         );
+        setParamIfDefined(params, Param.ShowSpotterLimitations, this.viewConfig.showSpotterLimitations, true);
         return params;
+    }
+
+    // Starter prompt text goes in the init message, never in the URL.
+    protected async getAppInitData(): Promise<DefaultAppInitData> {
+        const defaultAppInitData = await super.getAppInitData();
+        return withEmbedParams(defaultAppInitData, buildStarterPromptsAppInitData(this.viewConfig));
     }
 
     private getDataAppPath(dataAppId: string): string {

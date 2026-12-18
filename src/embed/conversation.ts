@@ -315,7 +315,8 @@ export interface StarterPreviewDataCategory {
 /**
  * Content configuration for the Spotter starter prompts.
  * Keys are fixed: `quick` (Basic Search), `research` (Deep Analysis),
- * `previewData` (Data Literacy) and `liveboard` (Liveboard chat panel).
+ * `previewData` (Data Literacy), `liveboard` (Liveboard chat panel) and
+ * `dataAppEmbed` (App chat panel).
  *
  * Note: this controls the Spotter chat interface only. The starter prompts on
  * the Liveboard SpotterViz surface are configured separately through
@@ -344,6 +345,11 @@ export interface StarterPromptsConfig {
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.10.0.cl
      */
     liveboard?: StarterPromptQuestion[];
+    /**
+     * Starter prompts for the Spotter chat panel in an App. Up to 4 are shown.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    dataAppEmbed?: StarterPromptQuestion[];
 }
 
 /**
