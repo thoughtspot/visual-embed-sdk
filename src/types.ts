@@ -1810,14 +1810,17 @@ export type AutoMCPFrameRendererViewConfig = Omit<
     | 'enableV2Shell_experimental'
 > & {
     /**
-     * Suppress the notice shown on answers re-resolved from a stored
-     * conversation. Those answers are re-run against current data, so by
-     * default the renderer marks them with a tooltip explaining that the
-     * numbers may differ from what the user originally saw. Set this to
-     * `true` to render them without any notice.
+     * Suppress the notice shown on answers the renderer regenerates. Those
+     * answers are re-run against current data, so by default the renderer
+     * marks them with a tooltip explaining that the numbers may differ from
+     * what the user originally saw. Set this to `true` to render them without
+     * any notice.
      *
-     * Only affects frames carrying {@link Param.TsmcpConversationId}; frames
-     * that already contain their own session parameters are never marked.
+     * Only affects regenerated answers: frames carrying
+     * {@link Param.TsmcpConversationId}, and frames carrying
+     * {@link Param.TsmcpConvId} whose answer is old enough to regenerate (see
+     * {@link Param.TsmcpCreatedAt}). Answers rendered from the session
+     * parameters already in their URL are never marked.
      * @default false
      * @version SDK: 1.51.3
      * @example
@@ -1834,12 +1837,16 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      */
     staleAnswerNoticeText?: string;
     /**
-     * Text shown in place of an answer from a stored conversation that cannot
-     * be loaded, for example because the conversation is no longer available.
-     * The frame is replaced with this text instead of an embed. Override it to
-     * translate the message or match your own product voice.
+     * Text shown in place of an answer that the renderer cannot regenerate,
+     * for example because the conversation is no longer available or the user
+     * can no longer access the answer's data. The frame is replaced with this
+     * text instead of an embed. Override it to translate the message or match
+     * your own product voice.
      *
-     * Only affects frames carrying {@link Param.TsmcpConversationId}.
+     * Only affects regenerated answers: frames carrying
+     * {@link Param.TsmcpConversationId}, and frames carrying
+     * {@link Param.TsmcpConvId} whose answer is old enough to regenerate (see
+     * {@link Param.TsmcpCreatedAt}).
      * @default 'This answer could not be loaded.'
      * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.9.0.cl
      * @example
@@ -1850,6 +1857,24 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * ```
      */
     unresolvedAnswerNoticeText?: string;
+    /**
+     * HTML document shown in each MCP answer frame while the renderer prepares
+     * the embed. The renderer sets it as the frame's `srcdoc`, so the browser
+     * never loads the frame's own `src`, which is a bare ThoughtSpot URL
+     * without authentication.
+     *
+     * A frame that already has a `srcdoc` attribute keeps it, so a host app
+     * can also set its own placeholder per frame. When neither is set, the
+     * renderer shows a plain "Loading…" message.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @example
+     * ```js
+     * startAutoMCPFrameRenderer({
+     *   loadingPlaceholderHtml: '<p style="font-family: sans-serif">Loading chart…</p>',
+     * });
+     * ```
+     */
+    loadingPlaceholderHtml?: string;
 };
 
 /**
@@ -8023,6 +8048,10 @@ export enum Param {
      * be resolved. From the release that adds
      * {@link AutoMCPFrameRendererViewConfig.unresolvedAnswerNoticeText}, such an
      * answer is replaced with that notice text.
+     * @deprecated Store the MCP server's `iframe_url` and render it again as
+     * it is. It carries {@link TsmcpConvId}, from which the renderer
+     * regenerates an expired answer, so the host app no longer needs to store
+     * the conversation identifier or count answers.
      * @version SDK: 1.52.2 | ThoughtSpot Cloud: 26.9.0.cl
      */
     TsmcpConversationId = 'tsmcpConversationId',
@@ -8031,9 +8060,40 @@ export enum Param {
      * {@link TsmcpConversationId}), counting only non-thinking answer items in
      * message order. Defaults to 0 when absent, malformed, fractional or
      * negative. Stripped before the URL reaches the ThoughtSpot application.
+     * @deprecated Used only with {@link TsmcpConversationId}, which is
+     * deprecated.
      * @version SDK: 1.52.2 | ThoughtSpot Cloud: 26.9.0.cl
      */
     TsmcpAnswerIndex = 'tsmcpAnswerIndex',
+    /**
+     * Identifier of the conversation (analytical session) that produced the
+     * answer. Added by the ThoughtSpot MCP server to every answer `iframe_url`,
+     * together with {@link TsmcpCreatedAt} and, for Spotter 3 answers,
+     * {@link TsmcpMessageId}. These let the renderer regenerate an answer whose
+     * session has expired, so a host app can store an `iframe_url` and render
+     * it again later without changes. Passed through to the ThoughtSpot
+     * application, whose answer page reads it.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    TsmcpConvId = 'tsmcpConvId',
+    /**
+     * Identifier of the answer's message within its conversation (see
+     * {@link TsmcpConvId}). Present on Spotter 3 answers only; an answer
+     * without it is regenerated from its stored SpotterX answer recipe instead.
+     * Passed through to the ThoughtSpot application, whose answer page reads
+     * it.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    TsmcpMessageId = 'tsmcpMessageId',
+    /**
+     * When the answer was produced, in milliseconds since the Unix epoch
+     * (UTC). An answer's session expires 8 hours after it is produced, so once
+     * an answer is 7 hours old the renderer regenerates it instead of
+     * rendering its session directly. Stripped before the URL reaches the
+     * ThoughtSpot application.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     */
+    TsmcpCreatedAt = 'tsmcpCreatedAt',
     IsMcpAnswerEmbed = 'isMcpAnswerEmbed',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',

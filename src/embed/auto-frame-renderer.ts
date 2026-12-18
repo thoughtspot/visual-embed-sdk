@@ -1,46 +1,34 @@
 import { Action, AutoMCPFrameRendererViewConfig, Param } from "../types";
 import { TsEmbed } from "./ts-embed";
 import { getQueryParamString } from "../utils";
-import { tokenizedFetch } from "../tokenizedFetch";
 import { logger } from "../utils/logger";
-
-/**
- * Route the ThoughtSpot application uses to render a single conversational
- * answer. Used when a replayed frame carries no route of its own.
- */
-const CONV_ASSIST_ANSWER_ROUTE = '/embed/conv-assist-answer';
-
-/**
- * Base path of the conversation service, proxied by the cluster's nginx as
- * the `convex` upstream. These are the same handlers the public
- * `/api/rest/2.0/ai/agent/conversations/...` endpoints proxy to, so the
- * response shapes are identical, but calling them directly skips the prism
- * hop and its error re-wrapping.
- */
-const CONVERSATION_SERVICE_PATH = '/conversation/v2';
+import {
+    AnswerSessionParams,
+    buildAnswerHash,
+    parseAnswerSource,
+    stripSdkOnlyParams,
+} from "./mcp-answer-source";
+import { regenerateAnswerSession } from "./mcp-answer-regeneration";
 
 const DEFAULT_STALE_ANSWER_NOTICE =
     'This data may have changed since the last time you had a chat.';
 
 /**
- * Shown in place of a stored-chat frame whose answer cannot be resolved. Such
- * a frame carries no session params of its own, so its source URL is a bare
- * app URL: rendering it would load the ThoughtSpot homepage outside embed mode.
+ * Shown in place of a frame whose answer cannot be regenerated. Its own
+ * session params are either absent (a replayed stored-chat frame, whose source
+ * URL is a bare app URL that would load the ThoughtSpot homepage outside embed
+ * mode) or expired.
  */
 const UNRESOLVED_ANSWER_NOTICE = 'This answer could not be loaded.';
 
 /**
- * Hash parameters that locate a specific answer generation. These expire with
- * the answer object (roughly 8 hours), which is why a host app replaying a
- * stored conversation must not persist them - it stores the conversation
- * identifier instead and lets the renderer resolve these afresh.
+ * Shown in each frame until the embed replaces it, unless the frame has its
+ * own `srcdoc`. Without it, the browser loads the frame's bare `src` with no
+ * authentication, which shows a login page or an error until the swap.
  */
-interface AnswerSessionParams {
-    sessionId: string;
-    genNo: string;
-    acSessionId: string;
-    acGenNo: string;
-}
+const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><body style="margin:0;height:100vh;'
+    + 'display:flex;align-items:center;justify-content:center;'
+    + 'font:14px system-ui,sans-serif;color:#8a8f98">Loading&hellip;</body>';
 
 /**
  * Actions hidden by default on Answers rendered by the ThoughtSpot MCP server
@@ -77,10 +65,24 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * iframe that merges the original iframe's query parameters with the SDK
  * embed parameters.
  *
+ * An answer's session expires 8 hours after the answer is produced. The MCP
+ * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
+ * for Spotter 3 answers, {@link Param.TsmcpMessageId} to every `iframe_url`,
+ * so a host app can store the URL and render it again later without changes.
+ * Once an answer is 7 hours old, the renderer regenerates it: the answer is
+ * re-run against current data, and the frame gets the stale-data notice
+ * described in `suppressStaleAnswerNotice`.
+ *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
- * session first. If that fails, the frame is replaced with a short text
- * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
+ * session first.
+ *
+ * If regenerating or resolving an answer fails, the frame is replaced with a
+ * short text notice instead of an embed; set `unresolvedAnswerNoticeText` to
+ * change it.
+ *
+ * Until the embed is ready, each frame shows a loading placeholder, unless it
+ * already has a `srcdoc` of its own; set `loadingPlaceholderHtml` to change it.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
  * returned observer to stop monitoring the DOM.
@@ -135,122 +137,6 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
     observer.observe(document.body, { childList: true, subtree: true });
 
     return observer;
-}
-
-/**
- * Writes resolved session parameters into the route's hash query string,
- * preserving the route and any other hash params the source URL carried.
- *
- * @param sourceHash - The source URL's hash, with or without a leading `#`.
- *   Falls back to the conversational-answer route when empty, so a host app
- *   replaying a chat need only supply the conversation identifier.
- */
-function buildAnswerHash(sourceHash: string, resolved: AnswerSessionParams): string {
-    const withoutHash = (sourceHash || '').replace('#', '');
-    const [route, existingQuery] = withoutHash.split('?');
-    const params = new URLSearchParams(existingQuery || '');
-    Object.entries(resolved).forEach(([key, value]) => params.set(key, value));
-    return `${route || CONV_ASSIST_ANSWER_ROUTE}?${params.toString()}`;
-}
-
-/**
- * Reads {@link Param.TsmcpAnswerIndex} as a whole, non-negative array index.
- *
- * Anything else - absent, malformed, fractional, negative - falls back to the
- * first answer rather than indexing with a value that can never match.
- */
-function answerIndexFromParam(raw: string | null): number {
-    const parsed = Number(raw);
-    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
-}
-
-/**
- * In-flight answer-id list requests, keyed by conversation-service URL.
- *
- * Replaying a stored chat mounts every one of its frames at once, and each
- * frame resolves on its own. Without this, N frames from one conversation make
- * N identical list calls. Sharing the in-flight request collapses them to one.
- *
- * Only the id list is shared, and only while its request is in flight: the
- * entry is dropped once the request settles, whether it succeeded or not. A
- * failed response is therefore never reused, and a frame mounted later always
- * reads a fresh list. The per-answer load call is never shared - it returns
- * live session state with its own expiry.
- */
-const answerIdListRequests = new Map<string, Promise<string[] | null>>();
-
-/**
- * Lists a conversation's answer ids: its non-thinking `answer` items, in
- * message order. The host app counts answers the same way, so the Nth id here
- * is the Nth stored answer.
- *
- * @param conversationUrl - The conversation's base URL on the conversation
- *   service, `{host}/conversation/v2/{encoded id}`.
- * @param conversationId - The conversation identifier, used in log messages.
- * @returns The ids, or `null` when the conversation cannot be read. Never
- *   rejects, so callers sharing the request need no error handling of their own.
- */
-async function fetchAnswerIds(conversationUrl: string, conversationId: string): Promise<string[] | null> {
-    try {
-        const messagesResponse = await tokenizedFetch(`${conversationUrl}/public`, {
-            credentials: 'include',
-            headers: { Accept: 'application/json' },
-        });
-        if (!messagesResponse.ok) {
-            logger.warn(
-                `[AutoFrameRenderer] Conversation fetch failed for ${conversationId}: ${messagesResponse.status}`,
-            );
-            return null;
-        }
-        const messagesBody = await messagesResponse.json();
-        const messages = messagesBody?.messages;
-
-        const answerIds: string[] = [];
-        for (const message of Array.isArray(messages) ? messages : []) {
-            for (const item of message?.response_items || []) {
-                if (item?.type === 'answer' && item?.is_thinking === false && item?.answer_id) {
-                    answerIds.push(item.answer_id);
-                }
-            }
-        }
-        return answerIds;
-    } catch (e) {
-        logger.warn(`[AutoFrameRenderer] Failed to list answers for ${conversationId}: ${e}`);
-        return null;
-    }
-}
-
-/**
- * The answer-id list for a conversation, joining a request already in flight
- * for it.
- *
- * @param conversationUrl - The conversation's base URL on the conversation
- *   service. Also the key requests are shared under.
- * @param conversationId - The conversation identifier, used in log messages.
- * @param stale - A request the caller already read and found too short. It is
- *   not reused; the first caller to pass it starts a new request, and the
- *   others join that one.
- * @returns The shared request: the ids, or `null` when the conversation cannot
- *   be read. Never rejects.
- */
-function getAnswerIds(
-    conversationUrl: string,
-    conversationId: string,
-    stale?: Promise<string[] | null>,
-): Promise<string[] | null> {
-    const inFlight = answerIdListRequests.get(conversationUrl);
-    if (inFlight && inFlight !== stale) {
-        return inFlight;
-    }
-    const request = fetchAnswerIds(conversationUrl, conversationId);
-    answerIdListRequests.set(conversationUrl, request);
-    const release = () => {
-        if (answerIdListRequests.get(conversationUrl) === request) {
-            answerIdListRequests.delete(conversationUrl);
-        }
-    };
-    request.then(release, release);
-    return request;
 }
 
 /**
@@ -356,22 +242,22 @@ class AutoFrameRenderer extends TsEmbed {
      * Builds the final iframe `src` by merging the SDK embed parameters
      * with the query parameters already present on the source iframe URL.
      *
-     * The SDK markers - `tsmcp`, `tsmcpConversationId` and `tsmcpAnswerIndex`
-     * - are removed so they do not propagate to the ThoughtSpot application.
-     * For `tsmcp` this is not just cosmetic: it is also how
-     * {@link isTSMCPIframe} recognizes an iframe as one this renderer must
-     * process, so it must never survive onto an iframe this class inserts.
-     * Do not re-add it here.
+     * The markers meant for the SDK alone (`tsmcp`, `tsmcpCreatedAt` and the
+     * legacy `tsmcpConversationId` and `tsmcpAnswerIndex`) are removed so they
+     * do not propagate to the ThoughtSpot application, while `tsmcpConvId` and
+     * `tsmcpMessageId` pass through for the answer page to read. For `tsmcp`
+     * the removal is not just cosmetic: it is also how {@link isTSMCPIframe}
+     * recognizes an iframe as one this renderer must process, so it must never
+     * survive onto an iframe this class inserts. Do not re-add it here.
      *
      * @param sourceSrc - The original iframe's `src` URL string.
-     * @param resolved - Session params resolved for a replayed answer, written
-     *   into the hash route.
+     * @param resolved - Session params resolved for a replayed or regenerated
+     *   answer, written into the hash route.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
     private getMCPIframeSrc(sourceSrc: string, resolved?: AnswerSessionParams) {
         const sourceURL = new URL(sourceSrc);
-        [Param.Tsmcp, Param.TsmcpConversationId, Param.TsmcpAnswerIndex]
-            .forEach((key) => sourceURL.searchParams.delete(key));
+        stripSdkOnlyParams(sourceURL.searchParams);
         const queryParams = this.getUrlQueryParamsObject();
         const existingQueryParamsObject = Object.fromEntries(sourceURL.searchParams);
 
@@ -395,105 +281,6 @@ class AutoFrameRenderer extends TsEmbed {
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;
-    }
-
-    /**
-     * Resolves the current session parameters for an answer stored only as a
-     * conversation identifier plus an ordinal position.
-     *
-     * The answer object behind `sessionId`/`genNo` expires (roughly 8 hours),
-     * so a host app replaying a stored chat cannot persist those values. It
-     * persists the conversation identifier instead, and this walks the two
-     * conversation-service APIs to rebuild them:
-     *
-     * 1. `GET {conv}/public` lists the conversation's messages; the
-     *    non-thinking `answer` items, in message order, give the answer ids.
-     *    Frames from the same conversation share one in-flight call - see
-     *    {@link getAnswerIds}.
-     * 2. `POST {conv}/message/{id}/load/public` turns the answer id at
-     *    `answerIndex` into a live session identifier, generation number and
-     *    agent-context state.
-     *
-     * @returns The resolved parameters, or `null` when resolution fails - the
-     *   caller then shows the unresolved-answer notice instead of an embed.
-     */
-    private async resolveAnswerSessionParams(
-        conversationId: string,
-        answerIndex: number,
-    ): Promise<AnswerSessionParams | null> {
-        const base = `${this.thoughtSpotHost}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
-        try {
-            const listRequest = getAnswerIds(base, conversationId);
-            let answerIds = await listRequest;
-            if (answerIds && !answerIds[answerIndex]) {
-                // The list only grows, so a short one may predate this answer:
-                // a frame that joined a request started before it was added.
-                // Read the list once more before giving up.
-                answerIds = await getAnswerIds(base, conversationId, listRequest);
-            }
-            if (!answerIds) {
-                return null;
-            }
-
-            const answerId = answerIds[answerIndex];
-            if (!answerId) {
-                logger.warn(
-                    `[AutoFrameRenderer] No answer at index ${answerIndex} in conversation ${conversationId} (found ${answerIds.length}).`,
-                );
-                return null;
-            }
-
-            // The load handler is a POST upstream; the public REST endpoint
-            // exposed it as a GET and supplied this body on the caller's
-            // behalf.
-            const detailsResponse = await tokenizedFetch(
-                `${base}/message/${encodeURIComponent(answerId)}/load/public`,
-                {
-                    credentials: 'include',
-                    method: 'POST',
-                    headers: {
-                        Accept: 'application/json',
-                        'Content-Type': 'application/json',
-                        'x-requested-by': 'ThoughtSpot',
-                    },
-                    body: JSON.stringify({ type: 'TS_ANSWER' }),
-                },
-            );
-            if (!detailsResponse.ok) {
-                logger.warn(
-                    `[AutoFrameRenderer] Answer load failed for ${answerId}: ${detailsResponse.status}`,
-                );
-                return null;
-            }
-            const detailsBody = await detailsResponse.json();
-            const answer = detailsBody?.answer;
-            const acState = answer?.ac_state;
-            // All four are nullable in the load-answer response. A missing
-            // generation number is as unusable as a missing session id:
-            // stringifying it would put a literal "null" in the hash. Fail
-            // the resolve instead and let the caller fall back.
-            if (
-                !answer?.session_identifier
-                || !acState?.transaction_identifier
-                || !(Number.isInteger(answer.generation_number) && answer.generation_number > 0)
-                || !(Number.isInteger(acState.generation_number) && acState.generation_number > 0)
-            ) {
-                logger.warn(
-                    `[AutoFrameRenderer] Answer load returned incomplete session state for ${answerId}.`,
-                );
-                return null;
-            }
-
-            return {
-                sessionId: answer.session_identifier,
-                genNo: String(answer.generation_number),
-                acSessionId: acState.transaction_identifier,
-                acGenNo: String(acState.generation_number),
-            };
-        } catch (e) {
-            logger.warn(`[AutoFrameRenderer] Failed to resolve stored answer: ${e}`);
-            return null;
-        }
     }
 
     /**
@@ -533,39 +320,51 @@ class AutoFrameRenderer extends TsEmbed {
      */
     public async replaceIframe(iframe: HTMLIFrameElement): Promise<void> {
         this.frameToReplace = iframe;
+        // Set before any await: the browser starts loading `src` as soon as
+        // the frame is in the DOM, and that bare URL carries no authentication
+        if (!iframe.hasAttribute('srcdoc')) {
+            iframe.srcdoc = this.viewConfig.loadingPlaceholderHtml || DEFAULT_LOADING_PLACEHOLDER;
+        }
         if (this.shouldWaitForRenderPromise) {
             await this.isReadyForRenderPromise;
         }
 
-        // Only frames that ask for it take the replay path. A frame straight
-        // from the MCP server carries its own session params and no
-        // conversation id, so it renders exactly as it always has.
-        const sourceParams = new URL(iframe.src).searchParams;
-        const conversationId = sourceParams.get(Param.TsmcpConversationId);
-        let resolved: AnswerSessionParams | null = null;
-        if (conversationId) {
-            resolved = await this.resolveAnswerSessionParams(
-                conversationId,
-                answerIndexFromParam(sourceParams.get(Param.TsmcpAnswerIndex)),
-            );
-            if (!resolved) {
-                // The reason is already logged by the resolver.
-                this.handleInsertionIntoDOM(
-                    this.viewConfig.unresolvedAnswerNoticeText || UNRESOLVED_ANSWER_NOTICE,
-                );
-                this.isRendered = true;
+        const source = parseAnswerSource(iframe.src);
+        if (source.kind === 'invalid') {
+            this.showUnresolvedAnswerNotice(source.reason);
+            return;
+        }
+        let session: AnswerSessionParams | undefined;
+        if (source.kind !== 'direct') {
+            try {
+                session = await regenerateAnswerSession(this.thoughtSpotHost, source);
+            } catch (e) {
+                this.showUnresolvedAnswerNotice(e instanceof Error ? e.message : String(e));
                 return;
             }
         }
 
-        const src = this.getMCPIframeSrc(iframe.src, resolved ?? undefined);
-        await this.renderIFrame(src);
+        await this.renderIFrame(this.getMCPIframeSrc(iframe.src, session));
 
-        // Mark only answers actually re-resolved: their numbers were computed
+        // Mark only answers actually regenerated: their numbers were computed
         // now, not when the conversation happened.
-        if (resolved && !this.viewConfig.suppressStaleAnswerNotice) {
+        if (session && !this.viewConfig.suppressStaleAnswerNotice) {
             this.markAsStaleAnswer();
         }
+        this.isRendered = true;
+    }
+
+    /**
+     * Replaces the frame with the unresolved-answer notice, for an answer
+     * that cannot be regenerated.
+     *
+     * @param reason - Why, for the log.
+     */
+    private showUnresolvedAnswerNotice(reason: string): void {
+        logger.warn(`[AutoFrameRenderer] Could not load the answer: ${reason}`);
+        this.handleInsertionIntoDOM(
+            this.viewConfig.unresolvedAnswerNoticeText || UNRESOLVED_ANSWER_NOTICE,
+        );
         this.isRendered = true;
     }
 
