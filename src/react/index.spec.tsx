@@ -245,6 +245,25 @@ describe('React Components', () => {
             ).toBe(true);
             expect(containerSibling.querySelector('div')).toBe(null);
         });
+
+        it.each([
+            ['LiveboardEmbed with no sizing props', () => <LiveboardEmbed liveboardId="abcd" />, 'contents'],
+            ['LiveboardEmbed with frameParams.height', () => <LiveboardEmbed liveboardId="abcd" frameParams={{ height: '800px' }} />, 'contents'],
+            ['SearchBarEmbed', () => <SearchBarEmbed />, 'contents'],
+            ['ConversationMessage via SpotterMessage', () => <SpotterMessage message={{
+                sessionId: 'session123', genNo: 1, acSessionId: 'acSession123', acGenNo: 2,
+                worksheetId: 'worksheet123', convId: 'conv123', messageId: 'message123',
+            }} />, 'contents'],
+            ['LiveboardEmbed with a style', () => <LiveboardEmbed liveboardId="abcd" style={{ height: '600px' }} />, ''],
+            ['LiveboardEmbed with a className', () => <LiveboardEmbed liveboardId="abcd" className="host-class" />, ''],
+            ['LiveboardEmbed with fullHeight', () => <LiveboardEmbed liveboardId="abcd" fullHeight />, ''],
+        ])('Should set the container display for %s', async (_label, renderElement, expectedDisplay) => {
+            const { getByTestId } = render(renderElement());
+
+            await waitFor(() => getByTestId('tsEmbed'));
+
+            expect(getByTestId('tsEmbed').style.display).toBe(expectedDisplay);
+        });
     });
 
     describe('SearchBarEmbed', () => {
@@ -438,12 +457,15 @@ describe('React Components', () => {
             });
 
             it('Should showPreRender the LiveboardEmbed connected via the top-level preRenderId', () => {
-                const { unmount } = render(
+                const { unmount, getByTestId } = render(
                     <LiveboardEmbed preRenderId={preRenderId} liveboardId="test-liveboard" />,
                 );
 
                 expect(showPreRenderSpy).toHaveBeenCalledTimes(1);
                 expect(renderSpy).not.toHaveBeenCalled();
+                // The pre-render placeholder goes in this wrapper, so it must
+                // size against the host container like a normal embed.
+                expect(getByTestId('tsEmbed').style.display).toBe('contents');
 
                 unmount();
 
