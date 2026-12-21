@@ -2276,6 +2276,48 @@ describe('Liveboard/viz embed tests', () => {
         });
     });
 
+    test('should include spotterUsageLimitConfig in APP_INIT embedParams', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            spotterChatConfig: { openPageViaSpotter: true },
+            spotterUsageLimitConfig: { isEnabled: true },
+        } as LiveboardViewConfig);
+
+        mockMessageChannel();
+        await liveboardEmbed.render();
+
+        const mockPort: any = { postMessage: jest.fn() };
+        await executeAfterWait(() => {
+            postMessageToParent(getIFrameEl().contentWindow, { type: EmbedEvent.APP_INIT, data: {} }, mockPort);
+        });
+        await executeAfterWait(() => {
+            const { embedParams } = mockPort.postMessage.mock.calls[0][0].data;
+            expect(embedParams.spotterUsageLimitConfig).toEqual({ isEnabled: true });
+            expect(embedParams.openPageViaSpotter).toBe(true);
+        });
+    });
+
+    test('should not include spotterUsageLimitConfig in APP_INIT embedParams when not configured', async () => {
+        const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            liveboardId,
+            spotterChatConfig: { openPageViaSpotter: true },
+        } as LiveboardViewConfig);
+
+        mockMessageChannel();
+        await liveboardEmbed.render();
+
+        const mockPort: any = { postMessage: jest.fn() };
+        await executeAfterWait(() => {
+            postMessageToParent(getIFrameEl().contentWindow, { type: EmbedEvent.APP_INIT, data: {} }, mockPort);
+        });
+        await executeAfterWait(() => {
+            const { embedParams } = mockPort.postMessage.mock.calls[0][0].data;
+            expect(embedParams).not.toHaveProperty('spotterUsageLimitConfig');
+        });
+    });
+
     test('should pass brandHeadline through spotterVizConfig in APP_INIT', async () => {
         const spotterViz = { brandName: 'MyBrand', brandHeadline: "Hi, there! I'm" };
         const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
@@ -2657,9 +2699,9 @@ describe('Liveboard/viz embed tests', () => {
             // Should have called prerenderGeneric for the new embed instance
             expect(prerenderGenericSpy).toHaveBeenCalledTimes(1);
 
-            // Wrapper should be replaced (new wrapper element), child iframe
-            // may be reused
+            // Both the wrapper and the iframe should be replaced
             expect(newWrapper).not.toBe(oldWrapper);
+            expect(newChild).not.toBe(oldChild);
 
             // __tsEmbed on wrapper should now point to the new embed instance
             expect((newWrapper as any)[tsKey]).toBe(embedB);
@@ -3224,6 +3266,62 @@ describe('Liveboard/viz embed tests', () => {
                     width: 650,
                 },
             });
+        });
+    });
+
+    describe('Lazy loading listeners while pre-rendered', () => {
+        const preRenderId = 'lazyLoadPreRender';
+
+        const renderPreRender = async () => {
+            mockMessageChannel();
+            const embed = new LiveboardEmbed(getRootEl(), {
+                preRenderId,
+                fullHeight: true,
+            } as LiveboardViewConfig);
+            await embed.preRender();
+            await waitFor(() => !!getIFrameEl());
+            return embed;
+        };
+
+        test('should stop the scroll listener when the pre-render is hidden', async () => {
+            const embed = await renderPreRender();
+            await embed.showPreRender();
+            const removeSpy = jest.spyOn(window, 'removeEventListener');
+
+            embed.hidePreRender();
+
+            expect(removeSpy).toHaveBeenCalledWith('scroll', expect.any(Function), true);
+            removeSpy.mockRestore();
+            embed.destroy();
+        });
+
+        test('should restart the scroll listener when the pre-render is shown again', async () => {
+            const embed = await renderPreRender();
+            await embed.showPreRender();
+            embed.hidePreRender();
+            const addSpy = jest.spyOn(window, 'addEventListener');
+
+            await embed.showPreRender();
+
+            expect(addSpy).toHaveBeenCalledWith('scroll', expect.any(Function), true);
+            addSpy.mockRestore();
+            embed.destroy();
+        });
+
+        test('should stop the previous instance listeners when a new instance takes over', async () => {
+            const previous = await renderPreRender();
+            await previous.showPreRender();
+            const previousStop = jest.spyOn((previous as any).fullHeightController, 'destroy');
+
+            const next = new LiveboardEmbed(getRootEl(), {
+                preRenderId,
+                fullHeight: true,
+                liveboardId: 'nextLiveboard',
+            } as LiveboardViewConfig);
+            await next.showPreRender();
+
+            expect(previousStop).toHaveBeenCalled();
+            next.destroy();
         });
     });
 

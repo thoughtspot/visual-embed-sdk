@@ -25,7 +25,11 @@ import {
     TriggerResponse,
 } from '../contracts/host-event-contracts';
 import { EmbedEventPayload } from '../contracts/embed-event-payloads';
-import { isMessageFromIframe, postMessageToIframe } from '../utils/transport/iframe-transport';
+import {
+    isMessageFromIframe,
+    postMessageToIframe,
+    sendMessageWithResponse,
+} from '../utils/transport/iframe-transport';
 import { logger } from '../utils/logger';
 import { getAuthenticationToken } from '../authToken';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
@@ -125,6 +129,8 @@ const UPDATE_EMBED_PARAMS_SETTLE_MS = 200;
 // truthy, so null or '' leaves the previous embed's values in place. '&' is
 // truthy and parses to {}.
 const NO_RUNTIME_PARAMS = '&';
+
+const DESTROY_EMBED_MESSAGE = { type: HostEvent.DestroyEmbed, data: {} };
 
 /**
  * Params kept on the iframe `src` when `excludeConfigFromURL` is set. The rest
@@ -1639,6 +1645,8 @@ export class TsEmbed {
      */
     private embedContainerReadyCallbacks: Array<() => void> = [];
 
+    private createdPreRender = false;
+
     protected getPreRenderObj<T extends TsEmbed>(): T {
         return this.preRenderController.getOwnerEmbed<T>();
     }
@@ -1912,8 +1920,10 @@ export class TsEmbed {
     /**
      * Creates the preRender shell
      * @param showPreRenderByDefault - Show the preRender after render, hidden by default
+     * @param replaceExistingPreRender - Discard any existing preRender with the same ID
+     * and create a new iframe from this embed's config. By default, the existing
+     * preRender is reused.
      */
-
     public async preRender(
         showPreRenderByDefault = false,
         replaceExistingPreRender = false,
@@ -1934,6 +1944,13 @@ export class TsEmbed {
                 this.showPreRender();
             }
             return this;
+        }
+        this.createdPreRender = true;
+
+        if (isAlreadyRendered) {
+            // connect() adopted the existing iframe, and renderIFrame() reuses
+            // an iframe it already has. Drop it so a new one is created.
+            this.setIframeElement(undefined);
         }
 
         return this.handleRenderForPrerender();
@@ -1978,34 +1995,134 @@ export class TsEmbed {
     public destroy(): void {
         try {
             this.removeFullscreenChangeHandler();
-            this.unsubscribeToEvents();
-            this.preRenderController.destroy();
-            if (!this.isRendered) {
+            if (this.isRendered && this.preRenderController.isConnected()) {
+                this.teardownPreRender();
                 return;
             }
-            if (!getEmbedConfig().waitForCleanupOnDestroy) {
-                this.trigger(HostEvent.DestroyEmbed);
-                this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-            } else {
-                const cleanupTimeout = getEmbedConfig().cleanupTimeout;
-                Promise.race([
-                    this.trigger(HostEvent.DestroyEmbed),
+            this.unsubscribeToEvents();
+            if (!this.isRendered) {
+                this.preRenderController.destroy();
+                return;
+            }
+            const { waitForCleanupOnDestroy, cleanupTimeout } = getEmbedConfig();
+            if (!waitForCleanupOnDestroy) {
+                this.postDestroyEmbed();
+                this.removeEmbedFromDom();
+                return;
+            }
+            Promise.race([
+                this.postDestroyEmbedAndWait(cleanupTimeout),
+                new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
+            ])
+                .catch((e) => {
+                    logger.log('Error destroying TS Embed', e);
+                })
+                .finally(() => {
+                    try {
+                        this.removeEmbedFromDom();
+                    } catch (e) {
+                        logger.log('Error removing DOM element on destroy', e);
+                    }
+                });
+        } catch (e) {
+            logger.log('Error destroying TS Embed', e);
+        }
+    }
+
+    // Both post synchronously: trigger() only posts after a few awaits, and a
+    // detached iframe has no contentWindow, so the event would be dropped.
+    private postDestroyEmbed(): void {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return;
+        }
+        postMessageToIframe(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            new MessageChannel(),
+        );
+    }
+
+    private postDestroyEmbedAndWait(timeoutMs: number): Promise<unknown> {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return Promise.resolve(null);
+        }
+        return sendMessageWithResponse(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            timeoutMs,
+        );
+    }
+
+    private reportDestroyEmbed(): void {
+        reportHostEvent({
+            hostEvent: HostEvent.DestroyEmbed,
+            payload: {},
+            embedComponentType: this.viewConfig?.embedComponentType,
+        });
+    }
+
+    private removeEmbedFromDom(): void {
+        this.preRenderController.destroy();
+        this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+    }
+
+    // The SDK owns a pre-rendered iframe, so by default it keeps it alive
+    // (hidden) until the app has cancelled pending requests.
+    private async teardownPreRender(): Promise<void> {
+        const preRenderConfig = this.getPreRenderConfig();
+        const waitForCleanup = preRenderConfig.waitForCleanupOnDestroy ?? true;
+        const cleanupTimeout = preRenderConfig.cleanupTimeout ?? getEmbedConfig().cleanupTimeout;
+        this.hidePreRender();
+        const removePreRender = this.preRenderController.release();
+        try {
+            if (waitForCleanup) {
+                await Promise.race([
+                    this.postDestroyEmbedAndWait(cleanupTimeout),
                     new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
-                ])
-                    .catch((e) => {
-                        logger.log('Error destroying TS Embed', e);
-                    })
-                    .finally(() => {
-                        try {
-                            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-                        } catch (e) {
-                            logger.log('Error removing DOM element on destroy', e);
-                        }
-                    });
+                ]);
+            } else {
+                this.postDestroyEmbed();
             }
         } catch (e) {
             logger.log('Error destroying TS Embed', e);
         }
+        try {
+            removePreRender();
+            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+        } catch (e) {
+            logger.log('Error removing DOM element on destroy', e);
+        }
+    }
+
+    /**
+     * Replaces the pre-rendered iframe with a fresh one under the same
+     * pre-render id, to free the memory a long-lived pre-render builds up.
+     *
+     * The old iframe is hidden at once, sent {@link HostEvent.DestroyEmbed} so
+     * it can cancel pending requests, and removed once it acknowledges or
+     * `cleanupTimeout` passes. The new one keeps the old one's visibility:
+     * shown with this embed's content if the old one was showing, hidden
+     * otherwise.
+     * @example
+     * ```js
+     * await liveboardEmbed.resetPreRender();
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     */
+    public async resetPreRender(): Promise<TsEmbed> {
+        if (!this.preRenderController.isConnected()) {
+            logger.warn('resetPreRender needs a pre-rendered embed. Call preRender first.');
+            return this;
+        }
+        const wasShown = this.preRenderController.isRevealed();
+        await this.teardownPreRender();
+        // render() reuses this.iFrame; drop it so the reset builds a new one.
+        this.iFrame = undefined;
+        return this.preRender(wasShown, true);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {
@@ -2112,6 +2229,13 @@ export class TsEmbed {
         // Setup fullscreen change handler for prerendered components
         if (this.iFrame) {
             this.setupFullscreenChangeHandler();
+        }
+
+        // The instance that called preRender() keeps its handlers; one that
+        // only showed the iframe would otherwise handle every message forever.
+        const previous = this.getPreRenderObj<TsEmbed>();
+        if (previous && previous !== this && !previous.createdPreRender) {
+            previous.unsubscribeToEvents();
         }
 
         // Last, so everything above still sees the instance being taken over
