@@ -15,6 +15,7 @@ import {
     fixedEncodeURI,
     defaultParamsWithoutHiddenActions as defaultParams,
     expectUrlMatchesWithParams,
+    expectUrlToHaveParamsWithValues,
     getIFrameEl,
     postMessageToParent,
     testVisualOverridesInEmbed,
@@ -410,6 +411,26 @@ describe('Search embed tests', () => {
                 getIFrameSrc(),
                 `http://${thoughtSpotHost}/v2/?${defaultParams}&hideAction=${hideActionUrl}&dataSourceMode=expand&useLastSelectedSources=false${prefixParams}#/embed/saved-answer/${answerId}`,
             );
+        });
+    });
+
+    test('should name the Spreadsheet view action as the app does and hide it', async () => {
+        expect(Action.SpreadsheetView).toBe('spreadsheetView');
+
+        const searchEmbed = new SearchEmbed(getRootEl(), {
+            hiddenActions: [Action.SpreadsheetView],
+            ...defaultViewConfig,
+            answerId,
+        });
+        searchEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlToHaveParamsWithValues(getIFrameSrc(), {
+                hideAction: JSON.stringify([
+                    Action.ReportError,
+                    Action.SpreadsheetView,
+                    ...HiddenActionItemByDefaultForSearchEmbed,
+                ]),
+            });
         });
     });
 

@@ -10963,6 +10963,23 @@ export enum Action {
      * ```
      */
     IncludeCurrentChangesInLink = 'includeCurrentChangesInLink',
+    /**
+     * Controls the visibility of the **Spreadsheet** view of an Answer. When
+     * hidden, the switch between **Query** and **Spreadsheet** is not shown,
+     * and the view cannot be opened: an Answer saved from the
+     * **Spreadsheet** view, or a link to that view, opens the Answer view
+     * instead.
+     *
+     * A `visibleActions` list must include this action to show the view.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.SpreadsheetView],
+     * }
+     * ```
+     */
+    SpreadsheetView = 'spreadsheetView',
 }
 
 /**
