@@ -1,7 +1,9 @@
 import {
     Action,
     BaseViewConfig,
+    customCssInterface,
     CustomisationsInterface,
+    CustomStyles,
     DefaultAppInitData,
     DisabledActionReasonMap,
     EmbedErrorCodes,
@@ -13,6 +15,7 @@ import {
     RuntimeFilter,
     RuntimeParameter,
 } from '../types';
+import { CustomCssVariables } from '../css-variables';
 import { ERROR_MESSAGE } from '../errors';
 import { getQueryParamString, setParamIfDefined } from '../utils';
 import { logger } from '../utils/logger';
@@ -23,6 +26,32 @@ import {
     withEmbedParams,
 } from './spotter-utils';
 import { TsEmbed } from './ts-embed';
+
+/**
+ * CSS variables that style an App: the ThoughtSpot variables in
+ * {@link CustomCssVariables}, and the CSS custom properties the App itself
+ * reads. An App's own variables are named by its author, so any name that
+ * starts with `--` is accepted.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+ * @group Embed components
+ */
+export type DataAppCssVariables = CustomCssVariables & {
+    [name: `--${string}`]: string;
+};
+
+/**
+ * Customizations for an App. Same as {@link CustomisationsInterface}, except
+ * that `style.customCSS.variables` also accepts the App's own CSS variables.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+ * @group Embed components
+ */
+export interface DataAppCustomizations extends Omit<CustomisationsInterface, 'style'> {
+    style?: Omit<CustomStyles, 'customCSS'> & {
+        customCSS?: Omit<customCssInterface, 'variables'> & {
+            variables?: DataAppCssVariables;
+        };
+    };
+}
 
 /**
  * The view configuration for an embedded App.
@@ -280,6 +309,9 @@ export interface DataAppEmbedViewConfig {
      * panel around it. Values set here take precedence over the
      * `customizations` passed to `init`.
      *
+     * An App's own CSS variables are named by its author: pass the names the
+     * App uses in `variables`, next to any ThoughtSpot `--ts-var-*` variable.
+     *
      * The `customCSSUrl` file must be served with CORS headers that allow the
      * ThoughtSpot origin. For a font the styles load from another domain, add
      * that domain to the CSP connect-src allowlist of the ThoughtSpot instance.
@@ -294,7 +326,11 @@ export interface DataAppEmbedViewConfig {
      *        style: {
      *            customCSSUrl: 'https://cdn.example.com/app-theme.css',
      *            customCSS: {
-     *                variables: { '--ts-var-root-background': '#f6f8fa' },
+     *                variables: {
+     *                    // A variable the App's author named
+     *                    '--acme-accent': '#2359b6',
+     *                    '--ts-var-root-background': '#f6f8fa',
+     *                },
      *                rules_UNSTABLE: { 'h1': { 'font-weight': '600' } },
      *            },
      *        },
@@ -302,7 +338,7 @@ export interface DataAppEmbedViewConfig {
      * });
      * ```
      */
-    customizations?: CustomisationsInterface;
+    customizations?: DataAppCustomizations;
 }
 
 /**

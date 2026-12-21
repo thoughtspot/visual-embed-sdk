@@ -156,11 +156,11 @@ describe('DataAppEmbed', () => {
         expect(params.get('radiantThemeEnabled')).toBe('true');
     });
 
-    it('sends the styles set on the embed at init', async () => {
+    it('sends the styles set on the embed at init, the App\'s own variables included', async () => {
         const style = {
             customCSSUrl: 'https://cdn.example.com/app-theme.css',
             customCSS: {
-                variables: { '--ts-var-root-background': '#f6f8fa' },
+                variables: { '--acme-accent': '#2359b6', '--ts-var-root-background': '#f6f8fa' },
                 rules_UNSTABLE: { h1: { 'font-weight': '600' } },
             },
         };
