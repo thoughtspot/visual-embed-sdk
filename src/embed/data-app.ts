@@ -213,7 +213,8 @@ export interface DataAppEmbedViewConfig {
      * empty. Turn them on with `starterPrompts.enable`, and set up to 4 in
      * `starterPrompts.dataApp`. Without `dataApp`, the panel shows the
      * prompts in `starterPrompts.quick`, as a Liveboard's panel does, and the
-     * default ones when that is unset too.
+     * default ones when that is unset too. Set `spotterExperienceVersion`
+     * too: without it the App shows no Spotter panel.
      *
      * Supported embed types: `DataAppEmbed`
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
@@ -236,7 +237,8 @@ export interface DataAppEmbedViewConfig {
     spotterChatConfig?: Pick<SpotterChatViewConfig, 'starterPrompts'>;
     /**
      * Shows Spotter's limitations text under the chat input in the App's
-     * Spotter panel.
+     * Spotter panel. Set `spotterExperienceVersion` too: without it the App
+     * shows no Spotter panel.
      *
      * Supported embed types: `DataAppEmbed`
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
@@ -245,6 +247,7 @@ export interface DataAppEmbedViewConfig {
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
      *    dataAppId: '<app-id>',
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
      *    showSpotterLimitations: true,
      * });
      * ```
