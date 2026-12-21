@@ -124,6 +124,7 @@ describe('Unit test for auth', () => {
     });
     afterEach(() => {
         authTokenService.resetCachedAuthToken();
+        authTokenService.storeSSOAccessTokenInCache(null);
         SessionService.resetCachedSessionInfo();
         jest.resetAllMocks();
     });
@@ -462,7 +463,7 @@ describe('Unit test for auth', () => {
 
         it('should set loggedInStatus from cachedAuthToken without calling isLoggedIn again after popup flow', async () => {
             Object.defineProperty(window, 'location', { value: { href: '', hash: '' } });
-            checkReleaseVersionInBetaInstance.storeValueInWindow('cachedAuthToken', 'test-cached-token');
+            checkReleaseVersionInBetaInstance.storeValueInWindow('cachedSSOAccessToken', 'test-cached-token');
             (authInstance as any).samlCompletionPromise = Promise.resolve();
             global.window.open = jest.fn();
 
@@ -522,7 +523,7 @@ describe('Unit test for auth', () => {
             await authPromise;
 
             expect(
-                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedAuthToken'),
+                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedSSOAccessToken'),
             ).toBe(accessToken);
             expect(authInstance.loggedInStatus).toBe(true);
             expect(popup.close).toHaveBeenCalled();
@@ -540,7 +541,7 @@ describe('Unit test for auth', () => {
             ].forEach((event) => messageHandler!(event));
 
             expect(
-                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedAuthToken'),
+                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedSSOAccessToken'),
             ).toBeFalsy();
             expect(popup.close).not.toHaveBeenCalled();
 
@@ -550,6 +551,48 @@ describe('Unit test for auth', () => {
             expect(popup.close).toHaveBeenCalled();
         });
 
+    });
+
+    describe('logout', () => {
+        const logoutUrl = `${thoughtSpotHost}${authService.EndPoints.LOGOUT}`;
+
+        beforeEach(() => {
+            fetchMock.resetMocks();
+            fetchMock.mockResponseOnce('', { status: 204 });
+        });
+
+        it('should not send the cached trusted auth login token as a Bearer on logout', async () => {
+            jest.spyOn(EmbedConfig, 'getEmbedConfig').mockReturnValue({
+                thoughtSpotHost,
+                authType: AuthType.TrustedAuthToken,
+            });
+            authTokenService.storeAuthTokenInCache('login-token');
+
+            await authInstance.logout({ thoughtSpotHost } as any);
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(url).toBe(logoutUrl);
+            expect(init).toEqual(expect.objectContaining({ method: 'POST', credentials: 'include' }));
+            expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+            expect(authTokenService.getCacheAuthToken()).toBeFalsy();
+        });
+
+        it('should clear the SSO access token before the logout call so it ends the cookie session', async () => {
+            jest.spyOn(EmbedConfig, 'getEmbedConfig').mockReturnValue({
+                thoughtSpotHost,
+                authType: AuthType.SAMLRedirect,
+            });
+            authTokenService.storeSSOAccessTokenInCache('sso-access-token');
+
+            await authInstance.logout({ thoughtSpotHost } as any);
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(url).toBe(logoutUrl);
+            expect(init).toEqual(expect.objectContaining({ method: 'POST', credentials: 'include' }));
+            expect(authTokenService.getCacheSSOAccessToken()).toBeFalsy();
+        });
     });
 
     describe('doOIDCAuth', () => {

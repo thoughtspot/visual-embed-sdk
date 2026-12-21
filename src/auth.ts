@@ -1,5 +1,5 @@
 import EventEmitter from 'eventemitter3';
-import { getAuthenticationToken, storeAuthTokenInCache, getCacheAuthToken } from './authToken';
+import { getAuthenticationToken, getCacheSSOAccessToken, storeSSOAccessTokenInCache } from './authToken';
 import { getEmbedConfig } from './embed/embedConfig';
 import { initMixpanel } from './mixpanel-service';
 import {
@@ -477,7 +477,7 @@ async function samlPopupFlow(
             if (e.data?.type === EmbedEvent.SAMLComplete) {
                 if (e.data.accessToken) {
                     const decodedToken = decodeURIComponent(e.data.accessToken);
-                    storeAuthTokenInCache(decodedToken);
+                    storeSSOAccessTokenInCache(decodedToken);
                 }
                 samlCompletionResolved = true;
                 if (popupClosedCheck) {
@@ -525,7 +525,7 @@ const doSSOAuth = async (embedConfig: EmbedConfig, ssoEndPoint: string): Promise
             embedConfig.authTriggerText,
             thoughtSpotHost,
         );
-        const cachedToken = getCacheAuthToken();
+        const cachedToken = getCacheSSOAccessToken();
         if (cachedToken) {
             loggedInStatus = true;
         } else {
@@ -589,6 +589,7 @@ export const doOIDCAuth = async (embedConfig: EmbedConfig) => {
 
 export const logout = async (embedConfig: EmbedConfig): Promise<boolean> => {
     const { thoughtSpotHost } = embedConfig;
+    storeSSOAccessTokenInCache(null);
     await fetchLogoutService(thoughtSpotHost);
     resetAllCachedServices();
     const thoughtspotIframes = document.querySelectorAll("[data-ts-iframe='true']");

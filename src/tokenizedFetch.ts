@@ -1,4 +1,4 @@
-import { getAuthenticationToken, getCacheAuthToken } from './authToken';
+import { getAuthenticationToken, getCacheSSOAccessToken } from './authToken';
 import { getEmbedConfig } from './embed/embedConfig';
 
 import { AuthType } from './types';
@@ -23,7 +23,7 @@ export const tokenizedFetch: typeof fetch = async (input, init): Promise<Respons
     const options: RequestInit = { ...init };
     let token: string | undefined;
     if (embedConfig.authType !== AuthType.TrustedAuthTokenCookieless) {
-        token = getCacheAuthToken();
+        token = getCacheSSOAccessToken();
         if (!token) {
             return fetch(input, { ...options, credentials: 'include' });
         }
