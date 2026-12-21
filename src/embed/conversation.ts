@@ -316,7 +316,7 @@ export interface StarterPreviewDataCategory {
  * Content configuration for the Spotter starter prompts.
  * Keys are fixed: `quick` (Basic Search), `research` (Deep Analysis),
  * `previewData` (Data Literacy), `liveboard` (Liveboard chat panel) and
- * `dataAppEmbed` (App chat panel).
+ * `dataApp` (App chat panel).
  *
  * Note: this controls the Spotter chat interface only. The starter prompts on
  * the Liveboard SpotterViz surface are configured separately through
@@ -349,7 +349,7 @@ export interface StarterPromptsConfig {
      * Starter prompts for the Spotter chat panel in an App. Up to 4 are shown.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
      */
-    dataAppEmbed?: StarterPromptQuestion[];
+    dataApp?: StarterPromptQuestion[];
 }
 
 /**
@@ -406,7 +406,10 @@ export interface SpotterChatViewConfig {
      * `visibleActions` using `Action.QuickSearchPill`,
      * `Action.DeepAnalysisPill` and `Action.DataLiteracyPill`.
      *
-     * Supported embed types: `SpotterEmbed`, `LiveboardEmbed`, `AppEmbed`
+     * `DataAppEmbed` supports it from ThoughtSpot Cloud 27.2.0.cl, for the
+     * App's Spotter panel. See `DataAppEmbedViewConfig.spotterChatConfig`.
+     *
+     * Supported embed types: `SpotterEmbed`, `LiveboardEmbed`, `AppEmbed`, `DataAppEmbed`
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.10.0.cl
      * @example
      * ```js

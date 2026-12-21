@@ -122,7 +122,7 @@ describe('DataAppEmbed', () => {
     it('sends the Spotter panel options, with starter prompts at init only', async () => {
         const starterPrompts = {
             enable: true,
-            dataAppEmbed: [{ label: 'Top regions', prompt: 'Which regions sold the most?' }],
+            dataApp: [{ label: 'Top regions', prompt: 'Which regions sold the most?' }],
         };
         const embed = new DataAppEmbed(getRootEl(), {
             dataAppId: 'app-1',
