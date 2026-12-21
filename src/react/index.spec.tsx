@@ -100,6 +100,9 @@ describe('React Components', () => {
                     hiddenActions={[Action.Remove]}
                     disabledActions={[Action.Share]}
                     disabledActionReason="Not here"
+                    customizations={{
+                        style: { customCSS: { variables: { '--acme-accent': '#2359b6' } } },
+                    }}
                 />,
             );
 

@@ -1,6 +1,10 @@
 import {
     Action,
     BaseViewConfig,
+    customCssInterface,
+    CustomisationsInterface,
+    CustomStyles,
+    DefaultAppInitData,
     DisabledActionReasonMap,
     EmbedErrorCodes,
     EmbedErrorSeverity,
@@ -11,11 +15,43 @@ import {
     RuntimeFilter,
     RuntimeParameter,
 } from '../types';
+import { CustomCssVariables } from '../css-variables';
 import { ERROR_MESSAGE } from '../errors';
 import { getQueryParamString, setParamIfDefined } from '../utils';
 import { logger } from '../utils/logger';
-import { SpotterExperienceVersion } from './spotter-utils';
+import { SpotterChatViewConfig } from './conversation';
+import {
+    buildStarterPromptsAppInitData,
+    SpotterExperienceVersion,
+    withEmbedParams,
+} from './spotter-utils';
 import { TsEmbed } from './ts-embed';
+
+/**
+ * CSS variables that style an App: the ThoughtSpot variables in
+ * {@link CustomCssVariables}, and the CSS custom properties the App itself
+ * reads. An App's own variables are named by its author, so any name that
+ * starts with `--` is accepted.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+ * @group Embed components
+ */
+export type DataAppCssVariables = CustomCssVariables & {
+    [name: `--${string}`]: string;
+};
+
+/**
+ * Customizations for an App. Same as {@link CustomisationsInterface}, except
+ * that `style.customCSS.variables` also accepts the App's own CSS variables.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+ * @group Embed components
+ */
+export interface DataAppCustomizations extends Omit<CustomisationsInterface, 'style'> {
+    style?: Omit<CustomStyles, 'customCSS'> & {
+        customCSS?: Omit<customCssInterface, 'variables'> & {
+            variables?: DataAppCssVariables;
+        };
+    };
+}
 
 /**
  * The view configuration for an embedded App.
@@ -202,6 +238,107 @@ export interface DataAppEmbedViewConfig {
      * ```
      */
     spotterExperienceVersion?: SpotterExperienceVersion;
+    /**
+     * Starter prompts for the App's Spotter panel, shown while the chat is
+     * empty. Turn them on with `starterPrompts.enable`, and set up to 4 in
+     * `starterPrompts.dataApp`. Without `dataApp`, the panel shows the
+     * prompts in `starterPrompts.quick`, as a Liveboard's panel does, and the
+     * default ones when that is unset too. Set `spotterExperienceVersion`
+     * too: without it the App shows no Spotter panel.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+     *    spotterChatConfig: {
+     *        starterPrompts: {
+     *            enable: true,
+     *            dataApp: [
+     *                { label: 'Top regions', prompt: 'Which regions sold the most?' },
+     *            ],
+     *        },
+     *    },
+     * });
+     * ```
+     */
+    spotterChatConfig?: Pick<SpotterChatViewConfig, 'starterPrompts'>;
+    /**
+     * Shows Spotter's limitations text under the chat input in the App's
+     * Spotter panel. Set `spotterExperienceVersion` too: without it the App
+     * shows no Spotter panel.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11,
+     *    showSpotterLimitations: true,
+     * });
+     * ```
+     */
+    showSpotterLimitations?: boolean;
+    /**
+     * Opens the App, its header and its Spotter panel in dark appearance
+     * when `true`, overriding the `isDarkMode` value passed to `init`. To
+     * switch after the App opens, use `HostEvent.UpdateTheme`.
+     *
+     * An App built with one appearance, or set to one, keeps it.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    isDarkMode: true,
+     * });
+     * // Later, when your application switches theme
+     * embed.trigger(HostEvent.UpdateTheme, { isDarkMode: false });
+     * ```
+     */
+    isDarkMode?: boolean;
+    /**
+     * Styles the App with custom CSS: variables, rules and a CSS file. The
+     * styles apply inside the App as well as to the header and the Spotter
+     * panel around it. Values set here take precedence over the
+     * `customizations` passed to `init`.
+     *
+     * An App's own CSS variables are named by its author: pass the names the
+     * App uses in `variables`, next to any ThoughtSpot `--ts-var-*` variable.
+     *
+     * The `customCSSUrl` file must be served with CORS headers that allow the
+     * ThoughtSpot origin. For a font the styles load from another domain, add
+     * that domain to the CSP connect-src allowlist of the ThoughtSpot instance.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    customizations: {
+     *        style: {
+     *            customCSSUrl: 'https://cdn.example.com/app-theme.css',
+     *            customCSS: {
+     *                variables: {
+     *                    // A variable the App's author named
+     *                    '--acme-accent': '#2359b6',
+     *                    '--ts-var-root-background': '#f6f8fa',
+     *                },
+     *                rules_UNSTABLE: { 'h1': { 'font-weight': '600' } },
+     *            },
+     *        },
+     *    },
+     * });
+     * ```
+     */
+    customizations?: DataAppCustomizations;
 }
 
 /**
@@ -292,7 +429,14 @@ export class DataAppEmbed extends TsEmbed {
             Param.SpotterExperienceVersion,
             this.viewConfig.spotterExperienceVersion,
         );
+        setParamIfDefined(params, Param.ShowSpotterLimitations, this.viewConfig.showSpotterLimitations, true);
         return params;
+    }
+
+    // Starter prompt text goes in the init message, never in the URL.
+    protected async getAppInitData(): Promise<DefaultAppInitData> {
+        const defaultAppInitData = await super.getAppInitData();
+        return withEmbedParams(defaultAppInitData, buildStarterPromptsAppInitData(this.viewConfig));
     }
 
     private getDataAppPath(dataAppId: string): string {

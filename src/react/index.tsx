@@ -339,7 +339,9 @@ export const PreRenderedSearchBarEmbed = componentFactory<
     SearchBarViewConfig
 >(_SearchBarEmbed, true);
 
-interface DataAppEmbedProps extends EmbedProps, DataAppEmbedViewConfig { }
+// An App's customizations also take the App's own CSS variable names.
+interface DataAppEmbedProps
+    extends Omit<EmbedProps, 'customizations'>, DataAppEmbedViewConfig { }
 // DataAppEmbedViewConfig has options no other view config has, so these two
 // types fit it to the factory's constraints. A ref takes the last
 // constructor of the intersection, so DataAppEmbed stays last.
