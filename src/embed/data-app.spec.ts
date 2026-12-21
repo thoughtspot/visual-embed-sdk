@@ -156,6 +156,23 @@ describe('DataAppEmbed', () => {
         expect(params.get('radiantThemeEnabled')).toBe('true');
     });
 
+    it('sends the styles set on the embed at init', async () => {
+        const style = {
+            customCSSUrl: 'https://cdn.example.com/app-theme.css',
+            customCSS: {
+                variables: { '--ts-var-root-background': '#f6f8fa' },
+                rules_UNSTABLE: { h1: { 'font-weight': '600' } },
+            },
+        };
+        const embed = new DataAppEmbed(getRootEl(), {
+            dataAppId: 'app-1',
+            customizations: { style },
+        });
+        await embed.render();
+        const initData = await (embed as any).getAppInitData();
+        expect(initData.customisations.style).toEqual(style);
+    });
+
     it('ignores fullHeight with a warning', () => {
         const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
         const embed = new DataAppEmbed(getRootEl(), {

@@ -1,6 +1,7 @@
 import {
     Action,
     BaseViewConfig,
+    CustomisationsInterface,
     DefaultAppInitData,
     DisabledActionReasonMap,
     EmbedErrorCodes,
@@ -273,6 +274,35 @@ export interface DataAppEmbedViewConfig {
      * ```
      */
     isDarkMode?: boolean;
+    /**
+     * Styles the App with custom CSS: variables, rules and a CSS file. The
+     * styles apply inside the App as well as to the header and the Spotter
+     * panel around it. Values set here take precedence over the
+     * `customizations` passed to `init`.
+     *
+     * The `customCSSUrl` file must be served with CORS headers that allow the
+     * ThoughtSpot origin. For a font the styles load from another domain, add
+     * that domain to the CSP connect-src allowlist of the ThoughtSpot instance.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     *    customizations: {
+     *        style: {
+     *            customCSSUrl: 'https://cdn.example.com/app-theme.css',
+     *            customCSS: {
+     *                variables: { '--ts-var-root-background': '#f6f8fa' },
+     *                rules_UNSTABLE: { 'h1': { 'font-weight': '600' } },
+     *            },
+     *        },
+     *    },
+     * });
+     * ```
+     */
+    customizations?: CustomisationsInterface;
 }
 
 /**
