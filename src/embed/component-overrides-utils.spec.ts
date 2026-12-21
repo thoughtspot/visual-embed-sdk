@@ -1,8 +1,7 @@
-import { buildComponentOverridesAppInitData } from './component-overrides-utils';
+import { getComponentOverridesInitData } from './component-overrides-utils';
 import type { ComponentOverridesConfig, EmbedConfig } from '../types';
 
-describe('buildComponentOverridesAppInitData', () => {
-    const base = { type: 'APP_INIT' } as any;
+describe('getComponentOverridesInitData', () => {
     const fromInit: ComponentOverridesConfig = {
         bundleUrl: 'https://cdn.example.com/init-bundle.js',
         globalName: 'InitBundle',
@@ -18,38 +17,25 @@ describe('buildComponentOverridesAppInitData', () => {
         customizations: { componentOverrides },
     } as EmbedConfig);
 
-    it('returns initData unchanged when neither config sets componentOverrides', () => {
-        expect(buildComponentOverridesAppInitData(base, embedConfigWith(), {})).toBe(base);
+    it('returns an empty object when neither config sets componentOverrides', () => {
+        expect(getComponentOverridesInitData(embedConfigWith(), {})).toEqual({});
     });
 
     it('uses the init config value when the view config has none', () => {
-        const result = buildComponentOverridesAppInitData(base, embedConfigWith(fromInit), {});
-        expect(result.embedParams?.componentOverrides).toEqual(fromInit);
+        expect(getComponentOverridesInitData(embedConfigWith(fromInit), {}))
+            .toEqual({ embedParams: { componentOverrides: fromInit } });
     });
 
     it('prefers the view config value over the init config value', () => {
-        const result = buildComponentOverridesAppInitData(base, embedConfigWith(fromInit), {
+        expect(getComponentOverridesInitData(embedConfigWith(fromInit), {
             customizations: { componentOverrides: fromView },
-        });
-        expect(result.embedParams?.componentOverrides).toEqual(fromView);
+        })).toEqual({ embedParams: { componentOverrides: fromView } });
     });
 
     it('reads the legacy customisations spelling on the init config', () => {
-        const result = buildComponentOverridesAppInitData(
-            base,
+        expect(getComponentOverridesInitData(
             { customisations: { componentOverrides: fromInit } } as any,
             {},
-        );
-        expect(result.embedParams?.componentOverrides).toEqual(fromInit);
-    });
-
-    it('preserves existing embedParams keys', () => {
-        const spotterVizConfig = { brandName: 'MyBrand' };
-        const result = buildComponentOverridesAppInitData(
-            { ...base, embedParams: { spotterVizConfig } },
-            embedConfigWith(fromInit),
-            {},
-        );
-        expect(result.embedParams).toEqual({ spotterVizConfig, componentOverrides: fromInit });
+        )).toEqual({ embedParams: { componentOverrides: fromInit } });
     });
 });
