@@ -1,3 +1,4 @@
+import EventEmitter from 'eventemitter3';
 import 'jest-fetch-mock';
 import * as authInstance from './auth';
 import * as authTokenService from './authToken';
@@ -404,7 +405,8 @@ describe('Unit test for auth', () => {
             const mockEventEmitter = { 
                 emit: emitSpy,
                 once: jest.fn(),
-                on: jest.fn()
+                on: jest.fn(),
+                off: jest.fn(),
             };
             authInstance.setAuthEE(mockEventEmitter as any);
             jest.spyOn(tokenAuthService, 'isActiveService')
@@ -550,6 +552,60 @@ describe('Unit test for auth', () => {
             expect(popup.close).toHaveBeenCalled();
         });
 
+        describe('popup triggers', () => {
+            const clickButton = () => document.getElementById('ts-auth-btn').click();
+            const emitTrigger = () => authInstance.getAuthEE()
+                .emit(authInstance.AuthEvent.TRIGGER_SSO_POPUP);
+            const closePopup = (popup: { closed: boolean }) => {
+                popup.closed = true;
+                jest.advanceTimersByTime(500);
+                (window.open as jest.Mock).mockReset().mockImplementation(() => {
+                    popup.closed = false;
+                    return popup;
+                });
+            };
+
+            beforeEach(() => {
+                jest.useFakeTimers({ doNotFake: ['setTimeout'] });
+                authInstance.setAuthEE(new EventEmitter());
+            });
+
+            afterEach(() => {
+                jest.useRealTimers();
+                authInstance.setAuthEE(null);
+            });
+
+            it('should reopen the popup each time it is closed without authentication', async () => {
+                const { popup } = await startSamlPopupFlow();
+                [clickButton, emitTrigger, emitTrigger, clickButton].forEach((trigger) => {
+                    closePopup(popup);
+                    trigger();
+                    expect(window.open).toHaveBeenCalledTimes(1);
+                });
+            });
+
+            it('should not stack event listeners when only the button is used', async () => {
+                const { popup } = await startSamlPopupFlow();
+                closePopup(popup);
+                clickButton();
+                closePopup(popup);
+                expect(authInstance.getAuthEE()
+                    .listenerCount(authInstance.AuthEvent.TRIGGER_SSO_POPUP)).toBe(1);
+            });
+
+            it('should not reopen the popup from the button after a successful login', async () => {
+                const { popup, authPromise, messageHandler } = await startSamlPopupFlow();
+                messageHandler!({
+                    origin: new URL(thoughtSpotHost).origin,
+                    source: popup,
+                    data: { type: EmbedEvent.SAMLComplete, accessToken: 'token' },
+                });
+                await authPromise;
+                closePopup(popup);
+                clickButton();
+                expect(window.open).not.toHaveBeenCalled();
+            });
+        });
     });
 
     describe('doOIDCAuth', () => {

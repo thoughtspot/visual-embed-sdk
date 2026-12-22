@@ -448,6 +448,7 @@ async function samlPopupFlow(
                     if (samlAuthWindow.closed) {
                         clearInterval(popupClosedCheck);
                         if (samlCompletionPromise && !samlCompletionResolved) {
+                            armPopupTriggers();
                             authEE?.emit(AuthStatus.SAML_POPUP_CLOSED_NO_AUTH);
                         }
                     }
@@ -457,14 +458,23 @@ async function samlPopupFlow(
             samlAuthWindow.focus();
         }
     };
+    let authElem: HTMLElement;
+    // Each trigger is single-use, so that the one used to log in does not
+    // reopen the popup afterwards. A popup closed without authentication
+    // re-arms both.
+    const armPopupTriggers = () => {
+        authElem?.addEventListener('click', openPopup, { once: true });
+        // Unlike addEventListener, the emitter does not ignore duplicates.
+        authEE?.off(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+        authEE?.once(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+    };
     let samlCompletionResolved = false;
     authEE?.emit(AuthStatus.WAITING_FOR_POPUP);
     const containerEl = getDOMNode(triggerContainer);
     if (containerEl) {
         containerEl.innerHTML = '<button id="ts-auth-btn" class="ts-auth-btn" style="margin: auto;"></button>';
-        const authElem = document.getElementById('ts-auth-btn');
+        authElem = document.getElementById('ts-auth-btn');
         authElem.textContent = triggerText;
-        authElem.addEventListener('click', openPopup, { once: true });
     }
     samlCompletionPromise = samlCompletionPromise || new Promise<void>((resolve, reject) => {
         window.addEventListener('message', (e) => {
@@ -489,7 +499,7 @@ async function samlPopupFlow(
         });
     });
 
-    authEE?.once(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+    armPopupTriggers();
     return samlCompletionPromise;
 }
 
