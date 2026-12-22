@@ -89,6 +89,18 @@ export interface SpotterSidebarViewConfig {
      */
     enableSchedules?: boolean;
     /**
+     * Opts the embed in to Agent Skills: the `/` menu that runs a skill from
+     * the chat, the Skills page, and the skill cards in a conversation. Off by
+     * default, so an embed that sends nothing keeps today's chat, and the
+     * agent doesn't use skills in its conversations either.
+     *
+     * The cluster must also have Agent Skills enabled; this flag only decides
+     * whether an embed host exposes them.
+     * @default false
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    enableSkills?: boolean;
+    /**
      * Custom title text for the sidebar header.
      * Defaults to translated "Spotter" text.
      * @version SDK: 1.47.0 | ThoughtSpot: 26.4.0.cl
@@ -932,6 +944,8 @@ export interface SpotterEmbedViewConfig extends Omit<BaseViewConfig, 'primaryAct
      *        // Opt in to Spotter schedules (sidebar row, schedules page,
      *        // scheduling from chat)
      *        enableSchedules: true,
+     *        // Opt in to Agent Skills (the / menu, the Skills page, skill cards)
+     *        enableSkills: true,
      *    },
      * })
      * ```
