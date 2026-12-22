@@ -605,6 +605,49 @@ describe('Unit test for auth', () => {
                 clickButton();
                 expect(window.open).not.toHaveBeenCalled();
             });
+
+            it.each([
+                ['button', clickButton],
+                ['event', emitTrigger],
+            ])('should let the %s retry after the browser blocks the popup', async (_, trigger) => {
+                const { popup } = await startSamlPopupFlow();
+                closePopup(popup);
+                (window.open as jest.Mock).mockReturnValueOnce(null);
+                trigger();
+                trigger();
+                expect(window.open).toHaveBeenCalledTimes(2);
+            });
+
+            it('should track each login separately when the flow runs again', async () => {
+                const { popup, authPromise, messageHandler } = await startSamlPopupFlow();
+                const completeLogin = () => messageHandler!({
+                    origin: new URL(thoughtSpotHost).origin,
+                    source: popup,
+                    data: { type: EmbedEvent.SAMLComplete, accessToken: 'token' },
+                });
+                completeLogin();
+                await authPromise;
+                closePopup(popup);
+
+                const onClosedNoAuth = jest.fn();
+                authInstance.getAuthEE()
+                    .on(authInstance.AuthStatus.SAML_POPUP_CLOSED_NO_AUTH, onClosedNoAuth);
+                jest.spyOn(tokenAuthService, 'isActiveService')
+                    .mockReturnValueOnce(Promise.resolve(false));
+                await authInstance.doSamlAuth({ ...embedConfig.doSamlAuthNoRedirect });
+
+                clickButton();
+                closePopup(popup);
+                expect(onClosedNoAuth).toHaveBeenCalledTimes(1);
+
+                clickButton();
+                expect(window.open).toHaveBeenCalledTimes(1);
+                completeLogin();
+                closePopup(popup);
+                expect(onClosedNoAuth).toHaveBeenCalledTimes(1);
+                clickButton();
+                expect(window.open).not.toHaveBeenCalled();
+            });
         });
     });
 
