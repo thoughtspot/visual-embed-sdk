@@ -159,7 +159,7 @@ export interface SpotterVizConfig {
      *
      * A key set here takes precedence over `brandName`, `liveboardBrandName`,
      * `spotterBrandName` and `insightTileBrandName` for the same term.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const embed = new LiveboardEmbed('#embed-container', {
@@ -184,7 +184,7 @@ export interface SpotterVizConfig {
 /**
  * Custom names for ThoughtSpot product terms in SpotterViz, keyed by product
  * concept. Every key is optional; a term without a custom name keeps its default.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+ * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
  * @group Embed components
  */
 export interface SpotterVizTerms {
