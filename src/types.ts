@@ -721,7 +721,7 @@ export interface EmbedConfig {
      * the iframe loads, and from adding the `embedContext` flag to the iframe URL.
      * Without the flag, the app does not wait for the embed context.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      * @default false
      */
     disableEmbedContext?: boolean;
@@ -1035,7 +1035,7 @@ export interface PreRenderConfig {
      * still governs embeds that are not pre-rendered.
      *
      * @default true
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     * @version SDK: 1.55.2 | ThoughtSpot: *
      */
     waitForCleanupOnDestroy?: boolean;
     /**
@@ -1044,7 +1044,7 @@ export interface PreRenderConfig {
      * Takes precedence over `cleanupTimeout` in `init()`.
      *
      * @default the `cleanupTimeout` passed to `init()` (5000)
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     * @version SDK: 1.55.2 | ThoughtSpot: *
      */
     cleanupTimeout?: number;
 }
@@ -11461,7 +11461,7 @@ export enum EmbedErrorCodes {
      * The shareable Liveboard link passed in `shareId` could not be applied:
      * it has expired, was deleted, is for another Liveboard or is not a valid
      * share ID. The Liveboard opened without the shared changes.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      */
     SHAREABLE_LINK_NOT_APPLIED = 'SHAREABLE_LINK_NOT_APPLIED',
 }

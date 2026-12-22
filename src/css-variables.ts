@@ -1877,7 +1877,7 @@ export interface CustomCssVariables {
 
     /**
      * Background color of the separator line between sections of a menu.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      */
     '--ts-var-menu-separator-background'?: string;
 
