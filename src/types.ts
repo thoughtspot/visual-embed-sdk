@@ -11007,19 +11007,25 @@ export enum Action {
      */
     IncludeCurrentChangesInLink = 'includeCurrentChangesInLink',
     /**
-     * Controls the visibility of the **Spreadsheet** view of an Answer. When
-     * hidden, the switch between **Query** and **Spreadsheet** is not shown,
-     * and the view cannot be opened: an Answer saved from the
-     * **Spreadsheet** view, or a link to that view, opens the Answer view
-     * instead.
+     * Controls the visibility and disabled state of the **Spreadsheet** view
+     * of an Answer.
+     *
+     * When hidden, the switch between **Query** and **Spreadsheet** is not
+     * shown. When disabled, the switch stays and its **Spreadsheet** option
+     * is grayed out, with the `disabledActionReason`, if one is set, as its
+     * tooltip. Either way the view cannot be opened: an Answer saved from
+     * the **Spreadsheet** view, or a link to that view, opens the Answer
+     * view instead.
      *
      * A `visibleActions` list must include this action to show the view.
+     * Disabling the view with `disabledActions` requires ThoughtSpot Cloud
+     * 27.3.0.cl or later.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
-     * {
-     *     hiddenActions: [Action.SpreadsheetView],
-     * }
+     * hiddenActions: [Action.SpreadsheetView]
+     * // or
+     * disabledActions: [Action.SpreadsheetView]
      * ```
      */
     SpreadsheetView = 'spreadsheetView',
