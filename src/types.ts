@@ -3097,6 +3097,10 @@ export enum EmbedEvent {
      *   or `API` when the App refuses it.
      * - `code` names the host event: `UPDATE_RUNTIME_FILTERS_VALIDATION`,
      *   `UPDATE_PARAMETERS_VALIDATION` or `UPDATE_DATA_APP_CONTROLS_VALIDATION`.
+     *
+     * If an App cannot be opened, an error is emitted in the same shape, with
+     * the `errorType` `API` and the `code` `DATA_APP_LOAD_FAILED`
+     * ({@link EmbedErrorCodes.DATA_APP_LOAD_FAILED}).
      * @returns error - An error object or message
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -11411,6 +11415,16 @@ export enum EmbedErrorCodes {
 
     /** Required App ID (`dataAppId`) is missing from configuration */
     DATA_APP_ID_MISSING = 'DATA_APP_ID_MISSING',
+
+    /**
+     * The App in `DataAppEmbed` could not be opened: it does not exist, the
+     * user does not have access to it, Apps are not enabled, or it failed to
+     * load. The `message` indicates the specific failure reason, except that
+     * a missing App and one that the user cannot access receive the same
+     * message.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    DATA_APP_LOAD_FAILED = 'DATA_APP_LOAD_FAILED',
 
     /** Conflicting action configuration detected */
     CONFLICTING_ACTIONS_CONFIG = 'CONFLICTING_ACTIONS_CONFIG',
