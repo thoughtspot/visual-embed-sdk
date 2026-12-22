@@ -107,6 +107,7 @@ import { ERROR_MESSAGE } from '../errors';
 import { PreRenderController, resolvePreRenderConfig } from '../pre-render';
 import { getPreauthInfo } from '../utils/sessionInfoService';
 import { HostEventClient } from './hostEventClient/host-event-client';
+import { getComponentOverridesInitData } from './component-overrides-utils';
 import {
     getInterceptInitData,
     handleInterceptEvent,
@@ -754,6 +755,7 @@ export class TsEmbed {
             embedExpiryInAuthToken: this.viewConfig.refreshAuthTokenOnNearExpiry ?? true,
             ...getInterceptInitData(this.viewConfig),
             ...getHostEventsConfig(this.viewConfig),
+            ...getComponentOverridesInitData(this.embedConfig, this.viewConfig),
         };
 
         return baseInitData;
