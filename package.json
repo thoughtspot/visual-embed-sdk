@@ -31,11 +31,6 @@
             "import": "./lib/src/react/all-types-export.js",
             "require": "./cjs/src/react/all-types-export.js",
             "types": "./lib/src/react/all-types-export.d.ts"
-        },
-        "./in-app-diagnostics": {
-            "import": "./lib/src/debug/in-app/index.js",
-            "require": "./cjs/src/debug/in-app/index.js",
-            "types": "./lib/src/debug/in-app/index.d.ts"
         }
     },
     "typesVersions": {
@@ -45,9 +40,6 @@
             ],
             "contracts": [
                 "./lib/src/contracts/index.d.ts"
-            ],
-            "in-app-diagnostics": [
-                "./lib/src/debug/in-app/index.d.ts"
             ]
         }
     },

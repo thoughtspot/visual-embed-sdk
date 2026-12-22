@@ -7,7 +7,6 @@ import {
     projectList, projectRead, projectSearch, projectWrite,
 } from './project';
 import { showActionPrompt } from './action-prompt';
-import { cookieProbe } from './in-app/responder';
 import {
     readStoredSession, setupFullPageDiagnostics, getFullPageDiagnosticsSessionId, endFullPageDiagnostics, resetFullPageDiagnostics,
 } from './index';
@@ -119,7 +118,7 @@ describe('analyseEvents', () => {
 
 describe('embed config report', () => {
     test('functionSource returns redacted source and flags native functions', () => {
-        // eslint-disable-next-line func-names
+         
         const fn = function getToken() {
             return 'token=abcdefghijklmnopqrst';
         };
@@ -190,7 +189,7 @@ const fakeDir = (name: string, tree: Record<string, any>, writes: Record<string,
         return fakeFile(n, tree, writes, prefix);
     },
 });
-// eslint-disable-next-line @typescript-eslint/no-use-before-define
+ 
 function fakeFile(name: string, parent: Record<string, any>, writes: Record<string, string>, prefix: string): any {
     return {
         kind: 'file',
@@ -303,15 +302,6 @@ describe('action prompt', () => {
 describe('screenshot', () => {
     test('reports when the Screen Capture API is unavailable', async () => {
         expect(await COMMAND_HANDLERS.capture_screenshot({})).toMatchObject({ captured: false });
-    });
-});
-
-describe('cookie probe', () => {
-    test('reports cookie access without reading other values', async () => {
-        const out = await cookieProbe();
-        expect(out).toHaveProperty('cookieEnabled');
-        expect(out).toHaveProperty('cookieWritable');
-        expect(out).toHaveProperty('hasStorageAccess');
     });
 });
 

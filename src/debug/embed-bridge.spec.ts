@@ -1,5 +1,4 @@
 import { sendEmbedCommand, embedFrames, embedSupportsDiagnostics, DIAGNOSTICS_MESSAGE_TYPE } from './embed-bridge';
-import { pickInApp, componentPath } from './in-app/responder';
 
 const HOST = 'https://cluster.example.com';
 
@@ -47,35 +46,5 @@ describe('embed bridge', () => {
         expect(await embedSupportsDiagnostics(ok, HOST, 'ABCD-2345')).toBe(true);
         expect(await embedSupportsDiagnostics(ok, HOST, 'ABCD-2345')).toBe(true);
         expect(pings).toBe(1);
-    });
-});
-
-describe('in-app responder pieces', () => {
-    beforeEach(() => {
-        document.body.innerHTML = `<div data-testid="liveboard"><div data-viz-id="v1" role="figure" aria-label="Sales by region">
-            <span id="title" class="viz-title">Sales by region</span></div></div>`;
-    });
-
-    test('componentPath lists identifying ancestors', () => {
-        const path = componentPath(document.getElementById('title') as Element);
-        expect(path.map((p) => p['data-viz-id'] || p['data-testid'] || p.el)).toEqual(['span#title.viz-title', 'v1', 'liveboard'].slice(1));
-    });
-
-    test('pickInApp returns the clicked element with component context', async () => {
-        (document as any).elementFromPoint = () => document.getElementById('title');
-        const pending = pickInApp({ timeoutMs: 1000, handBackOnLeave: true });
-        await new Promise((r) => setTimeout(r, 0));
-        document.dispatchEvent(new MouseEvent('click', { clientX: 1, clientY: 1, bubbles: true }));
-        const out = await pending;
-        expect(out).toMatchObject({ picked: true, selector: '#title' });
-        expect((out.component as any[])[0]['data-viz-id']).toBe('v1');
-        expect(JSON.stringify(out)).not.toContain('Sales by region</');
-    });
-
-    test('pickInApp hands back when the pointer leaves the embed', async () => {
-        const pending = pickInApp({ timeoutMs: 1000, handBackOnLeave: true });
-        await new Promise((r) => setTimeout(r, 0));
-        document.documentElement.dispatchEvent(new MouseEvent('mouseleave'));
-        expect(await pending).toEqual({ picked: false, reason: 'left' });
     });
 });
