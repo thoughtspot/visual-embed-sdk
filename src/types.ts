@@ -352,6 +352,49 @@ export interface CustomisationsInterface {
         [key: string]: any;
     };
     iconSpriteUrl?: string;
+    /**
+     * Your own component bundle, which replaces ThoughtSpot UI components
+     * such as Button with components from your design system.
+     *
+     * Beta: the fields can change before general availability. The
+     * feature must also be turned on for your ThoughtSpot instance,
+     * otherwise the bundle is not loaded.
+     *
+     * A value set in an embed's view config takes precedence over the
+     * value set in `init()`.
+     * @example
+     * ```js
+     * init({
+     *   // ...
+     *   customizations: {
+     *     componentOverrides: {
+     *       bundleUrl: 'https://cdn.example.com/acme-bundle.js',
+     *       globalName: 'AcmeBundle',
+     *       contractVersion: 1,
+     *       integrity: 'sha384-...',
+     *     },
+     *   },
+     * });
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    componentOverrides?: ComponentOverridesConfig;
+}
+
+/**
+ * Where to load your component bundle from, and how to check it.
+ * Used by {@link CustomisationsInterface.componentOverrides}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface ComponentOverridesConfig {
+    /** HTTPS URL of your built component bundle. */
+    bundleUrl: string;
+    /** Name of the global the bundle sets on `window`, for example `AcmeBundle`. */
+    globalName: string;
+    /** Major version of the component contract the bundle was built against. */
+    contractVersion: number;
+    /** Subresource Integrity hash of the bundle file, for example `sha384-...`. */
+    integrity?: string;
 }
 
 /**
@@ -1259,7 +1302,7 @@ export interface BaseViewConfig extends ApiInterceptFlags {
      * pass `true` while it shows the dark theme and `false` while it shows
      * the light theme. Leave it unset to inherit the `init` value.
      *
-     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`, `DataAppEmbed`
      * @version SDK: 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
