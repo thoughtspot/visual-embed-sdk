@@ -22,7 +22,7 @@ import {
 } from '../commands';
 import { DIAGNOSTICS_MESSAGE_TYPE } from '../embed-bridge';
 
-export const RESPONDER_VERSION = '1';
+export const RESPONDER_VERSION = '2';
 
 const SESSION_ID = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
@@ -58,6 +58,44 @@ export function componentPath(el: Element): Array<Record<string, string>> {
         node = node.parentElement;
     }
     return path;
+}
+
+const PROBE_COOKIE = 'ts_diag_probe';
+
+/**
+ * Cookie access inside the ThoughtSpot iframe: whether the browser lets
+ * the app keep cookies in this third-party context. Writes and removes one
+ * short-lived probe cookie; never reads other cookies' values.
+ */
+export async function cookieProbe(): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {
+        cookieEnabled: navigator.cookieEnabled,
+        secureContext: window.isSecureContext,
+    };
+    const doc = document as Document & { hasStorageAccess?: () => Promise<boolean> };
+    if (typeof doc.hasStorageAccess === 'function') {
+        try {
+            out.hasStorageAccess = await doc.hasStorageAccess();
+        } catch (e) {
+            out.hasStorageAccess = 'error';
+        }
+    } else {
+        out.hasStorageAccess = 'unsupported';
+    }
+    try {
+        const value = String(Date.now());
+        document.cookie = `${PROBE_COOKIE}=${value}; Path=/; Max-Age=30; SameSite=None; Secure`;
+        out.cookieWritable = document.cookie.split(';').some((c) => c.trim() === `${PROBE_COOKIE}=${value}`);
+        document.cookie = `${PROBE_COOKIE}=; Path=/; Max-Age=0; SameSite=None; Secure`;
+    } catch (e) {
+        out.cookieWritable = false;
+    }
+    try {
+        out.sessionCookiePresent = document.cookie.split(';').some((c) => /^\s*(JSESSIONID|clientId|userGUID)=/i.test(c));
+    } catch (e) {
+        out.sessionCookiePresent = 'unknown';
+    }
+    return out;
 }
 
 let picking = false;
@@ -121,7 +159,9 @@ export function installDiagnosticsResponder(options: ResponderOptions = {}): () 
         options.onCommand?.(String(command));
         try {
             if (command === 'ping') {
-                reply({ result: { version: RESPONDER_VERSION, commands: ['ping', 'pick_element', ...READ_ONLY] } });
+                reply({ result: { version: RESPONDER_VERSION, commands: ['ping', 'pick_element', 'cookie_probe', ...READ_ONLY] } });
+            } else if (command === 'cookie_probe') {
+                reply({ result: await cookieProbe() });
             } else if (command === 'pick_element') {
                 reply({ result: await pickInApp(args) });
             } else if ((READ_ONLY as readonly string[]).includes(command)) {

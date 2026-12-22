@@ -1,4 +1,4 @@
 export {
-    installDiagnosticsResponder, pickInApp, componentPath, RESPONDER_VERSION,
+    installDiagnosticsResponder, pickInApp, componentPath, cookieProbe, RESPONDER_VERSION,
 } from './responder';
 export type { ResponderOptions } from './responder';

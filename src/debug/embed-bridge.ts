@@ -20,6 +20,8 @@ export const EMBED_COMMANDS = [
     'element_at_point',
     'page_styles',
     'pick_element',
+    'cookie_probe',
+    'cluster_settings',
 ] as const;
 
 const originOf = (url: string): string => {

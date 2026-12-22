@@ -135,6 +135,16 @@ export function setupFullPageDiagnostics(
             .then(({ startCollector }) => startCollector(collectorOptions(rt)))
             .catch(() => null);
     }
+    const stored = readStoredSession(config.endpoint);
+    if (stored) {
+        // Allowed earlier in this tab: continue it without a prompt.
+        const rt = runtime;
+        rt.state = 'prompting';
+        setTimeout(() => {
+            startSession(rt, stored.trigger, stored.sessionId, stored.expiresAt, true);
+        }, 0);
+        return;
+    }
     if (config.prompt === 'on-init') {
         setTimeout(() => requestFullPageDiagnostics('on-init'), 0);
     }
@@ -166,10 +176,61 @@ export async function requestFullPageDiagnostics(
         emit('sdk', 'diagnostics.declined', 'info', { trigger });
         return null;
     }
-
-    const sessionId = createSessionId();
     const durationMs = rt.config.sessionDurationMs ?? DEFAULT_DURATION_MS;
-    const expiresAt = Date.now() + durationMs;
+    return startSession(rt, trigger, createSessionId(), Date.now() + durationMs, false);
+}
+
+const STORED_SESSION_KEY = 'ts-diagnostics-session';
+
+interface StoredSession {
+    sessionId: string;
+    expiresAt: number;
+    endpoint: string;
+    trigger: DiagnosticsTrigger;
+}
+
+const storeSession = (value: StoredSession | null): void => {
+    try {
+        if (value) window.sessionStorage.setItem(STORED_SESSION_KEY, JSON.stringify(value));
+        else window.sessionStorage.removeItem(STORED_SESSION_KEY);
+    } catch (e) {
+        // Storage blocked: the session simply ends on reload.
+    }
+};
+
+/**
+ * A session the user allowed earlier in this tab, still within its time
+ * limit. Lets a session continue across reloads (for example the dev
+ * server reloading after an approved fix), so the agent can verify it.
+ * @param endpoint
+ */
+export function readStoredSession(endpoint: string): StoredSession | null {
+    try {
+        const raw = window.sessionStorage.getItem(STORED_SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as StoredSession;
+        if (!parsed?.sessionId || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.sessionId)) return null;
+        if (parsed.endpoint !== endpoint || !(parsed.expiresAt > Date.now())) {
+            window.sessionStorage.removeItem(STORED_SESSION_KEY);
+            return null;
+        }
+        return parsed;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function startSession(
+    rt: Runtime,
+    trigger: DiagnosticsTrigger,
+    sessionId: string,
+    expiresAt: number,
+    resumed: boolean,
+): Promise<string> {
+    const durationMs = Math.max(0, expiresAt - Date.now());
+    storeSession({
+        sessionId, expiresAt, endpoint: rt.config.endpoint, trigger,
+    });
     const transport = new DiagnosticsTransport({
         endpoint: rt.config.endpoint,
         sessionId,
@@ -213,7 +274,9 @@ export async function requestFullPageDiagnostics(
     } catch (e) {
         emit('sdk', 'diagnostics.collector-failed', 'error', { message: String((e as Error)?.message || e) });
     }
-    emit('sdk', 'diagnostics.started', 'info', { trigger, sessionId, expiresAt });
+    emit('sdk', resumed ? 'diagnostics.resumed' : 'diagnostics.started', 'info', {
+        trigger, sessionId, expiresAt, url: window.location.pathname,
+    });
 
     let removeBanner: () => void = () => undefined;
     let ended = false;
@@ -221,6 +284,7 @@ export async function requestFullPageDiagnostics(
         if (ended) return;
         ended = true;
         clearTimeout(expiry);
+        storeSession(null);
         emit('sdk', 'diagnostics.ended', 'info', { sessionId });
         stopCommands();
         stopCollector();
@@ -243,7 +307,7 @@ export async function requestFullPageDiagnostics(
     rt.state = 'streaming';
     rt.sessionId = sessionId;
     rt.stopSession = stop;
-    logger.info(`Full page diagnostics session started: ${sessionId}`);
+    logger.info(`Full page diagnostics session ${resumed ? 'resumed' : 'started'}: ${sessionId}`);
     return sessionId;
 }
 

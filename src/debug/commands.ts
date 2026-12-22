@@ -468,6 +468,47 @@ export const COMMAND_HANDLERS: Record<string, (args: Record<string, unknown>) =>
             cookieNames: document.cookie.split(';').map((c) => c.split('=')[0].trim()).filter(Boolean),
         };
     },
+    /**
+     * Named causes for failures the browser hides from JavaScript (CSP,
+     * framing refused, CORS, third-party cookies, sign-in), with confidence
+     * and fix. Loaded on demand so the in-app responder stays small.
+     */
+    diagnose_blocks: async () => {
+        if (!commandContext) throw new Error('diagnose is not available');
+        const { diagnoseBlocks } = await import('./diagnose');
+        return diagnoseBlocks(commandContext);
+    },
+    /** The live init() config (secrets removed), callback sources, rendered embeds. */
+    embed_config: async () => {
+        const { embedConfigReport } = await import('./diagnose');
+        return embedConfigReport();
+    },
+    /** Runs the configured sign-in with the user's approval; never returns the token. */
+    check_auth: async () => {
+        if (!commandContext) throw new Error('check_auth is not available');
+        const { checkAuth } = await import('./diagnose');
+        return checkAuth(commandContext);
+    },
+    /** One screenshot of this tab (including the ThoughtSpot iframe), with approval. */
+    capture_screenshot: async (args) => {
+        const { captureScreenshot } = await import('./screenshot');
+        return captureScreenshot(args);
+    },
+    /** Asks the user to pick (or re-allow) their project folder. */
+    project_connect: async (args) => (await import('./project')).projectConnect(args),
+    /** Files under a folder of the connected project. */
+    project_list: async (args) => (await import('./project')).projectList(args),
+    /** One source file (redacted), optionally a line range. */
+    project_read: async (args) => (await import('./project')).projectRead(args),
+    /** Text or regex search across the project's source files. */
+    project_search: async (args) => (await import('./project')).projectSearch(args),
+    /** Proposes a change; written only after the user approves the diff. */
+    project_write: async (args) => (await import('./project')).projectWrite(args),
+    /** Reloads the page after answering; the session continues after the reload. */
+    reload_page: () => {
+        setTimeout(() => window.location.reload(), 800);
+        return { reloading: true, note: 'The session resumes after the reload; read the summary again in a few seconds.' };
+    },
 };
 
 /**

@@ -558,11 +558,19 @@ export function startCollector(options: CollectorOptions): Collector {
                 });
             })
             : null;
+        // The iframe's load event fires even when the cluster refuses to be
+        // framed (the browser loads an error page), so it is one half of the
+        // framing-refused inference in diagnose.ts.
+        const onFrameLoad = (event: Event) => {
+            const frame = event.currentTarget as HTMLIFrameElement;
+            emit('host', 'embed-iframe-load', 'info', { iframe: describeElement(frame), src: redactUrl(frame.src) });
+        };
         const track = (frame: HTMLIFrameElement) => {
             if (tracked.has(frame)) return;
             tracked.add(frame);
             resize?.observe(frame);
             visibility?.observe(frame);
+            frame.addEventListener('load', onFrameLoad);
         };
         findEmbedFrames(options.thoughtSpotHost).forEach(track);
         const mutation = new MutationObserver((records) => {
@@ -605,6 +613,7 @@ export function startCollector(options: CollectorOptions): Collector {
             mutation.disconnect();
             resize?.disconnect();
             visibility?.disconnect();
+            tracked.forEach((frame) => frame.removeEventListener('load', onFrameLoad));
         };
     });
 
