@@ -1770,13 +1770,19 @@ export class TsEmbed {
             context,
             embedComponentType: this.viewConfig?.embedComponentType,
         });
-        recordSdkCall('embed.trigger', {
-            embedId: embedIdOf(this),
-            hostEvent: messageType,
-            payloadShape: shapeOf(data),
-            isRendered: !!this.isRendered,
-            hasIframe: !!this.iFrame,
-        });
+        // Diagnostics only — best-effort. Describing a hostile payload (e.g. a
+        // throwing getter) must never break the trigger it is recording.
+        try {
+            recordSdkCall('embed.trigger', {
+                embedId: embedIdOf(this),
+                hostEvent: messageType,
+                payloadShape: shapeOf(data),
+                isRendered: !!this.isRendered,
+                hasIframe: !!this.iFrame,
+            });
+        } catch {
+            // ignore: telemetry failure is not a trigger failure
+        }
 
         if (!this.isRendered) {
             this.handleError({

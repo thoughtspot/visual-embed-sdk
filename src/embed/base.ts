@@ -37,7 +37,6 @@ import { resetAllCachedServices } from '../utils/resetServices';
 import { reload } from '../utils/processTrigger';
 import { recordSdkCall } from '../debug/bus';
 import { redactValue } from '../debug/redact';
-import { setupFullPageDiagnostics } from '../debug';
 
 let debugInitCount = 0;
 
@@ -296,16 +295,14 @@ export const init = (embedConfig: EmbedConfig): AuthEventEmitter | null => {
     getValueFromWindow<InitFlagStore>(initFlagKey).isInitCalled = true;
 
     if (embedConfig.enableDebugAgent) {
-        // The panel talks to the same service as full page diagnostics when
-        // that is configured, so one endpoint (or dev proxy) covers both.
-        mountDebugAgent(embedConfig.fullPageDiagnostics?.endpoint);
+        // The panel talks to the EmbedX agent backend; `debugAgentEndpoint`
+        // (or a dev proxy to it) points it there. Omitted, the panel uses its
+        // own default (same origin / localhost:8000 in dev).
+        mountDebugAgent(embedConfig.debugAgentEndpoint);
     }
 
     debugInitCount += 1;
     recordSdkCall('init', { config: redactValue(embedConfig), initCount: debugInitCount });
-    if (embedConfig.fullPageDiagnostics?.enabled) {
-        setupFullPageDiagnostics(embedConfig.fullPageDiagnostics, getThoughtSpotHost(embedConfig));
-    }
 
     return authEE as AuthEventEmitter;
 };
@@ -344,7 +341,7 @@ const mountDebugAgent = (agentApiUrl?: string): void => {
                 })
                 .catch(() => import('react-dom').then((ReactDOM) => {
                     // Fallback for React < 18 peers, which lack createRoot.
-                    // eslint-disable-next-line react/no-deprecated
+                     
                     ReactDOM.render(element, container);
                 }));
         })

@@ -3,12 +3,26 @@
  *
  * The SDK core writes integration events (init, render, trigger, embed
  * events) here at near-zero cost. Events stay in a small in-memory ring
- * buffer that never leaves the page unless a user consents to a full page
- * diagnostics session, at which point the buffer is drained to the server.
- * That is what lets a session include what happened before the click.
+ * buffer that never leaves the page. It is a lightweight, local-only
+ * telemetry sink for SDK calls and an early error buffer.
  */
-import { DebugEvent, DebugLayer, DebugLevel } from './types';
 import { redactText, redactUrl } from './redact';
+
+/** Which part of the stack an event came from. */
+export type DebugLayer = 'sdk' | 'embed' | 'host' | 'browser' | 'snapshot';
+
+/** Severity of a diagnostics event. */
+export type DebugLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** One entry on the diagnostics event bus. */
+export interface DebugEvent {
+    /** Epoch milliseconds, derived from the page's monotonic clock. */
+    ts: number;
+    layer: DebugLayer;
+    type: string;
+    level: DebugLevel;
+    data: Record<string, unknown>;
+}
 
 let maxBuffered = 400;
 

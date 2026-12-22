@@ -2,7 +2,6 @@ import React, {
     useEffect, useRef, useState,
 } from 'react';
 import { getEmbedConfig } from '../embed/embedConfig';
-import { getFullPageDiagnosticsSessionId, requestFullPageDiagnostics } from '../debug';
 
 /**
  * Floating chat-style debugging assistant, in the shape of a modern AI
@@ -934,13 +933,9 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
         streamingIdRef.current = assistantId;
         let assistantText = '';
         try {
-            // Live page access: reuse the active diagnostics session, or ask
-            // the user to start one (consent prompt) so the agent can read
-            // this page's console, network, styles and layout.
-            let debugSessionId = getFullPageDiagnosticsSessionId();
-            if (!debugSessionId && getEmbedConfig()?.fullPageDiagnostics?.enabled) {
-                debugSessionId = await requestFullPageDiagnostics('manual');
-            }
+            // Live page access comes from the EmbedX Chrome extension, named
+            // by its session id. The agent reads the host page and the embed
+            // iframe through the extension relay.
             const response = await fetch(`${agentApiUrl}/agent/embed-assistant`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -949,7 +944,6 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                     agentType: 'visual-embed-sdk',
                     messages: historyRef.current,
                     extensionSessionId: activeSessionId,
-                    debugSessionId: debugSessionId || undefined,
                     browserContext: {
                         url: window.location.href,
                         viewport: { width: window.innerWidth, height: window.innerHeight },

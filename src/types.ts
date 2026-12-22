@@ -405,55 +405,6 @@ export interface ComponentOverridesConfig {
  * @group Authentication / Init
  */
 
-/**
- * Configuration for full page diagnostics.
- * @version SDK: 1.53.0
- */
-export interface FullPageDiagnosticsConfig {
-    /** Turns the feature on. @default false */
-    enabled: boolean;
-    /** Base URL of the debug-session service, e.g. `http://localhost:8000`. */
-    endpoint: string;
-    /**
-     * When to ask the user for consent.
-     * - `on-failure` (default): when the embed fails to load, fails auth or
-     *   reports an error.
-     * - `on-init`: right after `init()`.
-     * - `manual`: only when `requestFullPageDiagnostics()` is called.
-     */
-    prompt?: 'on-failure' | 'on-init' | 'manual';
-    /** How long a session streams before it ends. @default 1800000 (30 min) */
-    sessionDurationMs?: number;
-    /** Time to wait for the embed's load event before treating it as failed. @default 15000 */
-    loadTimeoutMs?: number;
-    /** Console methods to capture. @default ['log', 'info', 'warn', 'error'] */
-    consoleLevels?: Array<'log' | 'info' | 'warn' | 'error' | 'debug'>;
-    /**
-     * Start capturing (console, errors, network) at init() instead of at
-     * consent. Data stays in the page's memory until the user allows a
-     * session, so the session includes everything since the app started.
-     * Off by default because wrapping console makes DevTools show the SDK as
-     * the source of console messages.
-     * @default false
-     */
-    earlyCapture?: boolean;
-    /** Capture request/response headers (sensitive ones redacted). @default true */
-    networkHeaders?: boolean;
-    /**
-     * Capture text/JSON request and response bodies of the page's own API
-     * calls (8 KB cap, secrets and sensitive keys redacted). Can contain
-     * customer data, so off by default.
-     * @default false
-     */
-    networkBodies?: boolean;
-    /**
-     * Lets the support agent run read-only inspect commands (element styles,
-     * matched CSS rules, DOM structure, storage keys) on the live page while
-     * a session is active. No text content, form values or code execution.
-     * @default true
-     */
-    liveInspect?: boolean;
-}
 
 export interface EmbedConfig {
     /**
@@ -717,24 +668,22 @@ export interface EmbedConfig {
     enableDebugAgent?: boolean;
 
     /**
-     * Full page diagnostics (proof of concept). When enabled, the SDK watches
-     * for embed failures and, with the user's consent, captures the host
-     * page's console, errors, network calls, layout around the embed and SDK
-     * call timeline, and streams them to `endpoint` for a limited time.
-     * Nothing is sent without consent.
+     * Base URL of the EmbedX agent backend the `<DebugAgent />` panel talks to
+     * (the embed-assistant service that also hosts the browser-extension
+     * relay), e.g. `http://localhost:8000`, or a dev-server path that proxies
+     * to it. Only used when {@link enableDebugAgent} is set. Omitted, the panel
+     * uses its own default (same origin, or `http://localhost:8000` in dev).
      * @version SDK: 1.53.0
      * @example
      * ```js
      * init({
      *   ...embedConfig,
-     *   fullPageDiagnostics: {
-     *     enabled: true,
-     *     endpoint: 'http://localhost:8000',
-     *   },
+     *   enableDebugAgent: true,
+     *   debugAgentEndpoint: 'http://localhost:8000',
      * })
      * ```
      */
-    fullPageDiagnostics?: FullPageDiagnosticsConfig;
+    debugAgentEndpoint?: string;
 
     /**
      * Suppress or show specific types of logs in the console output.
