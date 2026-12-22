@@ -234,7 +234,7 @@ export interface LiveboardViewConfig
      * off, `shareId` is ignored.
      *
      * Supported embed types: `LiveboardEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const params = new URLSearchParams(window.location.search);
@@ -661,7 +661,7 @@ export interface LiveboardViewConfig
      * embedded Liveboard.
      *
      * Supported embed types: `SpotterEmbed`, `AppEmbed`, `LiveboardEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const embed = new LiveboardEmbed('#tsEmbed', {

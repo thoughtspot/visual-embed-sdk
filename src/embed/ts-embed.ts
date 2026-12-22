@@ -2111,7 +2111,7 @@ export class TsEmbed {
      * ```js
      * await liveboardEmbed.resetPreRender();
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot: *
+     * @version SDK: 1.55.2 | ThoughtSpot: *
      */
     public async resetPreRender(): Promise<TsEmbed> {
         if (!this.preRenderController.isConnected()) {
