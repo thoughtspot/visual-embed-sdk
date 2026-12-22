@@ -26,6 +26,10 @@ export let samlAuthWindow: Window = null;
  
 export let samlCompletionPromise: Promise<void> = null;
 
+// Whether the current SSO popup completed the login. Shared like the promise
+// above, whose message listener serves every later run of the popup flow.
+let samlCompletionResolved = false;
+
 let releaseVersion = '';
 
 export const SSO_REDIRECTION_MARKER_GUID = '5e16222e-ef02-43e9-9fbd-24226bf3ce5b';
@@ -443,28 +447,41 @@ async function samlPopupFlow(
                 '_blank',
                 'location=no,height=570,width=520,scrollbars=yes,status=yes',
             );
+            samlCompletionResolved = false;
             if (samlAuthWindow) {
                 popupClosedCheck = setInterval(() => {
                     if (samlAuthWindow.closed) {
                         clearInterval(popupClosedCheck);
                         if (samlCompletionPromise && !samlCompletionResolved) {
+                            armPopupTriggers();
                             authEE?.emit(AuthStatus.SAML_POPUP_CLOSED_NO_AUTH);
                         }
                     }
                 }, 500);
+            } else {
+                // The browser blocked the popup, let the user try again.
+                armPopupTriggers();
             }
         } else {
             samlAuthWindow.focus();
         }
     };
-    let samlCompletionResolved = false;
+    let authElem: HTMLElement;
+    // Each trigger is single-use, so that the one used to log in does not
+    // reopen the popup afterwards. A popup closed without authentication
+    // re-arms both.
+    const armPopupTriggers = () => {
+        authElem?.addEventListener('click', openPopup, { once: true });
+        // Unlike addEventListener, the emitter does not ignore duplicates.
+        authEE?.off(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+        authEE?.once(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+    };
     authEE?.emit(AuthStatus.WAITING_FOR_POPUP);
     const containerEl = getDOMNode(triggerContainer);
     if (containerEl) {
         containerEl.innerHTML = '<button id="ts-auth-btn" class="ts-auth-btn" style="margin: auto;"></button>';
-        const authElem = document.getElementById('ts-auth-btn');
+        authElem = document.getElementById('ts-auth-btn');
         authElem.textContent = triggerText;
-        authElem.addEventListener('click', openPopup, { once: true });
     }
     samlCompletionPromise = samlCompletionPromise || new Promise<void>((resolve, reject) => {
         window.addEventListener('message', (e) => {
@@ -489,7 +506,7 @@ async function samlPopupFlow(
         });
     });
 
-    authEE?.once(AuthEvent.TRIGGER_SSO_POPUP, openPopup);
+    armPopupTriggers();
     return samlCompletionPromise;
 }
 
