@@ -718,6 +718,8 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
     const [hovered, setHovered] = useState<Element | null>(null);
     const [sessionInput, setSessionInput] = useState(() => extensionSessionId ?? readStoredSessionId());
     const [showSessionField, setShowSessionField] = useState(false);
+    // Header overflow menu (account actions: sign out). Shown when signed in.
+    const [menuOpen, setMenuOpen] = useState(false);
     // Full height by default; a remembered drag wins over it.
     const [size, setSize] = useState<PanelSize>(() => clampSize(
         readStoredSize() ?? { width: PANEL_WIDTH, height: maxPanelHeight() },
@@ -1469,6 +1471,21 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
         textareaRef.current?.focus();
     };
 
+    /**
+     * Signs the developer out: clears the stored OAuth token, tears down the
+     * current conversation, and flips the panel to the signed-out view. The
+     * server forgets nothing here — the next turn simply has no bearer, so it
+     * runs on the public route and the session's cluster-backed tools are gone.
+     * The relay session (and its owner binding) is untouched; signing back in
+     * re-establishes access as the same developer.
+     */
+    const signOut = () => {
+        clearStoredToken();
+        resetConversation();
+        setAuthed(false);
+        setMenuOpen(false);
+    };
+
     return (
         <ThemeContext.Provider value={theme}>
             {/* One stylesheet for the whole panel: several spinners on screen
@@ -1545,6 +1562,14 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                             >
                                 <Icon name="refresh" />
                             </button>
+                            {authed === true ? (
+                                <HeaderMenu
+                                    open={menuOpen}
+                                    onToggle={() => setMenuOpen((v) => !v)}
+                                    onClose={() => setMenuOpen(false)}
+                                    onSignOut={signOut}
+                                />
+                            ) : null}
                             <button type="button" onClick={() => setOpen(false)} aria-label="Close" style={styles.iconBtn}>
                                 <Icon name="close" />
                             </button>
@@ -1752,7 +1777,7 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
  */
 type IconName = 'target' | 'record' | 'stopSquare' | 'link' | 'plug' | 'send'
 | 'refresh' | 'close' | 'chevron' | 'copy' | 'check' | 'warn' | 'spark'
-| 'palette' | 'eyeOff' | 'arrowRight';
+| 'palette' | 'eyeOff' | 'arrowRight' | 'ellipsis' | 'logout';
 
 const ICON_PATHS: Record<IconName, React.ReactNode> = {
     // A crosshair: picking an element on the page.
@@ -1787,6 +1812,16 @@ const ICON_PATHS: Record<IconName, React.ReactNode> = {
     ),
     eyeOff: <path d="M6.3 6.4a2.2 2.2 0 0 0 3.1 3.1M4.1 4.4A8.4 8.4 0 0 0 1.6 8s2.4 4 6.4 4a6.7 6.7 0 0 0 3.6-1M6.6 4.2A6.9 6.9 0 0 1 8 4c4 0 6.4 4 6.4 4a9.3 9.3 0 0 1-1.7 2.2M2.4 2.4l11.2 11.2" />,
     arrowRight: <path d="M3.2 8h9.2M8.7 4.3 12.6 8l-3.9 3.7" />,
+    // A vertical three-dot overflow menu.
+    ellipsis: (
+        <>
+            <circle cx="8" cy="3.4" r="1.15" fill="currentColor" stroke="none" />
+            <circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none" />
+            <circle cx="8" cy="12.6" r="1.15" fill="currentColor" stroke="none" />
+        </>
+    ),
+    // Sign out: a door with an arrow leaving it.
+    logout: <path d="M6.4 3.2H3.6a1 1 0 0 0-1 1v7.6a1 1 0 0 0 1 1h2.8M9.4 10.6 12.6 8 9.4 5.4M12.4 8H6.2" />,
 };
 
 const Icon: React.FC<{ name: IconName; size?: number; style?: React.CSSProperties }> = ({
@@ -1924,6 +1959,79 @@ const STARTER_PROMPTS: Array<{ icon: IconName; label: string; send: string }> = 
 ];
 
 /**
+ * The header's account menu (the `⋮` overflow), shown only when the developer is
+ * signed in. One item today — Sign out — with room to grow. Closes on an outside
+ * click or Escape, so it never traps focus over the transcript.
+ */
+const HeaderMenu: React.FC<{
+    open: boolean;
+    onToggle: () => void;
+    onClose: () => void;
+    onSignOut: () => void;
+}> = ({ open, onToggle, onClose, onSignOut }) => {
+    const { c, styles } = useTheme();
+    const wrapRef = useRef<HTMLSpanElement | null>(null);
+    const [signOutHover, setSignOutHover] = useState(false);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const onDocClick = (e: MouseEvent) => {
+            if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) onClose();
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        // Capture phase, so a click anywhere closes it before other
+        // handlers run.
+        document.addEventListener('mousedown', onDocClick, true);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDocClick, true);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [open, onClose]);
+
+    return (
+        <span ref={wrapRef} style={styles.menuWrap}>
+            <button
+                type="button"
+                onClick={onToggle}
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title="Account"
+                style={{
+                    ...styles.iconBtn,
+                    ...(open ? { background: c.surfaceRaised, color: c.text } : null),
+                }}
+            >
+                <Icon name="ellipsis" />
+            </button>
+            {open ? (
+                <div role="menu" data-ts-dbg-anim style={styles.menu}>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        onClick={onSignOut}
+                        onMouseEnter={() => setSignOutHover(true)}
+                        onMouseLeave={() => setSignOutHover(false)}
+                        style={{
+                            ...styles.menuItem,
+                            ...(signOutHover
+                                ? { background: c.dangerSoft, color: c.danger }
+                                : null),
+                        }}
+                    >
+                        <Icon name="logout" size={14} />
+                        <span>Sign out</span>
+                    </button>
+                </div>
+            ) : null}
+        </span>
+    );
+};
+
+/**
  * The sign-in gate shown when the developer is not authenticated. No chat input
  * or session box — just the product mark, one line of copy, and a single
  * "Sign in with ThoughtSpot" button that opens the existing login flow.
@@ -1946,18 +2054,26 @@ const SignInView: React.FC<{ onSignIn: () => void }> = ({ onSignIn }) => {
                 onMouseLeave={() => setHovered(false)}
                 style={{
                     marginTop: 18,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
                     padding: '10px 18px',
                     borderRadius: 8,
                     border: 'none',
                     cursor: 'pointer',
                     fontSize: 13,
                     fontWeight: 600,
-                    color: '#fff',
-                    background: hovered ? c.accentHover ?? c.accent : c.accent,
+                    // The palette's on-accent token, so the label keeps its
+                    // contrast in both themes (white on indigo in light,
+                    // near-black on the lighter indigo in dark) — a hardcoded
+                    // #fff failed the dark theme.
+                    color: c.onAccent,
+                    background: hovered ? c.accentHover : c.accent,
                     transition: 'background 120ms ease',
                 }}
             >
                 Sign in with ThoughtSpot
+                <Icon name="arrowRight" size={14} />
             </button>
         </div>
     );
@@ -2394,6 +2510,7 @@ const KEYFRAMES = `
 @keyframes ts-dbg-expand {from{opacity:0;max-height:0} to{opacity:1;max-height:420px}}
 @keyframes ts-dbg-pulse {0%,100%{opacity:1} 50%{opacity:.45}}
 @keyframes ts-dbg-sheen {0%{background-position:-180% 0} 100%{background-position:180% 0}}
+@keyframes ts-dbg-menu-in {from{opacity:0;transform:translateY(-4px) scale(.98)} to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce) {
   [data-ts-dbg-anim] { animation: none !important; transition: none !important; }
 }
@@ -2508,6 +2625,39 @@ const makeStyles = (C: Palette): Record<string, React.CSSProperties> => ({
         lineHeight: 1,
         padding: '5px 6px',
         borderRadius: 6,
+        transition: 'background 120ms ease, color 120ms ease',
+    },
+    menuWrap: { position: 'relative', display: 'inline-flex' },
+    menu: {
+        position: 'absolute',
+        top: 'calc(100% + 6px)',
+        right: 0,
+        minWidth: 160,
+        padding: 4,
+        background: C.surfaceRaised,
+        border: `1px solid ${C.border}`,
+        borderRadius: 10,
+        boxShadow: C.shadow,
+        zIndex: 20,
+        // A subtle entrance so the menu doesn't just pop in.
+        animation: 'ts-dbg-menu-in 120ms ease',
+    },
+    menuItem: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 9,
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '8px 10px',
+        background: 'transparent',
+        border: 'none',
+        borderRadius: 7,
+        color: C.text,
+        fontSize: 13,
+        fontWeight: 500,
+        lineHeight: 1,
+        textAlign: 'left',
+        cursor: 'pointer',
         transition: 'background 120ms ease, color 120ms ease',
     },
     messages: {
