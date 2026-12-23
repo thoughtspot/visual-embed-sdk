@@ -5298,6 +5298,11 @@ export enum HostEvent {
      * attributes passed with this event are appended to the existing runtime
      * filters applied on a Liveboard.
      *
+     * The SDK keeps the filters sent with this event and sends them again when
+     * the embed reloads, for example when the browser comes back online after a
+     * network loss. With `excludeRuntimeFiltersfromURL: false`, they are not
+     * sent again.
+     *
      * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`,
      * `AppEmbed` and `DataAppEmbed` only. In full application embedding, this event
      * updates the runtime filters applied on the Liveboard and saved Answer objects.

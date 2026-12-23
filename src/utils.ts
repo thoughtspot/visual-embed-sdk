@@ -50,6 +50,35 @@ export const getFilterQuery = (runtimeFilters: RuntimeFilter[]): string | null =
     return null;
 };
 
+const groupRuntimeFiltersByColumn = (filters: RuntimeFilter[]) => filters.reduce(
+    (groups, filter) => groups.set(
+        filter.columnName,
+        [...(groups.get(filter.columnName) || []), filter],
+    ),
+    new Map<string, RuntimeFilter[]>(),
+);
+
+/**
+ * Merges runtime filters by column, as ThoughtSpot applies
+ * `HostEvent.UpdateRuntimeFilters`: an incoming column replaces every current
+ * filter on that column, other columns are kept, and an empty list changes nothing.
+ * @param current - Runtime filters in force.
+ * @param incoming - Runtime filters to apply over them.
+ */
+export const mergeRuntimeFilters = (
+    current: RuntimeFilter[] | undefined,
+    incoming: RuntimeFilter[] | undefined,
+): RuntimeFilter[] | undefined => {
+    if (!Array.isArray(incoming) || !incoming.length) {
+        return current;
+    }
+    const merged = new Map([
+        ...groupRuntimeFiltersByColumn(current || []),
+        ...groupRuntimeFiltersByColumn(incoming),
+    ]);
+    return Array.from(merged.values()).reduce((all, filters) => all.concat(filters), []);
+};
+
 /**
  * Construct a runtime parameter override query string from the given option.
  * @param runtimeParameters

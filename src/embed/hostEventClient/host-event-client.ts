@@ -1,4 +1,5 @@
-import { ContextType, HostEvent } from '../../types';
+import { ContextType, HostEvent, RuntimeFilter } from '../../types';
+import { mergeRuntimeFilters } from '../../utils';
 import { processTrigger as processTriggerService } from '../../utils/processTrigger';
 import { getEmbedConfig } from '../embedConfig';
 import {
@@ -68,6 +69,13 @@ export class HostEventClient {
    */
   private availablePassthroughKeysCache: string[] | null = null;
 
+  /**
+   * Updates sent with HostEvent.UpdateRuntimeFilters, in the order sent. An
+   * update ThoughtSpot refuses is removed; APP_INIT sends the rest again when
+   * the iframe reloads.
+   */
+  private runtimeFilterUpdates: { filters: RuntimeFilter[] }[] = [];
+
   /** Host events with custom handlers 
    * (setters or special logic) - 
    * bound to instance for protected method access */
@@ -82,6 +90,7 @@ export class HostEventClient {
           [HostEvent.SaveAnswer]: (p, c) => this.handleSaveAnswerEvent(p, c),
           [HostEvent.UpdateFilters]: (p, c) => this.handleUpdateFiltersEvent(p, c),
           [HostEvent.UpdateParameters]: (p, c) => this.handleUpdateParametersEvent(p, c),
+          [HostEvent.UpdateRuntimeFilters]: (p, c) => this.handleUpdateRuntimeFiltersEvent(p, c),
           [HostEvent.DrillDown]: (p, c) => this.handleDrillDownEvent(p, c),
       };
   }
@@ -303,6 +312,32 @@ export class HostEventClient {
     // UpdateParameters has no UI passthrough contract; dispatch over the
     // legacy channel
     return this.hostEventFallback(HostEvent.UpdateParameters, payload, context);
+  }
+
+  protected handleUpdateRuntimeFiltersEvent(
+    payload: HostEventRequest<HostEvent.UpdateRuntimeFilters>,
+    context?: ContextType,
+  ): Promise<any> {
+    const update = { filters: payload };
+    // Kept when sent, not on reply: older clusters never reply.
+    this.runtimeFilterUpdates.push(update);
+    const response = this.hostEventFallback(HostEvent.UpdateRuntimeFilters, payload, context);
+    response.catch(() => {
+      this.runtimeFilterUpdates = this.runtimeFilterUpdates.filter((kept) => kept !== update);
+    });
+    return response;
+  }
+
+  /**
+   * Returns the runtime filters sent with HostEvent.UpdateRuntimeFilters and
+   * not refused, merged by column in the order sent.
+   * @returns The filters, or undefined when none were sent.
+   */
+  public getRuntimeFilters(): RuntimeFilter[] | undefined {
+    return this.runtimeFilterUpdates.reduce<RuntimeFilter[] | undefined>(
+      (filters, update) => mergeRuntimeFilters(filters, update.filters),
+      undefined,
+    );
   }
 
   protected handleDrillDownEvent(
