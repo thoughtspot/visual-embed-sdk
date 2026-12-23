@@ -284,8 +284,57 @@ export interface SharePersonalizedViewRequest {
  * Request payload for {@link HostEvent.DeletePersonalizedView}.
  */
 export interface DeletePersonalizedViewRequest {
-    /** GUID of the view to delete. */
+    /** GUID of the view to delete. Pass this or `viewIds`. */
+    viewId?: string;
+    /** GUIDs of several views to delete; all or none are deleted. */
+    viewIds?: string[];
+}
+
+/**
+ * Request payload for {@link HostEvent.SavePersonalizedView}.
+ */
+export interface SavePersonalizedViewRequest {
+    /** Name of the new view. */
+    name: string;
+    /** `true` to make the view public. Defaults to `false`. */
+    isPublic?: boolean;
+}
+
+/**
+ * Request payload for {@link HostEvent.RenamePersonalizedView}.
+ */
+export interface RenamePersonalizedViewRequest {
+    /** GUID of the view. */
     viewId: string;
+    /** New name of the view. */
+    name: string;
+}
+
+/**
+ * Response of {@link HostEvent.CreateShareableLink}: what the promise
+ * returned by `trigger` resolves with.
+ */
+export interface CreateShareableLinkResponse {
+    /**
+     * ID under which the Liveboard's current changes are saved. Empty when
+     * nothing differs from the saved Liveboard.
+     */
+    shareId: string;
+    /**
+     * Link that opens the Liveboard with those changes; the plain link to the
+     * Liveboard when `shareId` is empty.
+     */
+    link: string;
+    /**
+     * GUID of the tab the link opens on. Empty when there is none, or when
+     * `shareId` is empty.
+     */
+    tabId?: string;
+    /**
+     * GUID of the Personalized View the link opens on. Empty when there is
+     * none, or when `shareId` is empty.
+     */
+    viewId?: string;
 }
 
 /**
@@ -340,6 +389,47 @@ export interface UpdateThemeRequest {
 }
 
 /**
+ * The value of an App control, in the App's own format, such as
+ * `{ op: 'in', values: ['Austin'] }`, or `null`.
+ */
+export type DataAppControlValue = Record<string, unknown> | null;
+
+/**
+ * One App control and the value to set.
+ */
+export interface DataAppControl {
+    /**
+     * The control ID, as the App declares it.
+     */
+    id: string;
+    /**
+     * The value to set.
+     */
+    value: DataAppControlValue;
+}
+
+/**
+ * Request payload for {@link HostEvent.UpdateDataAppControls}.
+ */
+export interface UpdateDataAppControlsRequest {
+    /**
+     * The controls to set. A control not named keeps its value.
+     */
+    controls: DataAppControl[];
+}
+
+/**
+ * Request payload for {@link HostEvent.UpdateDataAppName}.
+ */
+export interface UpdateDataAppNameRequest {
+    /**
+     * The name to show in the App header. Display only: the App is not
+     * renamed.
+     */
+    name: string;
+}
+
+/**
  * Typed request payloads for host events that do not go through the UI
  * passthrough pipeline (`HostEvent` member → request type; `void` = no payload).
  *
@@ -348,9 +438,8 @@ export interface UpdateThemeRequest {
  * flattened across contexts to the permissive superset (context-specific
  * requirements are validated at runtime).
  *
- * Responses are typed only for UI-passthrough-backed events today (see
- * {@link HostEventResponse}). Add a response map alongside this one when the
- * first explicit response shape is specified; tightening later is additive.
+ * Responses are typed for UI-passthrough-backed events and for the events in
+ * {@link HostEventResponseMap} (see {@link HostEventResponse}).
  *
  * Deliberately absent (do not add without an audit):
  * - DrillDown: the runtime schema (object-shaped points) and the UI
@@ -422,6 +511,9 @@ export interface HostEventRequestMap {
     [HostEvent.SharePersonalizedView]: SharePersonalizedViewRequest;
     [HostEvent.DeletePersonalizedView]: DeletePersonalizedViewRequest;
     [HostEvent.SetPersonalizedViewPublic]: SetPersonalizedViewPublicRequest;
+    [HostEvent.SavePersonalizedView]: SavePersonalizedViewRequest;
+    [HostEvent.RenamePersonalizedView]: RenamePersonalizedViewRequest;
+    [HostEvent.CreateShareableLink]: void;
     [HostEvent.AIHighlights]: void;
     [HostEvent.SendTestScheduleEmail]: ScheduleEmailRequest;
     [HostEvent.RefreshLiveboardBrowserCache]: ScheduleEmailRequest;
@@ -443,9 +535,14 @@ export interface HostEventRequestMap {
     [HostEvent.InitSpotterVizConversation]: void;
     [HostEvent.OpenSpotterVizPanel]: void;
     [HostEvent.CloseSpotterVizPanel]: void;
+    [HostEvent.SpotterViewExplanation]: RequiredVizRequest;
 
     // ==================== APPEARANCE ====================
     [HostEvent.UpdateTheme]: UpdateThemeRequest;
+
+    // ==================== APPS ====================
+    [HostEvent.UpdateDataAppControls]: UpdateDataAppControlsRequest;
+    [HostEvent.UpdateDataAppName]: UpdateDataAppNameRequest;
 }
 
 /**
@@ -469,16 +566,28 @@ export type HostEventRequest<HostEventT extends HostEvent> =
             ? UIPassthroughRequest<EmbedApiHostEventMapping[HostEventT]>
             : any;
 /**
- * Resolves the typed response payload for a host event. Only UI passthrough
- * backed events have typed responses today; everything else resolves to `any`.
+ * Typed responses for host events that do not go through the UI passthrough
+ * pipeline (`HostEvent` member → what the promise returned by `trigger`
+ * resolves with). Additive only, like {@link HostEventRequestMap}.
+ */
+export interface HostEventResponseMap {
+    [HostEvent.CreateShareableLink]: CreateShareableLinkResponse;
+}
+
+/**
+ * Resolves the typed response payload for a host event: from
+ * {@link HostEventResponseMap}, else from the UI passthrough mapping;
+ * everything else resolves to `any`.
  */
 export type HostEventResponse<
     HostEventT extends HostEvent,
     // Reserved for context-dependent response shapes (additive change later).
     ContextT extends ContextType = ContextType,
-> = HostEventT extends keyof EmbedApiHostEventMapping
-    ? UIPassthroughResponse<EmbedApiHostEventMapping[HostEventT]>
-    : any;
+> = HostEventT extends keyof HostEventResponseMap
+    ? HostEventResponseMap[HostEventT]
+    : HostEventT extends keyof EmbedApiHostEventMapping
+        ? UIPassthroughResponse<EmbedApiHostEventMapping[HostEventT]>
+        : any;
 
 /**
  * Payload type accepted by `embed.trigger()`. Keeps the historical

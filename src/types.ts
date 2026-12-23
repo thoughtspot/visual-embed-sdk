@@ -352,6 +352,49 @@ export interface CustomisationsInterface {
         [key: string]: any;
     };
     iconSpriteUrl?: string;
+    /**
+     * Your own component bundle, which replaces ThoughtSpot UI components
+     * such as Button with components from your design system.
+     *
+     * Beta: the fields can change before general availability. The
+     * feature must also be turned on for your ThoughtSpot instance,
+     * otherwise the bundle is not loaded.
+     *
+     * A value set in an embed's view config takes precedence over the
+     * value set in `init()`.
+     * @example
+     * ```js
+     * init({
+     *   // ...
+     *   customizations: {
+     *     componentOverrides: {
+     *       bundleUrl: 'https://cdn.example.com/acme-bundle.js',
+     *       globalName: 'AcmeBundle',
+     *       contractVersion: 1,
+     *       integrity: 'sha384-...',
+     *     },
+     *   },
+     * });
+     * ```
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    componentOverrides?: ComponentOverridesConfig;
+}
+
+/**
+ * Where to load your component bundle from, and how to check it.
+ * Used by {@link CustomisationsInterface.componentOverrides}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface ComponentOverridesConfig {
+    /** HTTPS URL of your built component bundle. */
+    bundleUrl: string;
+    /** Name of the global the bundle sets on `window`, for example `AcmeBundle`. */
+    globalName: string;
+    /** Major version of the component contract the bundle was built against. */
+    contractVersion: number;
+    /** Subresource Integrity hash of the bundle file, for example `sha384-...`. */
+    integrity?: string;
 }
 
 /**
@@ -717,6 +760,16 @@ export interface EmbedConfig {
     disablePreauthCache?: boolean;
 
     /**
+     * Stops the SDK from sending the embed context to the ThoughtSpot app when
+     * the iframe loads, and from adding the `embedContext` flag to the iframe URL.
+     * Without the flag, the app does not wait for the embed context.
+     * @hidden
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     */
+    disableEmbedContext?: boolean;
+
+    /**
      * Disable fullscreen presentation mode functionality. When enabled, prevents entering
      * and exiting fullscreen mode for embedded visualizations during presentations.
      * @version SDK: 1.40.0 | ThoughtSpot: 10.11.0.cl
@@ -1016,6 +1069,27 @@ export interface PreRenderConfig {
      * @default -1000
      */
     zIndex?: number;
+    /**
+     * Keeps the pre-rendered iframe (hidden) on `destroy()` and
+     * `resetPreRender()` until the app acknowledges
+     * {@link HostEvent.DestroyEmbed}, so it can cancel pending requests before
+     * the iframe goes. Set `false` to remove it straight away.
+     * Applies to pre-rendered embeds only; `waitForCleanupOnDestroy` in `init()`
+     * still governs embeds that are not pre-rendered.
+     *
+     * @default true
+     * @version SDK: 1.55.2 | ThoughtSpot: *
+     */
+    waitForCleanupOnDestroy?: boolean;
+    /**
+     * How long, in milliseconds, to wait for that acknowledgement before the
+     * iframe is removed anyway.
+     * Takes precedence over `cleanupTimeout` in `init()`.
+     *
+     * @default the `cleanupTimeout` passed to `init()` (5000)
+     * @version SDK: 1.55.2 | ThoughtSpot: *
+     */
+    cleanupTimeout?: number;
 }
 
 /**
@@ -1228,7 +1302,7 @@ export interface BaseViewConfig extends ApiInterceptFlags {
      * pass `true` while it shows the dark theme and `false` while it shows
      * the light theme. Leave it unset to inherit the `init` value.
      *
-     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`, `SearchEmbed`, `SpotterAgentEmbed`, `SpotterEmbed`, `SearchBarEmbed`, `DataAppEmbed`
      * @version SDK: 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
@@ -2394,7 +2468,7 @@ export interface LiveboardAppEmbedViewConfig {
      * your ThoughtSpot instance, which is off by default.
      *
      * Supported embed types: `AppEmbed`, `LiveboardEmbed`
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
@@ -2405,6 +2479,27 @@ export interface LiveboardAppEmbedViewConfig {
      * ```
      */
     isPersonalizedViewsSharingEnabled?: boolean;
+    /**
+     * This flag is used to enable or disable shareable Liveboard links that
+     * carry the state of the Liveboard. When enabled, copying the link to a
+     * Liveboard in view mode saves the changes the user has made, such as
+     * filter and Parameter values, and the link restores those changes for
+     * the person who opens it. If this flag is not set, the embed follows the
+     * setting on your ThoughtSpot instance, which is off by default. To open
+     * these links in your own page, see {@link LiveboardViewConfig.shareId}.
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * // Replace <EmbedComponent> with embed component name. For example, AppEmbed or LiveboardEmbed
+     * const embed = new <EmbedComponent>('#tsEmbed', {
+     *    ... // other embed view config
+     *    isLiveboardAdHocSharingEnabled: true,
+     * })
+     * ```
+     */
+    isLiveboardAdHocSharingEnabled?: boolean;
     /**
      * This flag is used to enable or disable the Liveboard Filter and Parameter
      * Overrides feature in the embed. This feature applies the filter and
@@ -3018,6 +3113,18 @@ export enum EmbedEvent {
      * `VALIDATION_ERROR` - Internal host event or configuration validation warning.
      *
      * For more information, see https://developers.thoughtspot.com/docs/events-app-integration#errorType
+     *
+     * **In `DataAppEmbed`**, a refused `UpdateRuntimeFilters`,
+     * `UpdateParameters`, or `UpdateDataAppControls` call is emitted with
+     * `{ dataAppId, errorType, code, message, error: { message } }`:
+     * - `errorType` is `VALIDATION_ERROR` when ThoughtSpot refuses the call,
+     *   or `API` when the App refuses it.
+     * - `code` names the host event: `UPDATE_RUNTIME_FILTERS_VALIDATION`,
+     *   `UPDATE_PARAMETERS_VALIDATION` or `UPDATE_DATA_APP_CONTROLS_VALIDATION`.
+     *
+     * If an App cannot be opened, an error is emitted in the same shape, with
+     * the `errorType` `API` and the `code` `DATA_APP_LOAD_FAILED`
+     * ({@link EmbedErrorCodes.DATA_APP_LOAD_FAILED}).
      * @returns error - An error object or message
      * @version SDK: 1.1.0 | ThoughtSpot: ts7.may.cl, 8.4.1.sw
      * @example
@@ -3228,6 +3335,106 @@ export enum EmbedEvent {
      * Payload: {@link LiveboardTopUsersLoadedPayload}.
      */
     LiveboardTopUsersLoaded = 'LiveboardTopUsersLoaded',
+    /**
+     * Emitted when the embedded App's frame has rendered.
+     * You can use this event as a hook to hide your own loading indicator.
+     *
+     * This event does not wait for the App's tiles or their data to load.
+     * Payload: {@link DataAppRenderedData}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     * });
+     * embed.on(EmbedEvent.DataAppRendered, payload => {
+     *    console.log('App is rendered', payload.data.dataAppId);
+     * });
+     * embed.render();
+     * ```
+     */
+    DataAppRendered = 'DataAppRendered',
+    /**
+     * Emitted when the App in `DataAppEmbed` is open: its frame has been
+     * drawn and its session on ThoughtSpot has started. From here on, the App
+     * accepts host events that change it; calls to `UpdateRuntimeFilters`,
+     * `UpdateParameters`, and `UpdateDataAppControls` are refused until then.
+     *
+     * It comes again for every new session of the App, for example after a
+     * reload or a retry. It does not wait for the App's tiles or their data.
+     * Payload: {@link DataAppReadyData}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *    dataAppId: '<app-id>',
+     * });
+     * embed.on(EmbedEvent.DataAppReady, payload => {
+     *    console.log('App is ready', payload.data.dataAppId);
+     * });
+     * embed.render();
+     * ```
+     */
+    DataAppReady = 'DataAppReady',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateRuntimeFilters`. It carries every runtime filter now in
+     * force, not only the ones just sent: filters merge by column.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * filters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeFiltersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeFiltersChanged, (payload) => {
+     *    console.log(payload.data.runtimeFilters);
+     * });
+     * ```
+     */
+    DataAppRuntimeFiltersChanged = 'DataAppRuntimeFiltersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken
+     * `HostEvent.UpdateParameters`. It carries every runtime parameter now in
+     * force, not only the ones just sent: parameters merge by name.
+     *
+     * It comes for every update the App takes, even when nothing changed. The
+     * parameters the App opens with raise no event.
+     * Payload: {@link DataAppRuntimeParametersChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *    console.log(payload.data.runtimeParameters);
+     * });
+     * ```
+     */
+    DataAppRuntimeParametersChanged = 'DataAppRuntimeParametersChanged',
+    /**
+     * Emitted when the App in `DataAppEmbed` has taken a change to its
+     * controls: one sent with `HostEvent.UpdateDataAppControls`, or one the
+     * viewer made in the App. It carries every control's value now, not only
+     * the ones that changed.
+     * Payload: {@link DataAppControlsChangedPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * embed.on(EmbedEvent.DataAppControlsChanged, (payload) => {
+     *    payload.data.controls.forEach(({ id, value }) => console.log(id, value));
+     * });
+     * ```
+     */
+    DataAppControlsChanged = 'DataAppControlsChanged',
     /**
      * Emits all events.
      * @version SDK: 1.10.0 | ThoughtSpot: 8.2.0.cl, 8.4.1.sw
@@ -3592,6 +3799,18 @@ export enum EmbedEvent {
      */
     APP_INIT = 'appInit',
     /**
+     * Internal event the ThoughtSpot app sends to request the embed's
+     * context. The SDK responds with `{ initConfig, viewConfig, authToken }`:
+     * the config passed to `init()` and the view config passed to the embed
+     * constructor, both as the developer wrote them, before defaults are
+     * merged in. The top-level auth keys (`authType`, `username`, `password`,
+     * `authToken`, `getAuthToken`) are removed from both configs. `authToken`
+     * is the current auth token for `AuthType.TrustedAuthTokenCookieless`,
+     * and an empty string for every other auth type.
+     * @hidden
+     */
+    GetEmbedContext = 'getEmbedContext',
+    /**
      * Internal event the ThoughtSpot app sends to request the config the
      * embed was created with. The SDK responds with
      * `{ initConfig, viewConfig }`: the config passed to `init()` and the
@@ -3940,9 +4159,46 @@ export enum EmbedEvent {
      *   console.log(payload.data.previous);        // undefined for a new view
      * })
      * ```
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      */
     SharePersonalizedView = 'sharePersonalizedView',
+    /**
+     * Emitted when a user copies a link to a Liveboard with
+     * **Include my current changes in this link** checked in the share dialog,
+     * and the link carries those changes: the filter and Parameter values and
+     * other changes the user has made in view mode. Use it to store or
+     * forward the link, or to record the `shareId`.
+     *
+     * It is emitted once the changes are saved, even if the user has closed
+     * the dialog by then. It is not emitted for a plain link, when nothing
+     * differs from the saved Liveboard or the changes could not be saved, and
+     * {@link HostEvent.CreateShareableLink} does not emit it.
+     *
+     * The `link` is your own link to the Liveboard where you have set one up
+     * under **Develop** > **Links**, with the `tab_id`, `view_id` and
+     * `share_id` query parameters where its format has the
+     * `{ts-query-params}` slot; otherwise it is the ThoughtSpot link. Pass
+     * them to `LiveboardEmbed` as `activeTabId`, `personalizedViewId` and
+     * `shareId` to open the link in your page. `tabId` and `viewId` are the
+     * tab and Personalized View the link opens on, and are empty when there
+     * is none. Requires shareable Liveboard links
+     * (`isLiveboardAdHocSharingEnabled`).
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * Payload: {@link ShareableLinkCreatedPayload}.
+     * @example
+     * ```js
+     * liveboardEmbed.on(EmbedEvent.ShareableLinkCreated, (payload) => {
+     *   console.log(payload.data.liveboardId);
+     *   console.log(payload.data.shareId);
+     *   console.log(payload.data.tabId);
+     *   console.log(payload.data.viewId);
+     *   console.log(payload.data.link);
+     * })
+     * ```
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    ShareableLinkCreated = 'shareableLinkCreated',
     /**
      * Emitted when a user creates a Worksheet.
      * @version SDK: 1.27.0 | ThoughtSpot: 9.8.0.cl, 9.8.0.sw
@@ -4752,6 +5008,62 @@ export enum EmbedEvent {
      * @version SDK: 1.49.0 | ThoughtSpot Cloud: 26.6.0.cl
      */
     RefreshLiveboardBrowserCache = 'refreshLiveboardBrowserCache',
+    /**
+     * Emitted when the user clicks inside a tile of the App open in
+     * `DataAppEmbed`. The tile's own click behavior, such as a cross-filter
+     * or a drill, runs as usual.
+     *
+     * Only tiles that the App wraps in a tile component send tile events;
+     * Apps built before tile support send none.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileClick, (payload) => {
+     *     console.log('Tile clicked', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileClick = 'TileClick',
+    /**
+     * Emitted when a tile of the App open in `DataAppEmbed` has its data and
+     * paints it. Sent once per tile per load, and again when a refresh, a
+     * filter change or an input change runs the tile again.
+     *
+     * Payload: {@link DataAppTilePayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileLoad, (payload) => {
+     *     console.log('Tile loaded', payload.data.tileId);
+     * });
+     * ```
+     */
+    TileLoad = 'TileLoad',
+    /**
+     * Emitted when the data of a tile in the App open in `DataAppEmbed`
+     * fails to load. Sent once per tile: a failed step that feeds three tiles
+     * sends three events. `thoughtspotSources` and `connectors` name what the
+     * failing step reads, and are empty when nothing is named.
+     *
+     * Payload: {@link DataAppTileErrorPayload}.
+     *
+     * Supported embed types: `DataAppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * dataAppEmbed.on(EmbedEvent.TileError, (payload) => {
+     *     const { tileId, errorCode, connectors } = payload.data;
+     *     console.warn('Tile failed', tileId, errorCode, connectors);
+     * });
+     * ```
+     */
+    TileError = 'TileError',
 }
 
 /**
@@ -5010,9 +5322,25 @@ export enum HostEvent {
      * attributes passed with this event are appended to the existing runtime
      * filters applied on a Liveboard.
      *
-     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`
-     * and `AppEmbed` only. In full application embedding, this event updates
-     * the runtime filters applied on the Liveboard and saved Answer objects.
+     * **Note**: `HostEvent.UpdateRuntimeFilters` is supported in `LiveboardEmbed`,
+     * `AppEmbed` and `DataAppEmbed` only. In full application embedding, this event
+     * updates the runtime filters applied on the Liveboard and saved Answer objects.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it updates the runtime filters of every ThoughtSpot data step of the
+     * open App, and the App's tiles load again; the values the viewer picked
+     * in the App are kept. Filters merge by column: nothing can be removed
+     * from an open App.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the filters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_RUNTIME_FILTERS_VALIDATION`, and does not
+     *   reject (for example, when the list is empty, no filter has a column name,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them, {@link EmbedEvent.DataAppRuntimeFiltersChanged}
+     *   carries every filter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
      *
      * Payload: {@link RuntimeFilter}[].
      * @param - Array of {@link RuntimeFilter} objects. Each item includes:
@@ -6725,6 +7053,26 @@ export enum HostEvent {
     /**
      * Update Parameter values on embedded Answers, Liveboard, and Spotter
      * answer in Edit mode.
+     *
+     * **In `DataAppEmbed`** (SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl),
+     * it sets hidden parameters of the open App, and the App's tiles load
+     * again. Parameters merge by name: nothing can be removed from an open
+     * App. `applicability` does not apply there.
+     * - A parameter with `isVisibleToUser: true` is refused with
+     *   {@link EmbedEvent.Error}, one per parameter: it is one of the App's
+     *   controls, so set it with {@link HostEvent.UpdateDataAppControls}.
+     * - `trigger()` resolves with `{ success: true }` once ThoughtSpot sends
+     *   the hidden parameters on to the App.
+     * - Otherwise it resolves with `{ success: false, errorType, code, message }`,
+     *   with the `code` `UPDATE_PARAMETERS_VALIDATION`, and does not reject
+     *   (for example, when there is no hidden parameter with a name and a value,
+     *   or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     * - When the App takes them,
+     *   {@link EmbedEvent.DataAppRuntimeParametersChanged} carries every
+     *   parameter now in force.
+     * - When the App refuses them, {@link EmbedEvent.Error} is emitted with the
+     *   `errorType` `API`.
+     *
      * Payload: {@link RuntimeParameter}[].
      * @param - Includes the following keys for each item:
      * - `name`: Name of the parameter.
@@ -6769,6 +7117,18 @@ export enum HostEvent {
      *     value: "West",
      *     isVisibleToUser: true
      * }], ContextType.Liveboard);
+     * ```
+     * @example
+     * ```js
+     * // Set a hidden parameter of the App open in DataAppEmbed
+     * dataAppEmbed.on(EmbedEvent.DataAppRuntimeParametersChanged, (payload) => {
+     *     console.log(payload.data.runtimeParameters);
+     * });
+     * dataAppEmbed
+     *     .trigger(HostEvent.UpdateParameters, [{ name: 'Discount', value: 10 }])
+     *     .then((reply) => {
+     *         if (!reply.success) console.warn(reply.code, reply.message);
+     *     });
      * ```
      * @version SDK: 1.29.0 | ThoughtSpot: 10.1.0.cl, 10.1.0.sw
      */
@@ -6912,7 +7272,7 @@ export enum HostEvent {
      *     viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
      * })
      * ```
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      */
     SharePersonalizedView = 'SharePersonalizedView',
     /**
@@ -6932,7 +7292,11 @@ export enum HostEvent {
      * its `code`; a view on another Liveboard is reported as
      * `PERSONALIZED_VIEW_NOT_ON_LIVEBOARD`.
      * @param - Object parameter. Includes the following keys:
-     * - `viewId`: **Required.** GUID of the view to delete.
+     * - `viewId`: GUID of the view to delete.
+     * - `viewIds`: GUIDs of several views to delete in one go, from
+     *   ThoughtSpot Cloud 27.2.0.cl. Either all of them are deleted, or, when
+     *   any is not found or not allowed, none is.
+     * Pass `viewId` or `viewIds`.
      * Payload: {@link DeletePersonalizedViewRequest}.
      * @example
      * ```js
@@ -6940,7 +7304,16 @@ export enum HostEvent {
      *     viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
      * })
      * ```
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @example
+     * ```js
+     * liveboardEmbed.trigger(HostEvent.DeletePersonalizedView, {
+     *     viewIds: [
+     *         '2a021a12-1aed-425d-984b-141ee916ce72',
+     *         '7efdc851-5563-4b22-9107-3ef763031071',
+     *     ],
+     * })
+     * ```
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      */
     DeletePersonalizedView = 'DeletePersonalizedView',
     /**
@@ -6974,9 +7347,97 @@ export enum HostEvent {
      *     isPublic: true,
      * })
      * ```
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      */
     SetPersonalizedViewPublic = 'SetPersonalizedViewPublic',
+    /**
+     * Saves the Liveboard as it is now, with its filters and parameters, as a
+     * new Personalized View, as **Save view** does, whether or not the embed
+     * shows that option. The Liveboard then switches to the new view, and the
+     * embed emits {@link EmbedEvent.SavePersonalizedView}. Requires
+     * Personalized View sharing (`isPersonalizedViewsSharingEnabled`). Not
+     * available while the Liveboard is in edit mode or version history.
+     *
+     * Making the view public needs edit access to the Liveboard, the privilege
+     * to create Liveboards, and public Personalized Views allowed on your
+     * ThoughtSpot instance. A user can save up to 100 views per Liveboard.
+     *
+     * The promise returned by `trigger` resolves with
+     * `{ success: true, viewId }` once the view is saved, and rejects with the
+     * reason when it isn't.
+     * @param - Object parameter. Includes the following keys:
+     * - `name`: **Required.** Name of the view. View names need not be unique.
+     * - `isPublic`: `true` to make the view public. Defaults to `false`.
+     * Payload: {@link SavePersonalizedViewRequest}.
+     * @example
+     * ```js
+     * liveboardEmbed
+     *     .trigger(HostEvent.SavePersonalizedView, { name: 'Cardiology' })
+     *     .then(({ viewId }) => console.log('Saved view', viewId));
+     * ```
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SavePersonalizedView = 'SavePersonalizedView',
+    /**
+     * Renames a Personalized View and saves the change at once, as editing its
+     * name in the **Manage views** dialog does, whether or not the embed shows
+     * that dialog. Only the view's author or an admin can rename it. Requires
+     * Personalized View sharing (`isPersonalizedViewsSharingEnabled`). The
+     * embed then emits {@link EmbedEvent.UpdatePersonalizedView}.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }` once
+     * the view is renamed, and rejects with the reason when it isn't. When the
+     * view isn't found or the user can't rename it, {@link EmbedEvent.Error} is
+     * also emitted; see {@link EmbedErrorCodes} for its `code`.
+     * @param - Object parameter. Includes the following keys:
+     * - `viewId`: **Required.** GUID of the view.
+     * - `name`: **Required.** New name of the view.
+     * Payload: {@link RenamePersonalizedViewRequest}.
+     * @example
+     * ```js
+     * liveboardEmbed.trigger(HostEvent.RenamePersonalizedView, {
+     *     viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
+     *     name: 'Cardiology 2026',
+     * })
+     * ```
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    RenamePersonalizedView = 'RenamePersonalizedView',
+    /**
+     * Saves what the user sees on the open Liveboard, such as the filter and
+     * Parameter values they have changed in view mode, and returns a link
+     * that opens the Liveboard with those changes, as **Copy link** with
+     * **Include my current changes in this link** checked does. Use it for
+     * your own share button: it works whether or not the embed shows
+     * **Copy link** or that option. It copies nothing to the clipboard and
+     * emits no embed event.
+     *
+     * The promise returned by `trigger` resolves with
+     * `{ shareId, link, tabId, viewId }`. `tabId` and `viewId` are the tab
+     * and Personalized View the link opens on, and are empty when there is
+     * none. When nothing on the Liveboard differs from its saved state,
+     * `shareId`, `tabId` and `viewId` are empty strings and `link` is the
+     * plain link to the Liveboard. The `link` is built as for
+     * {@link EmbedEvent.ShareableLinkCreated}.
+     *
+     * The promise rejects with the reason when the link can't be created:
+     * shareable Liveboard links are off (`isLiveboardAdHocSharingEnabled`),
+     * sharing is disabled on your ThoughtSpot instance, or the Liveboard is in
+     * edit mode. When the changes can't be saved, it rejects and
+     * {@link EmbedEvent.Error} is also emitted, with the `code`
+     * {@link EmbedErrorCodes.SHAREABLE_LINK_CREATE_FAILED}.
+     *
+     * Supported embed types: `AppEmbed`, `LiveboardEmbed`
+     * Response: {@link CreateShareableLinkResponse}.
+     * @example
+     * ```js
+     * const { shareId, link, tabId, viewId } = await liveboardEmbed.trigger(
+     *     HostEvent.CreateShareableLink,
+     * );
+     * ```
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    CreateShareableLink = 'CreateShareableLink',
     /**
      * @hidden
      * Notify when info call is completed successfully
@@ -6986,6 +7447,15 @@ export enum HostEvent {
      * @version SDK: 1.36.0 | ThoughtSpot: 10.6.0.cl
      */
     InfoSuccess = 'InfoSuccess',
+    /**
+     * @hidden
+     * Sends the embed's context to the ThoughtSpot app when the iframe loads,
+     * without the app asking for it. The payload is the same as the reply to
+     * {@link EmbedEvent.GetEmbedContext}: `{ initConfig, viewConfig, authToken }`.
+     * The SDK also sets the `embedContext` URL flag so the app knows to wait
+     * for it. Turned off with `disableEmbedContext` in the embed config.
+     */
+    EmbedContext = 'EmbedContext',
     /**
      * Save an Answer, the same as the save action.
      * To programmatically save an answer without opening the
@@ -7148,6 +7618,32 @@ export enum HostEvent {
      * @version SDK: 1.45.0 | ThoughtSpot: 26.2.0.cl
      */
     AddToCoaching = 'addToCoaching',
+    /**
+     * Toggles the Answer explanation pane of a Spotter answer, as a click on
+     * its **View explanation** button does. It opens the pane when the pane is
+     * closed or shows another answer, and closes it when it already shows
+     * this answer.
+     *
+     * Available when Answer Verification (`enableAnswerVerification`) is on,
+     * on answers that show **View explanation**; with it off, no handler is
+     * registered for the event. With `useHostEventsV2: true`, a refused
+     * trigger fires `EmbedEvent.Error` with the reason: `vizId` missing or not
+     * in the conversation, or {@link Action.SpotterViewExplanation} hidden
+     * (`hiddenActions`, or left out of `visibleActions`) or disabled
+     * (`disabledActions`).
+     * @param - `vizId` is the ID of a Spotter answer in the current
+     * conversation, and is required. Read it from the `vizId` field of
+     * `EmbedEvent.Data`, or from `currentContext.objectIds.vizIds` returned
+     * by `getCurrentContext()`, which lists every answer in the conversation.
+     * @example
+     * ```js
+     * spotterEmbed.trigger(HostEvent.SpotterViewExplanation, {
+     *     vizId: '730496d6-6903-4601-937e-2c691821af3c',
+     * });
+     * ```
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SpotterViewExplanation = 'spotterViewExplanation',
     /**
      * Opens the data model instructions modal in Spotter Embed.
      * @example
@@ -7493,6 +7989,90 @@ export enum HostEvent {
      * ```
      */
     UpdateTheme = 'UpdateTheme',
+    /**
+     * Sets controls of the App open in a `DataAppEmbed`, such as its
+     * filters, dates and parameters. The App shows the values in its own
+     * widgets, where the viewer can change them. A control you do not name
+     * keeps its value. Acts on the App that is open; the payload carries no
+     * App ID.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * once ThoughtSpot sends the values on to the App. It does not mean they
+     * were set: the App applies them afterwards, then emits
+     * {@link EmbedEvent.DataAppControlsChanged} with every control's value.
+     *
+     * Otherwise the promise resolves with
+     * `{ success: false, errorType, code, message }`, with the `code`
+     * `UPDATE_DATA_APP_CONTROLS_VALIDATION`, and does not reject (for example,
+     * when the payload is invalid, has no entry with a string `id` and a `value`,
+     * or no App session is open yet). Send it after {@link EmbedEvent.DataAppReady}.
+     *
+     * When the App refuses a value, for example because the control ID is
+     * unknown, {@link EmbedEvent.Error} is emitted with the `errorType` `API`.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `controls`: **Required.** The controls to set, each as `{ id, value }`.
+     * Payload: {@link UpdateDataAppControlsRequest}.
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *     dataAppId: '<app-id>',
+     * });
+     * embed.render();
+     *
+     * embed.on(EmbedEvent.DataAppReady, () => {
+     *     embed
+     *         .trigger(HostEvent.UpdateDataAppControls, {
+     *             controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
+     *         })
+     *         .then((reply) => {
+     *             if (!reply.success) console.warn(reply.code, reply.message);
+     *         });
+     * });
+     * ```
+     */
+    UpdateDataAppControls = 'UpdateDataAppControls',
+    /**
+     * Sets the name shown in the App header of a `DataAppEmbed`, in place of
+     * the App's saved name. Acts on the App that is open; the payload carries
+     * no App ID.
+     *
+     * Display only: the App is not renamed in ThoughtSpot and nothing is
+     * saved. The App's saved name is shown again when another App opens or
+     * when the App reloads.
+     *
+     * The promise returned by `trigger` resolves with `{ success: true }`
+     * when the name is shown. When the name cannot be set, the header does
+     * not change and the promise rejects with a message (for example, when `name`
+     * is not a string, is empty or contains only whitespace, or no App is open yet).
+     *
+     * The embed also emits that refusal as {@link EmbedEvent.Error}, with the
+     * `errorType` `VALIDATION_ERROR`, the `code` `HOST_EVENT_VALIDATION` and
+     * the same `message`.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `name`: **Required.** The name to show in the App header.
+     * Payload: {@link UpdateDataAppNameRequest}.
+     * @example
+     * ```js
+     * const embed = new DataAppEmbed('#tsEmbed', {
+     *     dataAppId: '<app-id>',
+     * });
+     * embed.render();
+     *
+     * embed.on(EmbedEvent.Error, (error) => {
+     *     if (error.data?.code === 'HOST_EVENT_VALIDATION') {
+     *         console.warn(error.data.message);
+     *     }
+     * });
+     *
+     * embed
+     *     .trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' })
+     *     .then(() => console.log('Name shown'))
+     *     .catch((message) => console.warn(message));
+     * ```
+     */
+    UpdateDataAppName = 'UpdateDataAppName',
 }
 
 /**
@@ -7704,6 +8284,7 @@ export enum Param {
     IsForceRedirect = 'isForceRedirect',
     DataSourceId = 'dataSourceId',
     preAuthCache = 'preAuthCache',
+    EmbedContext = 'embedContext',
     ShowSpotterLimitations = 'showSpotterLimitations',
     CoverAndFilterOptionInPDF = 'arePdfCoverFilterPageCheckboxesEnabled',
     PrimaryAction = 'primaryAction',
@@ -7721,6 +8302,7 @@ export enum Param {
     isCentralizedLiveboardFilterUXEnabled = 'isCentralizedLiveboardFilterUXEnabled',
     isScopedLiveboardFilteringEnabled = 'isScopedLiveboardFilteringEnabled',
     IsPersonalizedViewsSharingEnabled = 'isPersonalizedViewsSharingEnabled',
+    IsLiveboardAdHocSharingEnabled = 'isLiveboardAdHocSharingEnabled',
     IsProgrammaticFilterParameterUpdateEnabled = 'isProgrammaticFilterParameterUpdateEnabled',
     isLinkParametersEnabled = 'isLinkParametersEnabled',
     EnablePastConversationsSidebar = 'enablePastConversationsSidebar',
@@ -7755,6 +8337,7 @@ export enum Param {
     RadiantThemeEnabled = 'radiantThemeEnabled',
     SpotterExperienceVersion = 'spotterExperienceVersion',
     EnableDataApps = 'enableDataApps',
+    HideDataAppHeader = 'hideDataAppHeader',
 }
 
 /**
@@ -8267,7 +8850,7 @@ export enum Action {
      */
     EditTML = 'editTSL',
     /**
-     * The **Present** menu action for Liveboards and Answers.
+     * The **Present** menu action for Liveboards, Answers and DataApps.
      * Allows presenting a Liveboard or visualization in
      * slideshow mode.
      * @example
@@ -9902,6 +10485,21 @@ export enum Action {
      */
     SpotterOnLiveboard = 'spotterOnLiveboard',
     /**
+     * The **Spotter** panel on an App. Hiding it removes the panel and the
+     * button that reopens it; disabling it keeps that button, inert.
+     *
+     * The panel only exists when the host opts in with
+     * `spotterExperienceVersion`. This action controls its visibility; it does
+     * not turn Spotter on.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     * @example
+     * ```js
+     * hiddenActions: [Action.SpotterOnDataApp]
+     * disabledActions: [Action.SpotterOnDataApp]
+     * ```
+     */
+    SpotterOnDataApp = 'spotterOnDataApp',
+    /**
      * The **View explanation** button on Spotter answer cards, which opens the
      * Answer Verification experience in `SpotterEmbed` (and the deprecated
      * `ConversationEmbed`).
@@ -10303,7 +10901,7 @@ export enum Action {
      * **Manage views** dialog, and **Specific users or groups** when saving a
      * view. Available when Personalized View sharing is on
      * (`isPersonalizedViewsSharingEnabled`).
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * {
@@ -10318,7 +10916,7 @@ export enum Action {
      * tab in the **Manage views** dialog, which lists the Personalized Views
      * others have shared with the user. Available when Personalized View
      * sharing is on (`isPersonalizedViewsSharingEnabled`).
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * {
@@ -10336,7 +10934,7 @@ export enum Action {
      *
      * These options predate this action, so only `hiddenActions` hides them. A
      * `visibleActions` list that doesn't include this action keeps them.
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * {
@@ -10352,7 +10950,7 @@ export enum Action {
      *
      * This option predates this action, so only `hiddenActions` hides it. A
      * `visibleActions` list that doesn't include this action keeps it.
-     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * {
@@ -10451,6 +11049,28 @@ export enum Action {
      * ```
      */
     ResetPersonalizedView = 'resetPersonalizedView',
+    /**
+     * Controls the visibility and disabled state of
+     * **Include my current changes in this link** in the Liveboard share
+     * dialog. With it checked, **Copy link** saves the changes the user has
+     * made in view mode, such as filter and Parameter values, and copies a
+     * link that opens the Liveboard with them. Available when shareable
+     * Liveboard links are on (`isLiveboardAdHocSharingEnabled`).
+     *
+     * The option belongs to **Copy link**: hiding or disabling
+     * {@link Action.CopyLink} hides or disables it too. Hiding or disabling
+     * only this action keeps **Copy link**, which then copies the plain link.
+     * A `visibleActions` list must include this action to show the option.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     * @example
+     * ```js
+     * {
+     *     hiddenActions: [Action.IncludeCurrentChangesInLink],
+     *     disabledActions: [Action.IncludeCurrentChangesInLink],
+     * }
+     * ```
+     */
+    IncludeCurrentChangesInLink = 'includeCurrentChangesInLink',
 }
 
 /**
@@ -10857,6 +11477,16 @@ export enum EmbedErrorCodes {
     /** Required App ID (`dataAppId`) is missing from configuration */
     DATA_APP_ID_MISSING = 'DATA_APP_ID_MISSING',
 
+    /**
+     * The App in `DataAppEmbed` could not be opened: it does not exist, the
+     * user does not have access to it, Apps are not enabled, or it failed to
+     * load. The `message` indicates the specific failure reason, except that
+     * a missing App and one that the user cannot access receive the same
+     * message.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    DATA_APP_LOAD_FAILED = 'DATA_APP_LOAD_FAILED',
+
     /** Conflicting action configuration detected */
     CONFLICTING_ACTIONS_CONFIG = 'CONFLICTING_ACTIONS_CONFIG',
 
@@ -10936,6 +11566,22 @@ export enum EmbedErrorCodes {
      * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     PERSONALIZED_VIEW_NOT_ACTIVE = 'PERSONALIZED_VIEW_NOT_ACTIVE',
+
+    /**
+     * The changes on the Liveboard could not be saved, so no link that
+     * carries them was created. Sent when
+     * {@link HostEvent.CreateShareableLink} fails.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SHAREABLE_LINK_CREATE_FAILED = 'SHAREABLE_LINK_CREATE_FAILED',
+
+    /**
+     * The shareable Liveboard link passed in `shareId` could not be applied:
+     * it has expired, was deleted, is for another Liveboard or is not a valid
+     * share ID. The Liveboard opened without the shared changes.
+     * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    SHAREABLE_LINK_NOT_APPLIED = 'SHAREABLE_LINK_NOT_APPLIED',
 }
 
 /**
@@ -11069,6 +11715,11 @@ export enum ContextType {
      * Other context for any other generic page.
      */
     Other = 'other',
+    /**
+     * The App open in `DataAppEmbed`.
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+     */
+    DataApp = 'dataApp',
 }
 
 export interface DefaultAppInitData {
