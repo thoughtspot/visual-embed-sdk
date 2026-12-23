@@ -1533,6 +1533,21 @@ describe('startAutoMCPFrameRenderer', () => {
                 expect(hash).not.toContain('tsmcpCreatedAt');
             });
 
+            test.each([
+                ['shows the notice without overrideOrgId', {}, HOUR_MS, false],
+                ['shows the session in the URL with overrideOrgId', { overrideOrgId: 7 }, HOUR_MS, true],
+                ['shows the notice with overrideOrgId once expired', { overrideOrgId: 7 }, 8 * HOUR_MS, false],
+            ])('when an answer cannot be loaded, %s', async (_label, viewConfig, ageMs, isShown) => {
+                fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => 'Invalid org id.' } as any);
+                const { renderedSrc } = await renderReplayFrame(viewConfig, mcpAnswerSrc(ageMs));
+
+                if (isShown) {
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                } else {
+                    expectUnresolvedNotice(renderedSrc);
+                }
+            });
+
             test('shows the notice for an expired answer when the load fails', async () => {
                 fetchMock.mockImplementation(async () => ({
                     ok: false, status: 500, text: async () => 'Server error',

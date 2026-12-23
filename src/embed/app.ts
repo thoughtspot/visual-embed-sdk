@@ -28,6 +28,7 @@ import {
     buildSpotterSidebarAppInitData,
     buildSpotterShareConversationAppInitData,
     buildStarterPromptsAppInitData,
+    buildOpenPageViaSpotterAppInitData,
     buildSpotterUsageLimitAppInitData,
     SpotterExperienceVersion,
     withEmbedParams,
@@ -791,6 +792,9 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
      *        spotterChatPinConfig: {
      *            enabled: true,
      *        },
+     *        // Opt in to Spotter schedules (sidebar row, schedules page,
+     *        // scheduling from chat)
+     *        enableSchedules: true,
      *    },
      * })
      * ```
@@ -833,14 +837,14 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
     /**
      * Configuration for Spotter usage limits.
      *
-     * Supported embed types: `SpotterEmbed`, `AppEmbed`
+     * Supported embed types: `SpotterEmbed`, `AppEmbed`, `LiveboardEmbed`
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * const embed = new AppEmbed('#tsEmbed', {
      *    ... //other embed view config
      *    spotterUsageLimitConfig: {
-     *        enabled: true,
+     *        isEnabled: true,
      *    },
      * })
      * ```
@@ -938,7 +942,7 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
      * instance; this flag cannot turn them on by itself.
      *
      * Supported embed types: `AppEmbed`
-     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.55.0 | ThoughtSpot Cloud: 26.12.0.cl
      * @default false
      * @example
      * ```js
@@ -1065,6 +1069,7 @@ export interface AppEmbedAppInitData extends DefaultAppInitData {
         spotterVizConfig?: SpotterVizConfig;
         spotterShareConversationConfig?: SpotterShareConversationConfig;
         starterPrompts?: StarterPromptsConfig;
+        openPageViaSpotter?: boolean;
         enableSpotterInstructionAndMoreSettings?: boolean;
         spotterUsageLimitConfig?: SpotterUsageLimitConfig;
         liveboardOverrides?: LiveboardOverrides;
@@ -1116,6 +1121,7 @@ export class AppEmbed extends V1Embed {
             ...buildSpotterVizAppInitData(this.viewConfig),
             ...buildSpotterShareConversationAppInitData(this.viewConfig),
             ...buildStarterPromptsAppInitData(this.viewConfig),
+            ...buildOpenPageViaSpotterAppInitData(this.viewConfig),
             ...buildSpotterUsageLimitAppInitData(this.viewConfig),
         });
         return buildLiveboardOverridesAppInitData(spotterInitData, this.viewConfig.liveboardOverrides);
@@ -1182,6 +1188,7 @@ export class AppEmbed extends V1Embed {
             isCentralizedLiveboardFilterUXEnabled,
             isScopedLiveboardFilteringEnabled,
             isPersonalizedViewsSharingEnabled,
+            isLiveboardAdHocSharingEnabled,
             isProgrammaticFilterParameterUpdateEnabled,
             isLinkParametersEnabled,
             updatedSpotterChatPrompt,
@@ -1399,6 +1406,12 @@ export class AppEmbed extends V1Embed {
             params[
                 Param.IsPersonalizedViewsSharingEnabled
             ] = isPersonalizedViewsSharingEnabled;
+        }
+
+        if (isLiveboardAdHocSharingEnabled !== undefined) {
+            params[
+                Param.IsLiveboardAdHocSharingEnabled
+            ] = isLiveboardAdHocSharingEnabled;
         }
 
         if (isProgrammaticFilterParameterUpdateEnabled !== undefined) {

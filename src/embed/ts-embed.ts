@@ -25,7 +25,11 @@ import {
     TriggerResponse,
 } from '../contracts/host-event-contracts';
 import { EmbedEventPayload } from '../contracts/embed-event-payloads';
-import { isMessageFromIframe } from '../utils/transport/iframe-transport';
+import {
+    isMessageFromIframe,
+    postMessageToIframe,
+    sendMessageWithResponse,
+} from '../utils/transport/iframe-transport';
 import { logger } from '../utils/logger';
 import { getAuthenticationToken } from '../authToken';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
@@ -80,7 +84,10 @@ import {
     BaseViewConfig,
 } from '../types';
 import { uploadMixpanelEvent, MIXPANEL_EVENT } from '../mixpanel-service';
-import { summarizeRuntimeDataForTelemetry } from '../utils/runtimeTelemetry';
+import {
+    summarizeCustomizationsForTelemetry,
+    summarizeRuntimeDataForTelemetry,
+} from '../utils/runtimeTelemetry';
 import { getProvidedInitConfig, sanitizeProvidedConfig } from '../utils/providedConfig';
 import { reportHostEvent } from '../utils/hostEventTelemetry';
 import { processEventData, processAuthFailure } from '../utils/processData';
@@ -100,6 +107,7 @@ import { ERROR_MESSAGE } from '../errors';
 import { PreRenderController, resolvePreRenderConfig } from '../pre-render';
 import { getPreauthInfo } from '../utils/sessionInfoService';
 import { HostEventClient } from './hostEventClient/host-event-client';
+import { getComponentOverridesInitData } from './component-overrides-utils';
 import {
     getInterceptInitData,
     handleInterceptEvent,
@@ -121,6 +129,8 @@ const UPDATE_EMBED_PARAMS_SETTLE_MS = 200;
 // truthy, so null or '' leaves the previous embed's values in place. '&' is
 // truthy and parses to {}.
 const NO_RUNTIME_PARAMS = '&';
+
+const DESTROY_EMBED_MESSAGE = { type: HostEvent.DestroyEmbed, data: {} };
 
 /**
  * Params kept on the iframe `src` when `excludeConfigFromURL` is set. The rest
@@ -146,6 +156,8 @@ export const BOOTSTRAP_URL_PARAMS: ReadonlySet<string> = new Set<string>([
     Param.cookieless,
     // Lets the app use the pre-fetched auth info.
     Param.preAuthCache,
+    // Tells the app the SDK sends the embed context on iframe load.
+    Param.EmbedContext,
     // Blocks access to the full app outside the embed.
     Param.blockNonEmbedFullAppAccess,
     // The org to load, which the auth info depends on.
@@ -371,7 +383,8 @@ export class TsEmbed {
 
     /**
      * Sanitized snapshot of the view config exactly as the developer passed it,
-     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedConfig}.
+     * before defaults are merged in. Sent with {@link EmbedEvent.GetEmbedConfig},
+     * {@link EmbedEvent.GetEmbedContext} and {@link HostEvent.EmbedContext}.
      */
     private readonly providedViewConfig: Record<string, any>;
 
@@ -500,6 +513,36 @@ export class TsEmbed {
             this.embedConfig.disablePreauthCache === true ||
             this.isFullAppEmbedWithVisiblePrimaryNavbar();
         return !isDisabled;
+    }
+
+    /**
+     * Whether the SDK sends {@link HostEvent.EmbedContext} on iframe load and
+     * sets the `embedContext` URL flag, so the app knows to wait for it.
+     * On unless `disableEmbedContext` is set in the embed config.
+     * @returns boolean
+     */
+    private isEmbedContextEnabled() {
+        return this.embedConfig?.disableEmbedContext !== true;
+    }
+
+    /**
+     * Sends {@link HostEvent.EmbedContext} to the app. A plain postMessage,
+     * not {@link TsEmbed.trigger}: nothing replies to it, and the developer
+     * did not send it, so it is not reported as a host event.
+     */
+    private sendEmbedContext() {
+        this.getEmbedContextData()
+            .then((data) => {
+                if (!this.iFrame) return;
+                postMessageToIframe(
+                    this.iFrame,
+                    { type: HostEvent.EmbedContext, data },
+                    this.thoughtSpotHost,
+                );
+            })
+            .catch((e) => {
+                logger.error(`EmbedContext: failed to send, Error : ${e?.message}`);
+            });
     }
 
     /**
@@ -712,6 +755,7 @@ export class TsEmbed {
             embedExpiryInAuthToken: this.viewConfig.refreshAuthTokenOnNearExpiry ?? true,
             ...getInterceptInitData(this.viewConfig),
             ...getHostEventsConfig(this.viewConfig),
+            ...getComponentOverridesInitData(this.embedConfig, this.viewConfig),
         };
 
         return baseInitData;
@@ -765,6 +809,43 @@ export class TsEmbed {
                 initConfig: getProvidedInitConfig() ?? {},
                 viewConfig: this.providedViewConfig,
             },
+        });
+    };
+
+    /**
+     * Builds the embed context: the raw `init()` config and the raw view
+     * config, with top-level auth information removed, plus the auth token.
+     * For `AuthType.TrustedAuthTokenCookieless`, `authToken` is the current
+     * auth token; for other auth types it is an empty string. If getting the
+     * token fails, the error is logged and `authToken` is an empty string.
+     * @returns The payload for {@link EmbedEvent.GetEmbedContext} and
+     * {@link HostEvent.EmbedContext}.
+     */
+    private async getEmbedContextData() {
+        let authToken = '';
+        if (this.embedConfig?.authType === AuthType.TrustedAuthTokenCookieless) {
+            try {
+                authToken = await getAuthenticationToken(this.embedConfig);
+            } catch (e) {
+                logger.error(`EmbedContext: failed to get auth token, Error : ${e?.message}`);
+            }
+        }
+        return {
+            initConfig: getProvidedInitConfig() ?? {},
+            viewConfig: this.providedViewConfig,
+            authToken,
+        };
+    }
+
+    /**
+     * Replies to {@link EmbedEvent.GetEmbedContext} with the embed context.
+     * @param _
+     * @param responder
+     */
+    private getEmbedContextCb = async (_: any, responder: any) => {
+        responder({
+            type: EmbedEvent.GetEmbedContext,
+            data: await this.getEmbedContextData(),
         });
     };
 
@@ -867,6 +948,7 @@ export class TsEmbed {
     private registerAppInit = () => {
         this.on(EmbedEvent.APP_INIT, this.appInitCb, { start: false }, true);
         this.on(EmbedEvent.GetEmbedConfig, this.getEmbedConfigCb, { start: false }, true);
+        this.on(EmbedEvent.GetEmbedContext, this.getEmbedContextCb, { start: false }, true);
         this.on(EmbedEvent.AuthExpire, this.updateAuthToken, { start: false }, true);
         this.on(EmbedEvent.IdleSessionTimeout, this.idleSessionTimeout, { start: false }, true);
 
@@ -1102,6 +1184,10 @@ export class TsEmbed {
             queryParams[Param.preAuthCache] = true;
         }
 
+        if (this.isEmbedContextEnabled()) {
+            queryParams[Param.EmbedContext] = true;
+        }
+
         queryParams[Param.OverrideNativeConsole] = true;
         queryParams[Param.ClientLogLevel] = this.embedConfig.logLevel;
 
@@ -1283,6 +1369,11 @@ export class TsEmbed {
                             elHeight: this.iFrame.clientHeight,
                             timeTookToLoad: loadTimestamp - initTimestamp,
                         });
+                        // Send the embed context so the app does not
+                        // have to ask for it.
+                        if (this.isEmbedContextEnabled()) {
+                            this.sendEmbedContext();
+                        }
                         // Send info event  if preauth cache is enabled
                         if (this.isPreAuthCacheEnabled()) {
                             getPreauthInfo().then((data) => {
@@ -1390,7 +1481,7 @@ export class TsEmbed {
         };
     };
 
-    private shouldSkipEvent(eventType: EmbedEvent, data: any): boolean {
+    protected shouldSkipEvent(eventType: EmbedEvent, data: any): boolean {
         const errorType = data?.errorType ?? data?.data?.code;
         if (
             eventType === EmbedEvent.Error &&
@@ -1553,6 +1644,8 @@ export class TsEmbed {
      * This is used to trigger events after the embed container is loaded.
      */
     private embedContainerReadyCallbacks: Array<() => void> = [];
+
+    private createdPreRender = false;
 
     protected getPreRenderObj<T extends TsEmbed>(): T {
         return this.preRenderController.getOwnerEmbed<T>();
@@ -1749,6 +1842,10 @@ export class TsEmbed {
             visibleActions: this.viewConfig.visibleActions ?? [],
             disabledActions: this.viewConfig.disabledActions ?? [],
         });
+        uploadMixpanelEvent(MIXPANEL_EVENT.VISUAL_SDK_CUSTOMIZATIONS, {
+            embedComponentType: this.viewConfig.embedComponentType,
+            ...summarizeCustomizationsForTelemetry(this.embedConfig, this.viewConfig),
+        });
         if (!getIsInitCalled()) {
             logger.error(ERROR_MESSAGE.RENDER_CALLED_BEFORE_INIT);
         }
@@ -1823,8 +1920,10 @@ export class TsEmbed {
     /**
      * Creates the preRender shell
      * @param showPreRenderByDefault - Show the preRender after render, hidden by default
+     * @param replaceExistingPreRender - Discard any existing preRender with the same ID
+     * and create a new iframe from this embed's config. By default, the existing
+     * preRender is reused.
      */
-
     public async preRender(
         showPreRenderByDefault = false,
         replaceExistingPreRender = false,
@@ -1845,6 +1944,13 @@ export class TsEmbed {
                 this.showPreRender();
             }
             return this;
+        }
+        this.createdPreRender = true;
+
+        if (isAlreadyRendered) {
+            // connect() adopted the existing iframe, and renderIFrame() reuses
+            // an iframe it already has. Drop it so a new one is created.
+            this.setIframeElement(undefined);
         }
 
         return this.handleRenderForPrerender();
@@ -1889,34 +1995,134 @@ export class TsEmbed {
     public destroy(): void {
         try {
             this.removeFullscreenChangeHandler();
-            this.unsubscribeToEvents();
-            this.preRenderController.destroy();
-            if (!this.isRendered) {
+            if (this.isRendered && this.preRenderController.isConnected()) {
+                this.teardownPreRender();
                 return;
             }
-            if (!getEmbedConfig().waitForCleanupOnDestroy) {
-                this.trigger(HostEvent.DestroyEmbed);
-                this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-            } else {
-                const cleanupTimeout = getEmbedConfig().cleanupTimeout;
-                Promise.race([
-                    this.trigger(HostEvent.DestroyEmbed),
+            this.unsubscribeToEvents();
+            if (!this.isRendered) {
+                this.preRenderController.destroy();
+                return;
+            }
+            const { waitForCleanupOnDestroy, cleanupTimeout } = getEmbedConfig();
+            if (!waitForCleanupOnDestroy) {
+                this.postDestroyEmbed();
+                this.removeEmbedFromDom();
+                return;
+            }
+            Promise.race([
+                this.postDestroyEmbedAndWait(cleanupTimeout),
+                new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
+            ])
+                .catch((e) => {
+                    logger.log('Error destroying TS Embed', e);
+                })
+                .finally(() => {
+                    try {
+                        this.removeEmbedFromDom();
+                    } catch (e) {
+                        logger.log('Error removing DOM element on destroy', e);
+                    }
+                });
+        } catch (e) {
+            logger.log('Error destroying TS Embed', e);
+        }
+    }
+
+    // Both post synchronously: trigger() only posts after a few awaits, and a
+    // detached iframe has no contentWindow, so the event would be dropped.
+    private postDestroyEmbed(): void {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return;
+        }
+        postMessageToIframe(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            new MessageChannel(),
+        );
+    }
+
+    private postDestroyEmbedAndWait(timeoutMs: number): Promise<unknown> {
+        this.reportDestroyEmbed();
+        if (!this.iFrame) {
+            return Promise.resolve(null);
+        }
+        return sendMessageWithResponse(
+            this.iFrame,
+            DESTROY_EMBED_MESSAGE,
+            getEmbedConfig().thoughtSpotHost,
+            timeoutMs,
+        );
+    }
+
+    private reportDestroyEmbed(): void {
+        reportHostEvent({
+            hostEvent: HostEvent.DestroyEmbed,
+            payload: {},
+            embedComponentType: this.viewConfig?.embedComponentType,
+        });
+    }
+
+    private removeEmbedFromDom(): void {
+        this.preRenderController.destroy();
+        this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+    }
+
+    // The SDK owns a pre-rendered iframe, so by default it keeps it alive
+    // (hidden) until the app has cancelled pending requests.
+    private async teardownPreRender(): Promise<void> {
+        const preRenderConfig = this.getPreRenderConfig();
+        const waitForCleanup = preRenderConfig.waitForCleanupOnDestroy ?? true;
+        const cleanupTimeout = preRenderConfig.cleanupTimeout ?? getEmbedConfig().cleanupTimeout;
+        this.hidePreRender();
+        const removePreRender = this.preRenderController.release();
+        try {
+            if (waitForCleanup) {
+                await Promise.race([
+                    this.postDestroyEmbedAndWait(cleanupTimeout),
                     new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
-                ])
-                    .catch((e) => {
-                        logger.log('Error destroying TS Embed', e);
-                    })
-                    .finally(() => {
-                        try {
-                            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
-                        } catch (e) {
-                            logger.log('Error removing DOM element on destroy', e);
-                        }
-                    });
+                ]);
+            } else {
+                this.postDestroyEmbed();
             }
         } catch (e) {
             logger.log('Error destroying TS Embed', e);
         }
+        try {
+            removePreRender();
+            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+        } catch (e) {
+            logger.log('Error removing DOM element on destroy', e);
+        }
+    }
+
+    /**
+     * Replaces the pre-rendered iframe with a fresh one under the same
+     * pre-render id, to free the memory a long-lived pre-render builds up.
+     *
+     * The old iframe is hidden at once, sent {@link HostEvent.DestroyEmbed} so
+     * it can cancel pending requests, and removed once it acknowledges or
+     * `cleanupTimeout` passes. The new one keeps the old one's visibility:
+     * shown with this embed's content if the old one was showing, hidden
+     * otherwise.
+     * @example
+     * ```js
+     * await liveboardEmbed.resetPreRender();
+     * ```
+     * @version SDK: 1.55.2 | ThoughtSpot: *
+     */
+    public async resetPreRender(): Promise<TsEmbed> {
+        if (!this.preRenderController.isConnected()) {
+            logger.warn('resetPreRender needs a pre-rendered embed. Call preRender first.');
+            return this;
+        }
+        const wasShown = this.preRenderController.isRevealed();
+        await this.teardownPreRender();
+        // render() reuses this.iFrame; drop it so the reset builds a new one.
+        this.iFrame = undefined;
+        return this.preRender(wasShown, true);
     }
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {
@@ -2023,6 +2229,13 @@ export class TsEmbed {
         // Setup fullscreen change handler for prerendered components
         if (this.iFrame) {
             this.setupFullscreenChangeHandler();
+        }
+
+        // The instance that called preRender() keeps its handlers; one that
+        // only showed the iframe would otherwise handle every message forever.
+        const previous = this.getPreRenderObj<TsEmbed>();
+        if (previous && previous !== this && !previous.createdPreRender) {
+            previous.unsubscribeToEvents();
         }
 
         // Last, so everything above still sees the instance being taken over
