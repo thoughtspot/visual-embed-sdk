@@ -1947,7 +1947,8 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * not called.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
-     * the conversation message and shows it in the answer frame; Discard
+     * the conversation (for a conversation answer, to its message; for an agent
+     * answer, to its agent session) and shows it in the answer frame; Discard
      * changes nothing. Either way the renderer then removes the editor from
      * the element, and leaves the element itself in place. Use
      * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
@@ -1963,8 +1964,8 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * editor opens.
      *
      * Edit is offered only on ThoughtSpot releases that support it, and only
-     * on answers that carry their conversation and message ids, as answers
-     * from the ThoughtSpot MCP server do. Hide Edit with
+     * on answers that carry their conversation id, as answers from the
+     * ThoughtSpot MCP server do. Hide Edit with
      * `hiddenActions: [Action.Edit]` to turn editing off again.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example
@@ -8275,11 +8276,19 @@ export enum Param {
      */
     TsmcpConvId = 'tsmcpConvId',
     /**
+     * As {@link Param.TsmcpConvId}, for an answer {@link AutoFrameRenderer}
+     * rebuilt after its session expired. A ThoughtSpot release that cannot
+     * save an edit to one does not know this param, and keeps Edit hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpRebuiltConvId = 'tsmcpRebuiltConvId',
+    /**
      * Identifier of the answer's message within its conversation (see
      * {@link TsmcpConvId}). Present only on answers kept in a conversation. The renderer
      * loads the answer from this message when the user has edited it, or when
-     * its session has expired. An answer without it is kept in an agent session, and
-     * is regenerated from its stored recipe instead.
+     * its session has expired. An answer without it is kept in an agent session, which
+     * the renderer reads instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl

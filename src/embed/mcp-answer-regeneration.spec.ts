@@ -52,9 +52,10 @@ const expiredSpotter3 = {
     original: ORIGINAL,
 };
 const expiredSpotterX = {
-    kind: 'spotterx' as const, conversationId: 'conv-1', expired: true as const, original: ORIGINAL,
+    kind: 'spotterx' as const, conversationId: 'conv-1', expired: true, original: ORIGINAL,
 };
 const recentSpotter3 = { ...expiredSpotter3, expired: false };
+const recentSpotterX = { ...expiredSpotterX, expired: false };
 
 /** A conversation with the answer's message on a branch, at this many versions */
 const conversation = (versions: number) => ({
@@ -69,9 +70,24 @@ const conversation = (versions: number) => ({
     },
 });
 
+/** An agent session whose artifact for the answer is as given */
+const agentSession = (artifact: object) => ({
+    session: { state: { artifacts: { 'answer-old-s-2': artifact } } },
+});
+const EDITED_ARTIFACT = {
+    version: 3,
+    ref: {
+        session_id: 'edit-s', gen_no: 6, transaction_id: 'edit-ac', generation_number: 5,
+    },
+    assets: ['snapshot.svg', 'recipe-edit-s-6-json'],
+};
+const EDITED_SESSION = {
+    sessionId: 'edit-s', genNo: '6', acSessionId: 'edit-ac', acGenNo: '5',
+};
 const FAILED = () => response('Server error', { status: 500, contentType: 'text/plain' });
 const urls = () => fetchMock.mock.calls.map(([url]) => String(url).replace(HOST, ''));
 const LOAD_URL = '/conversation/v2/conv%2F1/message/msg%2F1/load/public';
+const SESSION_URL = '/agents/v1/agents/spotterx/sessions/conv-1';
 
 describe('resolveAnswerSession', () => {
     beforeEach(() => {
@@ -186,23 +202,96 @@ describe('resolveAnswerSession', () => {
         });
     });
 
+    describe('recent agent answer', () => {
+        test('uses the session its latest edit was saved with, without a remint', async () => {
+            fetchMock.mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)));
+
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toMatchObject({ params: EDITED_SESSION });
+
+            expect(urls()).toEqual([SESSION_URL]);
+            // The gateway's wildcard CORS origin rules credentials out
+            expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('credentials');
+        });
+
+        test.each([
+            ['was not edited', () => response(agentSession({ ...EDITED_ARTIFACT, version: 1 }))],
+            ['has no artifact', () => response({ session: { state: {} } })],
+            ['cannot be checked for edits', FAILED],
+        ])('uses the session in the URL when the answer %s', async (_label, read) => {
+            fetchMock.mockResolvedValueOnce(read());
+
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toBeUndefined();
+        });
+    });
+
+    test('fails when the edit of a recent agent answer is unusable, instead of hiding it', async () => {
+        fetchMock.mockResolvedValueOnce(
+            response(agentSession({ version: 2, ref: { session_id: 'edit-s' } })),
+        );
+
+        await expect(resolveAnswerSession(HOST, recentSpotterX))
+            .rejects.toThrow('incomplete session state');
+    });
+
     describe('expired agent answer', () => {
         test('reads the recipe named after the original session, then remints it', async () => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
             await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({ params: NEW_SESSION });
 
-            expect(fetchMock).toHaveBeenCalledTimes(2);
-            const [recipeUrl, recipeInit] = fetchMock.mock.calls[0];
+            expect(fetchMock).toHaveBeenCalledTimes(3);
+            const [recipeUrl, recipeInit] = fetchMock.mock.calls[1];
             expect(recipeUrl).toBe(
                 `${HOST}/agents/v1/sessions/conv-1/artifacts/recipe-old-s-2-json?category=ASSETS`,
             );
             expect(recipeInit).not.toHaveProperty('credentials');
-            const [remintUrl, remintInit] = fetchMock.mock.calls[1];
+            const [remintUrl, remintInit] = fetchMock.mock.calls[2];
             expect(remintUrl).toBe(`${HOST}/conversation/v2/answer/remint`);
             expect(remintInit).toMatchObject({ method: 'POST', body: RECIPE });
+        });
+
+        test('remints an edited answer from the recipe of its latest edit', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)))
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response({ ...REMINT_BODY, ac_state: null }));
+
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({
+                params: {
+                    sessionId: 'new-s', genNo: '1', acSessionId: 'edit-ac', acGenNo: '5',
+                },
+            });
+
+            expect(urls()[1]).toBe('/agents/v1/sessions/conv-1/artifacts/recipe-edit-s-6-json?category=ASSETS');
+        });
+
+        test('gives an answer without agent-context state empty params, not missing ones', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response({ ...REMINT_BODY, ac_state: null }));
+
+            await expect(resolveAnswerSession(HOST, {
+                ...expiredSpotterX, original: { sessionId: 'old-s', genNo: '2' },
+            })).resolves.toMatchObject({
+                params: {
+                    sessionId: 'new-s', genNo: '1', acSessionId: '', acGenNo: '',
+                },
+            });
+        });
+
+        test('remints the original recipe when the answer cannot be checked for edits', async () => {
+            fetchMock
+                .mockResolvedValueOnce(FAILED())
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response(REMINT_BODY));
+
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({ params: NEW_SESSION });
+
+            expect(urls()[1]).toContain('recipe-old-s-2-json');
         });
 
         test.each([
@@ -215,25 +304,28 @@ describe('resolveAnswerSession', () => {
             ['a data envelope', response({ data: Buffer.from(RECIPE, 'utf8').toString('base64') })],
         ])('posts the recipe when the gateway returns %s', async (_label, recipeResponse) => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(recipeResponse)
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
             await resolveAnswerSession(HOST, expiredSpotterX);
 
-            expect(fetchMock.mock.calls[1][1].body).toBe(RECIPE);
+            expect(fetchMock.mock.calls[2][1].body).toBe(RECIPE);
         });
 
         test('does not remint when the recipe cannot be read', async () => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(response('Not found', { status: 404, contentType: 'text/plain' }));
 
             await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('Answer recipe fetch for recipe-old-s-2-json failed: 404');
-            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
         });
 
         test('fails with the error code when the remint is refused', async () => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response({ error_code: 'WORKSHEET_NOT_FOUND' }, { status: 403 }));
 
@@ -248,6 +340,7 @@ describe('resolveAnswerSession', () => {
             'an agent remint',
             expiredSpotterX,
             [
+                response(agentSession({ version: 1 })),
                 response(RECIPE),
                 response({ ...REMINT_BODY, ac_state: null }),
             ],

@@ -42,24 +42,27 @@ describe('parseAnswerSource', () => {
         });
     });
 
-    test('an expired answer without a message id is an agent one', () => {
+    test.each([
+        ['just produced', NOW, false],
+        ['old enough to expire', EXPIRED, true],
+    ])('an answer %s without a message id is an agent one', (_label, createdAt, expired) => {
         const source = parseAnswerSource(
-            answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(EXPIRED) }),
+            answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(createdAt) }),
             NOW,
         );
 
         expect(source).toEqual({
             kind: 'spotterx',
             conversationId: 'conv-1',
-            expired: true,
+            expired,
             original: {
                 sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',
             },
         });
     });
 
-    test('a recent agent answer is rendered directly', () => {
-        expect(parseAnswerSource(answerUrl({ [Param.TsmcpConvId]: 'conv-1' }), NOW))
+    test('a recent agent answer without session ids in its hash is rendered directly', () => {
+        expect(parseAnswerSource(answerUrl({ [Param.TsmcpConvId]: 'conv-1' }, ''), NOW))
             .toEqual({ kind: 'direct' });
     });
 
@@ -123,7 +126,7 @@ describe('parseAnswerSource', () => {
         }
 
         expect(parseAnswerSource(answerUrl(query), NOW))
-            .toEqual({ kind: 'direct' });
+            .toMatchObject({ kind: 'spotterx', expired: false });
         expect(parseAnswerSource(answerUrl({ ...query, [Param.TsmcpMessageId]: 'msg-1' }), NOW))
             .toMatchObject({ kind: 'spotter3', expired: false });
     });

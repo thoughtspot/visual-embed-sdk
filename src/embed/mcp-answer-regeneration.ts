@@ -1,11 +1,12 @@
 /**
  * Finds the session that shows an MCP answer as it is now: the one in its URL,
- * or a new one made by re-running the answer on the ThoughtSpot cluster. Used
- * by `startAutoMCPFrameRenderer`.
+ * the one its latest edit was saved with, or a new one made by re-running the
+ * answer on the ThoughtSpot cluster. Used by `startAutoMCPFrameRenderer`.
  */
 import { tokenizedFetch } from '../tokenizedFetch';
 import { logger } from '../utils/logger';
 import {
+    ANSWER_REGENERATE_AFTER_MS,
     AnswerSessionFields,
     AnswerSessionParams,
     AnswerSource,
@@ -23,8 +24,8 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
 
 /**
  * Base path of the agents gateway, proxied by the cluster's nginx as the
- * `base-agent` upstream. Each agent answer's recipe is kept there as a session
- * artifact.
+ * `base-agent` upstream. Agent sessions, and each answer's recipe
+ * as a session artifact, are kept there.
  *
  * Requests to it set no `credentials`: the gateway allows any origin with a
  * wildcard, which browsers refuse for a request that includes credentials.
@@ -35,11 +36,42 @@ const AGENTS_PATH = '/agents/v1';
 /** How long to wait for the read that says whether an answer was edited */
 const EDIT_CHECK_TIMEOUT_MS = 10_000;
 
+/** The start of the name of an answer's recipe among its artifact's assets */
+const RECIPE_PREFIX = 'recipe-';
+
 /** The fields read from a conversation's message tree; any may be missing */
 interface ConversationNode {
     messages?: { id?: string; versions?: unknown[] }[];
     children?: ConversationNode[];
 }
+
+/** The fields read from an agent answer's artifact; any may be missing */
+interface AnswerArtifact {
+    version?: number;
+    ref?: {
+        session_id?: string;
+        gen_no?: number;
+        transaction_id?: string;
+        generation_number?: number;
+    };
+    assets?: string[];
+}
+
+/** The fields read from an agent session; any may be missing */
+interface AgentSession {
+    state?: { artifacts?: Record<string, AnswerArtifact> };
+    raw_events?: any[];
+}
+
+/** An answer an agent session showed, with the session params it was made with */
+interface AgentAnswer {
+    session: AgentSession;
+    original: OriginalSession;
+    expired: boolean;
+}
+
+/** An answer in a conversation's list: a message id, or an agent answer */
+type ListedAnswer = string | AgentAnswer;
 
 /** The fields read from a `load/public` response; any may be missing */
 interface LoadAnswerBody {
@@ -63,26 +95,46 @@ export type ResolvableAnswerSource = Extract<
     { kind: 'replay' | 'spotter3' | 'spotterx' }
 >;
 
+type OriginalSession = Extract<AnswerSource, { kind: 'spotterx' }>['original'];
+
+/** The artifact an edit to an answer is saved over. Each edit raises its version. */
+export interface AnswerArtifactRef {
+    id: string;
+    version: number;
+}
+
 /**
- * An answer with a live session, and the conversation message it came from.
- * The ids let the app save an edit to it. An agent answer has no message.
+ * An answer with a live session, and where an edit to it is saved. An agent
+ * answer has no message, and no `convId` when its edit has nowhere to go.
  */
 export interface ResolvedAnswer {
     params: AnswerSessionParams;
-    convId: string;
+    convId?: string;
     messageId?: string;
+    /**
+     * Set on an agent answer rebuilt in a new session: what it was rebuilt
+     * from. No artifact points at the new session.
+     */
+    rebuiltFrom?: AnswerArtifactRef;
+}
+
+/** An agent answer at one of its versions */
+interface SpotterXAnswer {
+    session: AnswerSessionFields;
+    recipeName: string;
 }
 
 /**
  * Finds the session that shows an answer with the user's latest edit:
  *
- * 1. An edited conversation answer is loaded again from its message.
+ * 1. An edited answer is shown as edited. A conversation answer is loaded again from
+ *    its message. An agent answer already has a session, saved with the edit.
  * 2. An answer that was not edited is shown from the session in its URL.
  * 3. An expired answer, edited or not, is re-run against current data:
  *    from its message, or from its stored recipe.
  *
- * A `replay` is always loaded again, after looking up its message by the
- * answer's position in the conversation.
+ * A `replay` names an answer by its position in the conversation, or in the
+ * agent session. A conversation answer is always loaded again.
  *
  * @param host - The ThoughtSpot host.
  * @returns The answer, or `undefined` to use the session in the URL.
@@ -95,8 +147,10 @@ export async function resolveAnswerSession(
 ): Promise<ResolvedAnswer | undefined> {
     if (source.kind === 'replay') {
         const { conversationId, answerIndex } = source;
-        const messageId = await findAnswerId(host, conversationId, answerIndex);
-        return resolveMessageAnswer(host, conversationId, messageId);
+        const answer = await findAnswer(host, conversationId, answerIndex);
+        return typeof answer === 'string'
+            ? resolveMessageAnswer(host, conversationId, answer)
+            : resolveReplayedAgentAnswer(host, conversationId, answer);
     }
     return source.kind === 'spotter3'
         ? resolveSpotter3Answer(host, source)
@@ -128,15 +182,53 @@ async function resolveSpotter3Answer(
 
 async function resolveSpotterXAnswer(
     host: string,
-    { conversationId, original }: Extract<AnswerSource, { kind: 'spotterx' }>,
-): Promise<ResolvedAnswer> {
-    const recipeName = `recipe-${original.sessionId}-${original.genNo}-json`;
+    { conversationId, expired, original }: Pick<
+        Extract<AnswerSource, { kind: 'spotterx' }>,
+        'conversationId' | 'expired' | 'original'
+    >,
+    knownSession?: AgentSession,
+): Promise<ResolvedAnswer | undefined> {
+    const agentSession = knownSession ?? await readAgentSession(host, conversationId);
+    const artifact = agentSession?.state?.artifacts?.[getArtifactId(original)];
+    const edited = getEditedAnswer(artifact, original);
+    if (!expired) {
+        return edited && {
+            params: toCompleteSession(edited.session, {}, true),
+            convId: conversationId,
+        };
+    }
+    const { session, recipeName } = edited ?? {
+        session: original,
+        recipeName: getRecipeName(original.sessionId, original.genNo),
+    };
     return {
         params: toCompleteSession(
             await remintSpotterXAnswer(host, conversationId, recipeName),
-            original,
+            session,
+            true,
         ),
-        convId: conversationId,
+        // The agents service reads a missing version as 1
+        ...(artifact && {
+            convId: conversationId,
+            rebuiltFrom: { id: getArtifactId(original), version: artifact.version ?? 1 },
+        }),
+    };
+}
+
+/** As {@link resolveSpotterXAnswer}, for a URL that has no session of its own */
+async function resolveReplayedAgentAnswer(
+    host: string,
+    conversationId: string,
+    { session, original, expired }: AgentAnswer,
+): Promise<ResolvedAnswer> {
+    const resolved = await resolveSpotterXAnswer(
+        host,
+        { conversationId, expired, original },
+        session,
+    );
+    return resolved ?? {
+        params: toCompleteSession(original, {}, true),
+        convId: session.state?.artifacts?.[getArtifactId(original)] && conversationId,
     };
 }
 
@@ -150,12 +242,13 @@ async function resolveSpotterXAnswer(
 function toCompleteSession(
     session: AnswerSessionFields,
     previous: AnswerSessionFields = {},
+    isAcOptional = false,
 ): AnswerSessionParams {
     const complete = toAnswerSessionParams({
         ...session,
         acSessionId: session.acSessionId ?? previous.acSessionId,
         acGenNo: session.acGenNo ?? previous.acGenNo,
-    });
+    }, isAcOptional);
     if (!complete) {
         throw new Error('The answer came back with incomplete session state');
     }
@@ -189,6 +282,53 @@ async function isMessageEdited(
     return false;
 }
 
+/** Reads an agent session, or `undefined` when it cannot be read */
+async function readAgentSession(
+    host: string,
+    sessionId: string,
+): Promise<AgentSession | undefined> {
+    const body = await readForEdits(
+        `${host}${AGENTS_PATH}/agents/spotterx/sessions/${encodeURIComponent(sessionId)}`,
+    );
+    return body?.session;
+}
+
+/** The name a session keeps an answer under, from the params it was made with */
+function getArtifactId({ sessionId, genNo }: OriginalSession): string {
+    return `answer-${sessionId}-${genNo}`;
+}
+
+/**
+ * The latest edit of an agent answer, or `undefined` when it has none.
+ *
+ * An edit keeps the artifact's name, raises its `version` above 1 and points
+ * `ref` and `assets` at the edited answer.
+ */
+function getEditedAnswer(
+    artifact: AnswerArtifact | undefined,
+    original: AnswerSessionFields,
+): SpotterXAnswer | undefined {
+    const { version, ref, assets } = artifact ?? {};
+    if (!(version > 1) || !ref?.session_id) {
+        return undefined;
+    }
+    return {
+        session: {
+            sessionId: ref.session_id,
+            genNo: ref.gen_no,
+            acSessionId: ref.transaction_id ?? original.acSessionId,
+            acGenNo: ref.generation_number ?? original.acGenNo,
+        },
+        recipeName: assets?.find((name) => name.startsWith(RECIPE_PREFIX))
+            ?? getRecipeName(ref.session_id, ref.gen_no),
+    };
+}
+
+/** The name an agent answer's recipe is stored under */
+function getRecipeName(sessionId: string, genNo: string | number): string {
+    return `${RECIPE_PREFIX}${sessionId}-${genNo}-json`;
+}
+
 /**
  * In-flight reads of {@link readForEdits}, keyed by URL. A stored chat mounts
  * all its frames at once; sharing the read makes it one call per conversation.
@@ -197,7 +337,7 @@ async function isMessageEdited(
 const editReads = new Map<string, Promise<any>>();
 
 /**
- * Reads the conversation that records an answer's edits.
+ * Reads the conversation or agent session that records an answer's edits.
  *
  * Never rejects: resolves to `null` when it cannot be read in time.
  */
@@ -309,63 +449,60 @@ async function readRecipeArtifact(response: Response): Promise<string> {
     return new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
 }
 
-/**
- * The id of a replayed answer, by its position among the conversation's
- * answers.
- */
-async function findAnswerId(
+/** A replayed answer, by its position among the conversation's answers */
+async function findAnswer(
     host: string,
     conversationId: string,
     answerIndex: number,
-): Promise<string> {
-    const url = conversationUrl(host, conversationId);
-    const listRequest = getAnswerIds(url, conversationId);
-    let answerIds = await listRequest;
-    if (answerIds && !answerIds[answerIndex]) {
+): Promise<ListedAnswer> {
+    const listRequest = getAnswers(host, conversationId);
+    let answers = await listRequest;
+    if (answers && !answers[answerIndex]) {
         // The list only grows, so a short one may predate this answer: a frame
         // that joined a request started before it was added. Read the list
         // once more before giving up.
-        answerIds = await getAnswerIds(url, conversationId, listRequest);
+        answers = await getAnswers(host, conversationId, listRequest);
     }
-    if (!answerIds) {
+    if (!answers) {
         throw new Error(`Could not list the answers of conversation ${conversationId}`);
     }
-    if (!answerIds[answerIndex]) {
+    if (!answers[answerIndex]) {
         throw new Error(
-            `No answer at index ${answerIndex} in conversation ${conversationId} (found ${answerIds.length})`,
+            `No answer at index ${answerIndex} in conversation ${conversationId} (found ${answers.length})`,
         );
     }
-    return answerIds[answerIndex];
+    return answers[answerIndex];
 }
 
 /**
- * In-flight answer-id list requests, keyed by conversation-service URL.
+ * In-flight answer list requests, keyed by conversation-service URL.
  *
  * Replaying a stored chat mounts every one of its frames at once, and each
  * frame resolves on its own. Without this, N frames from one conversation make
  * N identical list calls. Sharing the in-flight request collapses them to one.
  *
- * Only the id list is shared, and only while its request is in flight: the
+ * Only the list is shared, and only while its request is in flight: the
  * entry is dropped once the request settles, whether it succeeded or not. A
  * failed response is therefore never reused, and a frame mounted later always
  * reads a fresh list. The per-answer load call is never shared - it returns
  * live session state with its own expiry.
  */
-const answerIdListRequests = new Map<string, Promise<string[] | null>>();
+const answerListRequests = new Map<string, Promise<ListedAnswer[] | null>>();
 
 /**
- * Lists a conversation's answer ids: its non-thinking `answer` items, in
- * message order. The host app counts answers the same way, so the Nth id here
- * is the Nth stored answer.
+ * Lists a conversation's answers: its non-thinking `answer` items, in message
+ * order. The host app counts answers the same way, so the Nth one here is the
+ * Nth stored answer.
  *
- * @param url - The conversation's base URL on the conversation service.
- * @param conversationId - The conversation identifier, used in log messages.
- * @returns The ids, or `null` when the conversation cannot be read. Never
+ * The conversation service rejects the id of an agent session as a bad
+ * request, so on a 4xx the id is looked up as one.
+ *
+ * @returns The answers, or `null` when the conversation cannot be read. Never
  *   rejects, so callers sharing the request need no error handling of their own.
  */
-async function fetchAnswerIds(url: string, conversationId: string): Promise<string[] | null> {
+async function fetchAnswers(host: string, conversationId: string): Promise<ListedAnswer[] | null> {
     try {
-        const messagesResponse = await tokenizedFetch(`${url}/public`, {
+        const messagesResponse = await tokenizedFetch(`${conversationUrl(host, conversationId)}/public`, {
             credentials: 'include',
             headers: { Accept: 'application/json' },
         });
@@ -373,6 +510,10 @@ async function fetchAnswerIds(url: string, conversationId: string): Promise<stri
             logger.warn(
                 `[AutoFrameRenderer] Conversation fetch failed for ${conversationId}: ${messagesResponse.status}`,
             );
+            if (messagesResponse.status >= 400 && messagesResponse.status < 500) {
+                const session = await readAgentSession(host, conversationId);
+                return session ? listAgentAnswers(session) : null;
+            }
             return null;
         }
         const messagesBody = await messagesResponse.json();
@@ -394,36 +535,85 @@ async function fetchAnswerIds(url: string, conversationId: string): Promise<stri
 }
 
 /**
- * The answer-id list for a conversation, joining a request already in flight
- * for it.
+ * The answer list for a conversation, joining a request already in flight for
+ * it.
  *
- * @param url - The conversation's base URL on the conversation service. Also
- *   the key requests are shared under.
- * @param conversationId - The conversation identifier, used in log messages.
  * @param stale - A request the caller already read and found too short. It is
  *   not reused; the first caller to pass it starts a new request, and the
  *   others join that one.
- * @returns The shared request: the ids, or `null` when the conversation cannot
+ * @returns The shared request: the answers, or `null` when the conversation cannot
  *   be read. Never rejects.
  */
-function getAnswerIds(
-    url: string,
+function getAnswers(
+    host: string,
     conversationId: string,
-    stale?: Promise<string[] | null>,
-): Promise<string[] | null> {
-    const inFlight = answerIdListRequests.get(url);
+    stale?: Promise<ListedAnswer[] | null>,
+): Promise<ListedAnswer[] | null> {
+    const url = conversationUrl(host, conversationId);
+    const inFlight = answerListRequests.get(url);
     if (inFlight && inFlight !== stale) {
         return inFlight;
     }
-    const request = fetchAnswerIds(url, conversationId);
-    answerIdListRequests.set(url, request);
+    const request = fetchAnswers(host, conversationId);
+    answerListRequests.set(url, request);
     const release = () => {
-        if (answerIdListRequests.get(url) === request) {
-            answerIdListRequests.delete(url);
+        if (answerListRequests.get(url) === request) {
+            answerListRequests.delete(url);
         }
     };
     request.then(release, release);
     return request;
+}
+
+/** The session params of the answer an agent tool response made, if it made one */
+function readAgentToolAnswer(functionResponse: any): OriginalSession | undefined {
+    const content = functionResponse?.response?.content;
+    const text = (Array.isArray(content) ? content : [])
+        .find((item: any) => item?.annotations?.name === 'nls_answer')?.resource?.text;
+    if (!text) {
+        return undefined;
+    }
+    try {
+        const ids = JSON.parse(text);
+        const params = toAnswerSessionParams({
+            sessionId: ids?.session_id,
+            genNo: ids?.gen_no,
+            acSessionId: ids?.transaction_id,
+            acGenNo: ids?.generation_number,
+        }, true);
+        return params ?? undefined;
+    } catch (e) {
+        return undefined;
+    }
+}
+
+/**
+ * Lists the answers an agent session showed, in the order it showed them.
+ *
+ * Tools make answers while the agent thinks; an event that refers back to the
+ * tool call then shows one. The MCP server counts final answers the same way,
+ * so the Nth answer here is the Nth stored answer.
+ */
+function listAgentAnswers(session: AgentSession): AgentAnswer[] {
+    const made = new Map<string, AgentAnswer>();
+    const shown: AgentAnswer[] = [];
+    (session.raw_events ?? []).forEach((event) => {
+        const answer = made.get(event?.custom_metadata?.ts_inline_tool_ref?.function_call_id);
+        if (answer) {
+            shown.push(answer);
+        }
+        (event?.content?.parts ?? []).forEach((part: any) => {
+            const original = readAgentToolAnswer(part?.function_response);
+            if (original) {
+                // Without a time it counts as expired: a rebuild works on a
+                // live answer too
+                const age = Date.now() - event.timestamp * 1000;
+                const expired = !(age < ANSWER_REGENERATE_AFTER_MS);
+                made.set(part.function_response.id, { session, original, expired });
+            }
+        });
+    });
+    return shown;
 }
 
 /** A conversation's base URL on the conversation service */
