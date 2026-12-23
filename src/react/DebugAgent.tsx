@@ -1,7 +1,10 @@
 import React, {
-    useEffect, useRef, useState,
+    useCallback, useEffect, useRef, useState,
 } from 'react';
 import { getEmbedConfig } from '../embed/embedConfig';
+import {
+    beginSignIn, completeSignIn, readStoredToken, clearStoredToken,
+} from './embedx-auth';
 
 /**
  * Floating chat-style debugging assistant, in the shape of a modern AI
@@ -52,6 +55,13 @@ export interface DebugAgentProps {
      * extension relay. Get this from the extension's own popup UI.
      */
     extensionSessionId?: string;
+    /**
+     * URL of the ThoughtSpot sign-in page the panel opens when the developer
+     * clicks "Sign in with ThoughtSpot". Defaults to the agent backend's
+     * `/authorize` endpoint. The panel shows a sign-in screen (no chat) until
+     * the developer has authenticated.
+     */
+    signInUrl?: string;
 }
 
 type Role = 'user' | 'assistant';
@@ -683,10 +693,14 @@ async function findEmbedFrame(
 export const DebugAgent: React.FC<DebugAgentProps> = ({
     agentApiUrl = 'http://localhost:8000',
     extensionSessionId,
+    signInUrl,
 }) => {
     const enabled = !!getEmbedConfig()?.enableDebugAgent;
     const prefersDark = usePrefersDark();
     const [open, setOpen] = useState(false);
+    // Auth gate: the panel shows a sign-in screen (no chat) until the developer
+    // has signed in to ThoughtSpot. `undefined` = not yet checked.
+    const [authed, setAuthed] = useState<boolean | undefined>(undefined);
     const [items, setItems] = useState<TimelineItem[]>([]);
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
@@ -741,6 +755,96 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
 
     // A panel unmounted mid-stream should not leave the request running.
     useEffect(() => () => abortRef.current?.abort(), []);
+
+    // Pair with the EmbedX extension automatically: its content script
+    // (page-bridge.js) broadcasts the session id for this tab over
+    // postMessage, so the developer never has to copy it out of the popup.
+    // Only used when the panel was not handed an id via the prop.
+    useEffect(() => {
+        if (extensionSessionId) return undefined;
+        const onMessage = (event: MessageEvent) => {
+            if (event.source !== window || event.origin !== window.location.origin) return;
+            const data = event.data;
+            if (!data || data.source !== 'spottercode-extension' || data.type !== 'session') return;
+            const id = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+            if (!id) return;
+            setSessionInput(id);
+            storeSessionId(id);
+        };
+        window.addEventListener('message', onMessage);
+        // Ask now, in case the content script announced before this mounted.
+        window.postMessage({ source: 'spottercode-page', type: 'get-session' }, window.location.origin);
+        return () => window.removeEventListener('message', onMessage);
+    }, [extensionSessionId]);
+
+    /**
+     * Asks the backend whether this developer is signed in, mirroring how an MCP
+     * client learns it: `/embedx/whoami` answers 401 without a valid token. The
+     * stored OAuth bearer (if any) is sent. On a network failure the panel does
+     * not lock the developer out.
+     */
+    const checkAuth = useCallback(async () => {
+        const token = readStoredToken();
+        try {
+            const res = await fetch(`${agentApiUrl}/embedx/whoami`, {
+                method: 'GET',
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+            });
+            if (res.status === 401) {
+                if (token) clearStoredToken();
+                setAuthed(false);
+                return;
+            }
+            setAuthed(true);
+        } catch {
+            // Offline / endpoint unreachable: do not brick the panel.
+            setAuthed(true);
+        }
+    }, [agentApiUrl]);
+
+    // Check auth when the panel opens.
+    useEffect(() => {
+        if (!open) return;
+        checkAuth();
+    }, [open, checkAuth]);
+
+    /**
+     * Runs the full ThoughtSpot OAuth sign-in: opens the instance-URL + login
+     * popup, waits for the callback to post back the authorization code, then
+     * exchanges it for a token and switches the panel to the chat view. Same
+     * flow the MCP clients use (served by the embed-ai worker).
+     */
+    const startSignIn = useCallback(() => {
+        void (async () => {
+            // Run the OAuth flow on the auth origin. `signInUrl` (when given)
+            // names the worker directly so the whole flow — authorize, binding
+            // cookie, SAML return — stays on one origin; otherwise the same
+            // origin as the agent API. The callback page posts back from that
+            // origin, which may differ from the host page's.
+            const authBaseUrl = signInUrl
+                ? new URL(signInUrl, window.location.href).origin
+                : agentApiUrl;
+            const pending = await beginSignIn(agentApiUrl, authBaseUrl).catch(() => null);
+            if (!pending) return; // popup blocked or registration failed
+            const onMessage = (event: MessageEvent) => {
+                // Accept the callback from the auth origin or the host origin.
+                if (event.origin !== authBaseUrl && event.origin !== window.location.origin) return;
+                const data = event.data;
+                if (!data || data.source !== 'embedx-oauth') return;
+                window.removeEventListener('message', onMessage);
+                if (data.error || !data.code) return;
+                void (async () => {
+                    try {
+                        await completeSignIn(pending, { code: data.code, state: data.state });
+                        await checkAuth();
+                    } catch {
+                        setAuthed(false);
+                    }
+                })();
+            };
+            window.addEventListener('message', onMessage);
+        })();
+    }, [agentApiUrl, signInUrl, checkAuth]);
 
     // A window the panel no longer fits in has to pull it back in.
     useEffect(() => {
@@ -943,7 +1047,10 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                 body: JSON.stringify({
                     agentType: 'visual-embed-sdk',
                     messages: historyRef.current,
-                    extensionSessionId: activeSessionId,
+                    // The server reads the EmbedX session as
+                    // `embedx.sessionId`; only send it when paired, so the
+                    // field stays optional.
+                    ...(activeSessionId ? { embedx: { sessionId: activeSessionId } } : {}),
                     browserContext: {
                         url: window.location.href,
                         viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -1079,10 +1186,11 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
         if (!activeSessionId) return;
         try {
             const { tabId, frameSessionId } = await findEmbedFrame(agentApiUrl, activeSessionId);
-            await callExtensionTool(agentApiUrl, activeSessionId, 'evaluate_script', {
+            // Dedicated cleanup tool, not evaluate_script: the public tool-call
+            // route no longer exposes arbitrary JavaScript execution.
+            await callExtensionTool(agentApiUrl, activeSessionId, 'cancel_element_picker', {
                 tabId,
                 frameSessionId,
-                expression: '(() => { if (window.__tsPickerCleanup) window.__tsPickerCleanup(); })()',
             });
         } catch {
             // Best effort: the picker times out on its own, and failing to
@@ -1147,7 +1255,8 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                 settle('failed');
                 const why = picked.reason === 'cancelled' ? 'Picking cancelled.'
                     : picked.reason === 'timeout' ? 'Picking timed out.'
-                        : `Nothing picked (${picked.reason ?? 'unknown'}).`;
+                        : picked.reason === 'frame-reloaded' ? 'The embed reloaded while picking — let it settle, then pick again.'
+                            : `Nothing picked (${picked.reason ?? 'unknown'}).`;
                 setItems((prev) => [...prev, { id: nextId(), kind: 'notice', content: why }]);
                 return;
             }
@@ -1411,6 +1520,10 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                         </span>
                     </div>
 
+                    {authed === false ? (
+                        <SignInView onSignIn={startSignIn} />
+                    ) : (
+                    <>
                     <div ref={messagesRef} style={styles.messages}>
                         {/* Picked elements live in the tray above the input,
                             not the transcript, so attaching one must not count
@@ -1586,6 +1699,8 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                             )}
                         </div>
                     </form>
+                    </>
+                    )}
                 </div>
             )}
         </ThemeContext.Provider>
@@ -1776,6 +1891,46 @@ const STARTER_PROMPTS: Array<{ icon: IconName; label: string; send: string }> = 
         send: 'How do I hide a specific action from the embed menus?',
     },
 ];
+
+/**
+ * The sign-in gate shown when the developer is not authenticated. No chat input
+ * or session box — just the product mark, one line of copy, and a single
+ * "Sign in with ThoughtSpot" button that opens the existing login flow.
+ */
+const SignInView: React.FC<{ onSignIn: () => void }> = ({ onSignIn }) => {
+    const { c, styles } = useTheme();
+    const [hovered, setHovered] = useState(false);
+    return (
+        <div style={styles.welcome}>
+            <AgentGlyph size={36} />
+            <div style={styles.welcomeTitle}>{`Sign in to ${PRODUCT_NAME}`}</div>
+            <div style={styles.welcomeBody}>
+                Sign in with your ThoughtSpot account to let the assistant read this
+                embed and help you debug it.
+            </div>
+            <button
+                type="button"
+                onClick={onSignIn}
+                onMouseEnter={() => setHovered(true)}
+                onMouseLeave={() => setHovered(false)}
+                style={{
+                    marginTop: 18,
+                    padding: '10px 18px',
+                    borderRadius: 8,
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: '#fff',
+                    background: hovered ? c.accentHover ?? c.accent : c.accent,
+                    transition: 'background 120ms ease',
+                }}
+            >
+                Sign in with ThoughtSpot
+            </button>
+        </div>
+    );
+};
 
 const WelcomeState: React.FC<{
     onPick: () => void;
