@@ -1942,8 +1942,9 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * An element of your page, or a selector for one, that the answer editor
      * opens in when the user clicks Edit on a rendered answer. Place and size
      * it however you want the editor to appear: over the whole window, or as
-     * a panel beside the chat. Setting it is what turns editing on: without
-     * it, Edit stays hidden on the answers.
+     * a panel beside the chat. Without it, the editor opens inside the
+     * answer's own frame, and {@link onEditStart} and {@link onEditEnd} are
+     * not called.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
      * the conversation message and shows it in the answer frame; Discard
@@ -8306,6 +8307,16 @@ export enum Param {
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      */
     MCPAnswerEditSupported = 'mcpAnswerEditSupported',
+    /**
+     * Tells the app that the host did not hide Edit on an MCP answer and gave
+     * no element for the editor, so Edit opens the editor inside the answer
+     * frame. Added by {@link AutoFrameRenderer}. Edit stays in the hidden
+     * actions, so a ThoughtSpot release that does not know this param keeps
+     * it hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCPAnswerEditInFrame = 'mcpAnswerEditInFrame',
     EmbedApp = 'embedApp',
     DataSources = 'dataSources',
     DataSourceMode = 'dataSourceMode',

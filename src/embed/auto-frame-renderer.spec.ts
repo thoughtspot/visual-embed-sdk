@@ -416,18 +416,38 @@ describe('startAutoMCPFrameRenderer', () => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return new URLSearchParams(query).get(Param.MCPAnswerEditSupported);
         };
+        const editInFrame = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.MCPAnswerEditInFrame);
+        };
         const hideAction = (src: string): string[] => {
             const query = src.split('#')[0].split('?')[1] ?? '';
             return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
         };
 
-        // The host supports editing once it gave an element to edit in.
+        // With an element to edit in, the editor opens in the host's page.
         const answerEditContainer = document.createElement('div');
 
         test('keeps Edit hidden and says the host supports editing', async () => {
             const src = await captureRenderedSrc({ answerEditContainer });
             expect(hideAction(src)).toContain(Action.Edit);
             expect(editSupported(src)).toBe('true');
+            expect(editInFrame(src)).toBeNull();
+        });
+
+        test('says Edit opens in the frame when the host gave no element', async () => {
+            const src = await captureRenderedSrc({});
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editInFrame(src)).toBe('true');
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test.each([
+            ['hides Edit', { hiddenActions: [Action.Edit] }],
+            ['has an allowlist without Edit', { visibleActions: [Action.Pin] }],
+        ])('does not say so when the host %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(viewConfig as AutoMCPFrameRendererViewConfig);
+            expect(editInFrame(src)).toBeNull();
         });
 
         test.each([
@@ -1488,6 +1508,11 @@ describe('startAutoMCPFrameRenderer', () => {
                 expect(renderedSrc).toContain('sessionId=old-s');
                 expect(frame.dataset.tsStaleAnswer).toBeUndefined();
                 expectAppParams(renderedSrc);
+                // Its URL has the ids only before the hash; ThoughtSpot 27.3
+                // and later read them after it
+                const { hash } = new URL(renderedSrc);
+                expect(hash).toContain('tsmcpConvId=conv-1');
+                expect(hash).toContain('tsmcpMessageId=msg-1');
             });
 
             test('takes over a frame with its params only after the hash', async () => {
@@ -1734,13 +1759,34 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(editSupported()).toBeNull();
         });
 
-        test('does not tell the answer frame so for an answer that has no message to save to', async () => {
+        const editInFrame = () => new URL(chart().src).searchParams.get(Param.MCPAnswerEditInFrame);
+
+        test('ignores an in-frame edit marker a source URL carries', async () => {
             await renderAnswer(
-                { answerEditContainer: '#answer-editor' },
-                ANSWER_SRC.replace('&tsmcpMessageId=msg-1', ''),
+                { hiddenActions: [Action.Edit] },
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.MCPAnswerEditInFrame}=true&tsmcpConvId`),
             );
 
+            expect(editInFrame()).toBeNull();
+        });
+
+        test('does not open Edit in the frame when the source frame hid Edit', async () => {
+            await renderAnswer(
+                {},
+                ANSWER_SRC.replace('&tsmcpConvId', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}&tsmcpConvId`),
+            );
+
+            expect(editInFrame()).toBeNull();
+        });
+
+        test.each([
+            ['the host has an element for the editor', { answerEditContainer: '#answer-editor' }],
+            ['the editor would open in the frame', {}],
+        ])('offers no Edit on an answer that has no message to save to, when %s', async (_label, viewConfig) => {
+            await renderAnswer(viewConfig, ANSWER_SRC.replace('&tsmcpMessageId=msg-1', ''));
+
             expect(editSupported()).toBeNull();
+            expect(editInFrame()).toBeNull();
         });
 
         test('keeps the edit options out of the frame URL', async () => {
@@ -1885,6 +1931,8 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
                 sessionId: 's1',
                 genNo: '5',
+                tsmcpConvId: 'conv-1',
+                tsmcpMessageId: 'msg-1',
             });
         });
 
@@ -1914,6 +1962,8 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
                 sessionId: 's1',
                 genNo: '5',
+                tsmcpConvId: 'conv-1',
+                tsmcpMessageId: 'msg-1',
                 acSessionId: 'ac1',
                 acGenNo: '3',
             });
