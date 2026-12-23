@@ -1338,5 +1338,119 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(renderedSrc).toContain('/embed/viz/lb1');
             expect(frame.dataset.tsStaleAnswer).toBeUndefined();
         });
+
+        describe('MCP server answer URLs', () => {
+            const NOW = 1_764_000_000_000;
+            const HOUR_MS = 60 * 60 * 1000;
+            const ORIGINAL_HASH =
+                '#/embed/conv-assist-answer?sessionId=old-s&genNo=2&acSessionId=old-ac&acGenNo=3';
+
+            /** An `iframe_url` as the MCP server emits it, for an answer this old */
+            const mcpAnswerSrc = (ageMs: number, { messageId = 'msg-1', hash = ORIGINAL_HASH } = {}) => {
+                const params = new URLSearchParams({
+                    [Param.Tsmcp]: 'true',
+                    [Param.TsmcpConvId]: 'conv-1',
+                    ...(messageId && { [Param.TsmcpMessageId]: messageId }),
+                    [Param.TsmcpCreatedAt]: String(NOW - ageMs),
+                    keep: '1',
+                });
+                return `https://${thoughtSpotHost}/v2/?${params}${hash}`;
+            };
+
+            /**
+             * The rendered URL keeps the params the answer page reads and drops
+             * the SDK-only markers.
+             */
+            function expectAppParams(renderedSrc: string) {
+                const query = new URL(renderedSrc).searchParams;
+                expect(query.get(Param.TsmcpConvId)).toBe('conv-1');
+                expect(query.get(Param.TsmcpMessageId)).toBe('msg-1');
+                expect(query.get('keep')).toBe('1');
+                expect(query.has(Param.TsmcpCreatedAt)).toBe(false);
+                expect(query.has(Param.Tsmcp)).toBe(false);
+            }
+
+            beforeEach(() => {
+                jest.spyOn(Date, 'now').mockReturnValue(NOW);
+            });
+
+            afterEach(() => {
+                (Date.now as jest.Mock).mockRestore();
+            });
+
+            test('renders a fresh answer from its own session, with no API call', async () => {
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                expect(fetchMock).not.toHaveBeenCalled();
+                expect(renderedSrc).toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+                expectAppParams(renderedSrc);
+            });
+
+            test('regenerates an answer old enough to expire and marks it stale', async () => {
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1/message/msg-1/load/public`,
+                ]);
+                expect(renderedSrc).toContain('sessionId=fresh-session');
+                expect(renderedSrc).not.toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBe('true');
+                expectAppParams(renderedSrc);
+            });
+
+            test('shows the notice, with no API call, for an expired answer it cannot regenerate', async () => {
+                // No message id, and no session ids to name a recipe by
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(8 * HOUR_MS, { messageId: '', hash: '#/embed/conv-assist-answer' }),
+                );
+
+                expect(fetchMock).not.toHaveBeenCalled();
+                expectUnresolvedNotice(renderedSrc);
+            });
+        });
+    });
+
+    // ─── Loading placeholder
+    // ──────────────────────────────────────
+
+    describe('loading placeholder', () => {
+        /** The source frame's `srcdoc` when the renderer starts rendering the embed */
+        async function srcdocAtRender(
+            viewConfig: AutoMCPFrameRendererViewConfig,
+            hostSrcdoc?: string,
+        ): Promise<string | null> {
+            const iframe = document.createElement('iframe');
+            iframe.src = TSMCP_SRC;
+            if (hostSrcdoc) {
+                iframe.setAttribute('srcdoc', hostSrcdoc);
+            }
+            let srcdoc: string | null = null;
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async () => {
+                    srcdoc = iframe.getAttribute('srcdoc');
+                });
+
+            const observer = startAutoMCPFrameRenderer(viewConfig);
+            document.body.appendChild(iframe);
+            await new Promise((r) => setTimeout(r, 50));
+            observer.disconnect();
+            return srcdoc;
+        }
+
+        test.each([
+            ['the default placeholder', {}, undefined, expect.stringContaining('Loading')],
+            ['loadingPlaceholderHtml', { loadingPlaceholderHtml: '<p>Custom</p>' }, undefined, '<p>Custom</p>'],
+            [
+                "the host's own srcdoc, over loadingPlaceholderHtml",
+                { loadingPlaceholderHtml: '<p>Custom</p>' },
+                '<p>Host</p>',
+                '<p>Host</p>',
+            ],
+        ])('the frame shows %s until the embed renders', async (_label, viewConfig, hostSrcdoc, expected) => {
+            expect(await srcdocAtRender(viewConfig, hostSrcdoc)).toEqual(expected);
+        });
     });
 });
