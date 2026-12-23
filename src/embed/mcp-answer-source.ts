@@ -87,8 +87,8 @@ export function readMcpParam(url: URL, param: Param): string | null {
  * Reads a frame's source URL into an {@link AnswerSource}.
  *
  * A frame carrying {@link Param.TsmcpConversationId} is always a replay. One
- * carrying {@link Param.TsmcpConvId} is a Spotter 3 answer when it also has
- * {@link Param.TsmcpMessageId}, and a SpotterX answer otherwise. It is expired
+ * carrying {@link Param.TsmcpConvId} is a conversation answer when it also has
+ * {@link Param.TsmcpMessageId}, and an agent answer otherwise. It is expired
  * once {@link Param.TsmcpCreatedAt} is at least
  * {@link ANSWER_REGENERATE_AFTER_MS} old.
  *
@@ -128,7 +128,7 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
         return expired
             ? {
                 kind: 'invalid',
-                reason: `SpotterX answer of conversation ${conversationId} has no sessionId and genNo to find it by`,
+                reason: `Agent answer of session ${conversationId} has no sessionId and genNo to find it by`,
             }
             : { kind: 'direct' };
     }

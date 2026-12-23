@@ -21,7 +21,7 @@ describe('parseAnswerSource', () => {
     test.each([
         ['just produced', NOW, false],
         ['old enough to expire', EXPIRED, true],
-    ])('a Spotter 3 answer %s is read as one', (_label, createdAt, expired) => {
+    ])('a conversation answer %s is read as one', (_label, createdAt, expired) => {
         const source = parseAnswerSource(
             answerUrl({
                 [Param.TsmcpConvId]: 'conv-1',
@@ -45,7 +45,7 @@ describe('parseAnswerSource', () => {
     test.each([
         ['just produced', NOW, false],
         ['old enough to expire', EXPIRED, true],
-    ])('an answer %s without a message id is a SpotterX one', (_label, createdAt, expired) => {
+    ])('an answer %s without a message id is an agent one', (_label, createdAt, expired) => {
         const source = parseAnswerSource(
             answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(createdAt) }),
             NOW,
@@ -61,7 +61,7 @@ describe('parseAnswerSource', () => {
         });
     });
 
-    test('a recent SpotterX answer without session ids in its hash is rendered directly', () => {
+    test('a recent agent answer without session ids in its hash is rendered directly', () => {
         expect(parseAnswerSource(answerUrl({ [Param.TsmcpConvId]: 'conv-1' }, ''), NOW))
             .toEqual({ kind: 'direct' });
     });
@@ -84,7 +84,7 @@ describe('parseAnswerSource', () => {
         ['sessionId', '#/embed/conv-assist-answer?genNo=2'],
         ['genNo', '#/embed/conv-assist-answer?sessionId=s1'],
         ['both', ''],
-    ])('an expired SpotterX answer without %s in its hash is invalid', (_label, hash) => {
+    ])('an expired agent answer without %s in its hash is invalid', (_label, hash) => {
         const source = parseAnswerSource(
             answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(EXPIRED) }, hash),
             NOW,
@@ -93,7 +93,7 @@ describe('parseAnswerSource', () => {
         expect(source.kind).toBe('invalid');
     });
 
-    test('an expired Spotter 3 answer is reloaded even without session ids in its hash', () => {
+    test('an expired conversation answer is reloaded even without session ids in its hash', () => {
         const source = parseAnswerSource(
             answerUrl(
                 {

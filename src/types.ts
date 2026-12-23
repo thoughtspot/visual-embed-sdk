@@ -1873,7 +1873,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * not called.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
-     * the conversation (for a Spotter answer, to its message; for a SpotterX
+     * the conversation (for a conversation answer, to its message; for an agent
      * answer, to its agent session) and shows it in the answer frame; Discard
      * changes nothing. Either way the renderer then removes the editor from
      * the element, and leaves the element itself in place. Use
@@ -7687,7 +7687,7 @@ export enum Param {
     /**
      * Identifier of the conversation (analytical session) that produced the
      * answer. Added by the ThoughtSpot MCP server to every answer `iframe_url`,
-     * together with {@link TsmcpCreatedAt} and, for Spotter 3 answers,
+     * together with {@link TsmcpCreatedAt} and, for answers kept in a conversation,
      * {@link TsmcpMessageId}. These let the renderer regenerate an answer whose
      * session has expired, so a host app can store an `iframe_url` and render
      * it again later without changes. Passed through to the ThoughtSpot
@@ -7705,10 +7705,10 @@ export enum Param {
     TsmcpRebuiltConvId = 'tsmcpRebuiltConvId',
     /**
      * Identifier of the answer's message within its conversation (see
-     * {@link TsmcpConvId}). Present on Spotter 3 answers only. The renderer
+     * {@link TsmcpConvId}). Present only on answers kept in a conversation. The renderer
      * loads the answer from this message when the user has edited it, or when
-     * its session has expired. An answer without it is a SpotterX answer, which
-     * the renderer looks up in its agent session instead.
+     * its session has expired. An answer without it is kept in an agent session, which
+     * the renderer reads instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
