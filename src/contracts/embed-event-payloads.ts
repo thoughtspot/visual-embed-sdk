@@ -20,6 +20,7 @@ import type {
     CustomActionPayload, EmbedEvent, MessagePayload, RuntimeFilter,
 } from '../types';
 import type { SpotterUsageLimitStatus } from '../embed/conversation';
+import type { DataAppControl } from './host-event-contracts';
 // Type-only: AnswerService is an SDK-side enrichment (see
 // EmbedEventEnvelopeExtension). Type-only import keeps the contracts subpath
 // free of any runtime dependency on the answer-service implementation.
@@ -296,6 +297,24 @@ export interface SharePersonalizedViewPayload extends PersonalisedViewPayload {
     recipientsRemoved?: string[];
 }
 
+/**
+ * Sent when a user copies a link that carries the Liveboard's current
+ * changes.
+ */
+export interface ShareableLinkCreatedPayload extends LiveboardScope {
+    /** ID under which the changes are saved. */
+    shareId?: string;
+    /** The copied link. */
+    link?: string;
+    /** GUID of the tab the link opens on; empty when there is none. */
+    tabId?: string;
+    /**
+     * GUID of the Personalized View the link opens on; empty when there is
+     * none.
+     */
+    viewId?: string;
+}
+
 export interface ExitPresentModePayload extends EmbedEventPayloadBase {
     type?: string;
     data?: any;
@@ -342,6 +361,76 @@ export interface LiveboardParameterInfo {
     defaultValue?: string;
     overrideValue?: string;
     valueType?: string;
+}
+
+/** {@link EmbedEvent.DataAppRendered}. */
+export interface DataAppRenderedData extends EmbedEventPayloadBase {
+    /** The App that was rendered. */
+    dataAppId: string;
+}
+
+/** {@link EmbedEvent.DataAppReady}. */
+export interface DataAppReadyData extends EmbedEventPayloadBase {
+    /** The App whose session is open. */
+    dataAppId: string;
+}
+
+/**
+ * A runtime filter in force on the App open in `DataAppEmbed`, in the
+ * {@link RuntimeFilter} shape.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppRuntimeFilter {
+    /** The column the filter is on. */
+    columnName: string;
+    /** The operator, upper-cased, such as `EQ` or `IN`. */
+    operator: string;
+    /** The values, as strings. */
+    values: string[];
+}
+
+/**
+ * A runtime parameter in force on the App open in `DataAppEmbed`.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppRuntimeParameter {
+    /** The parameter's name. */
+    name: string;
+    /** The value, as a string. */
+    value: string;
+}
+
+/**
+ * {@link EmbedEvent.DataAppRuntimeFiltersChanged}.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppRuntimeFiltersChangedPayload extends EmbedEventPayloadBase {
+    /** The App whose filters changed. */
+    dataAppId: string;
+    /** Every runtime filter now in force, not only the ones just sent. */
+    runtimeFilters: DataAppRuntimeFilter[];
+}
+
+/**
+ * {@link EmbedEvent.DataAppRuntimeParametersChanged}.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppRuntimeParametersChangedPayload extends EmbedEventPayloadBase {
+    /** The App whose parameters changed. */
+    dataAppId: string;
+    /** Every runtime parameter now in force, not only the ones just sent. */
+    runtimeParameters: DataAppRuntimeParameter[];
+}
+
+/**
+ * {@link EmbedEvent.DataAppControlsChanged}.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppControlsChangedPayload extends EmbedEventPayloadBase {
+    /** The App whose controls changed. */
+    dataAppId: string;
+    /** Every control's value now, in `UpdateDataAppControls`' `{ id, value }` shape. */
+    controls: DataAppControl[];
 }
 
 /** {@link EmbedEvent.LiveboardHeaderLoaded}. */
@@ -396,6 +485,45 @@ export interface SpotterUsageLimitUpgradePayload extends EmbedEventPayloadBase {
      * Where the user's usage stands relative to the limit.
      */
     status: SpotterUsageLimitStatus;
+}
+
+/**
+ * {@link EmbedEvent.TileClick} and {@link EmbedEvent.TileLoad}: a tile of the
+ * App open in `DataAppEmbed`.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTilePayload extends EmbedEventPayloadBase {
+    /** ID of the App the tile belongs to. */
+    appId: string;
+    /** The tile's ID, unique within the App. */
+    tileId: string;
+}
+
+/**
+ * A ThoughtSpot Model or a connector named in {@link DataAppTileErrorPayload}.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTileSource {
+    /** The source's name. */
+    name: string;
+}
+
+/**
+ * {@link EmbedEvent.TileError}: a tile whose data failed to load, with what
+ * the App knows about the failure.
+ * @version SDK: 1.55.1 | ThoughtSpot Cloud: 26.12.0.cl
+ */
+export interface DataAppTileErrorPayload extends DataAppTilePayload {
+    /** Error code, for example `connector.not_connected`. */
+    errorCode?: string;
+    /** The error's kind, for example `auth`, `timeout` or `not_found`. */
+    category?: string;
+    /** The message the tile shows, at most 240 characters. */
+    message?: string;
+    /** The ThoughtSpot Models behind the failure; empty when none is named. */
+    thoughtspotSources: DataAppTileSource[];
+    /** The connectors behind the failure; empty when none is named. */
+    connectors: DataAppTileSource[];
 }
 
 // ============================================================================
@@ -480,6 +608,9 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.UpdatePersonalisedView]: PersonalisedViewPayload;
     [EmbedEvent.SharePersonalizedView]: SharePersonalizedViewPayload;
 
+    // --- Shareable Liveboard links ---
+    [EmbedEvent.ShareableLinkCreated]: ShareableLinkCreatedPayload;
+
     // --- Columns and sources ---
     [EmbedEvent.AddRemoveColumns]: string[];
     [EmbedEvent.DataSourceSelected]: string[] | DataSourceSelectedPayload;
@@ -492,11 +623,21 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.LiveboardHeaderLoaded]: LiveboardHeaderLoadedPayload;
     [EmbedEvent.LiveboardTopUsersLoaded]: LiveboardTopUsersLoadedPayload;
     [EmbedEvent.LiveboardRendered]: LiveboardRenderedData;
+    [EmbedEvent.DataAppRendered]: DataAppRenderedData;
+    [EmbedEvent.DataAppReady]: DataAppReadyData;
     [EmbedEvent.RequestVisibleEmbedCoordinates]: EmptyPayload;
     [EmbedEvent.EmbedIframeCenter]: EmptyPayload;
 
     // --- Spotter usage ---
     [EmbedEvent.SpotterUsageLimitUpgrade]: SpotterUsageLimitUpgradePayload;
+
+    // --- Apps ---
+    [EmbedEvent.DataAppRuntimeFiltersChanged]: DataAppRuntimeFiltersChangedPayload;
+    [EmbedEvent.DataAppRuntimeParametersChanged]: DataAppRuntimeParametersChangedPayload;
+    [EmbedEvent.DataAppControlsChanged]: DataAppControlsChangedPayload;
+    [EmbedEvent.TileClick]: DataAppTilePayload;
+    [EmbedEvent.TileLoad]: DataAppTilePayload;
+    [EmbedEvent.TileError]: DataAppTileErrorPayload;
 }
 
 // ============================================================================

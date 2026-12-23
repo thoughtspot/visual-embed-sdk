@@ -268,13 +268,17 @@ export const checkReleaseVersionInBeta = (
     return false;
 };
 
+export const getEmbedConfigCustomizations = (
+    embedConfig: EmbedConfig,
+): CustomisationsInterface | undefined => embedConfig.customizations
+    || (embedConfig as EmbedConfig & { customisations?: CustomisationsInterface }).customisations;
+
 export const getCustomisations = (
     embedConfig: EmbedConfig,
     viewConfig: AllEmbedViewConfig,
 ): CustomisationsInterface => {
     const customizationsFromViewConfig = viewConfig.customizations;
-    const customizationsFromEmbedConfig = embedConfig.customizations
-        || ((embedConfig as any).customisations as CustomisationsInterface);
+    const customizationsFromEmbedConfig = getEmbedConfigCustomizations(embedConfig);
 
     const customizations: CustomisationsInterface = {
         style: {

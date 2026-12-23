@@ -543,8 +543,16 @@ class AutoFrameRenderer extends TsEmbed {
             try {
                 resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
             } catch (e) {
-                this.showUnresolvedAnswerNotice(e instanceof Error ? e.message : String(e));
-                return;
+                const reason = e instanceof Error ? e.message : String(e);
+                // The calls above run in the org of the user's session: no
+                // header sets another one from the host's page. In a frame of
+                // another org they fail, while the frame itself still works.
+                const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
+                if (!mayBeOtherOrg || source.kind === 'replay' || source.expired) {
+                    this.showUnresolvedAnswerNotice(reason);
+                    return;
+                }
+                logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
             }
         }
 

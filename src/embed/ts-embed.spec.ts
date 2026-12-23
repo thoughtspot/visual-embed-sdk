@@ -45,6 +45,7 @@ import {
     postMessageToParent,
     defaultParamsForPinboardEmbed,
     waitFor,
+    getAllIframeEl,
     expectUrlMatchesWithParams,
     expectUrlToHaveParamsWithValues,
     mockMessageChannel,
@@ -54,6 +55,7 @@ import {
 } from '../test/test-utils';
 import * as config from '../config';
 import * as embedConfig from './embedConfig';
+import * as iframeTransport from '../utils/transport/iframe-transport';
 import * as tsEmbedInstance from './ts-embed';
 import { BOOTSTRAP_URL_PARAMS } from './ts-embed';
 import * as mixpanelInstance from '../mixpanel-service';
@@ -394,6 +396,274 @@ describe('Unit test case for ts embed', () => {
                         },
                     },
                 });
+            });
+        });
+    });
+
+    describe('GetEmbedContext event', () => {
+        test('responds with the raw configs and an empty authToken when not cookieless', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.Basic,
+                username: 'tsuser',
+                password: 'tspass',
+                customizations: customisations,
+            });
+            const viewConfig: any = {
+                liveboardId,
+                frameParams: { width: 100 },
+            };
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), viewConfig);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedContext,
+                    data: {
+                        // No CONFIG_DEFAULTS merged in, and no auth info.
+                        initConfig: {
+                            thoughtSpotHost: 'tshost',
+                            customizations: customisations,
+                        },
+                        // No excludeRuntimeFiltersfromURL default.
+                        viewConfig: {
+                            liveboardId,
+                            frameParams: { width: 100 },
+                            embedComponentType: 'LiveboardEmbed',
+                        },
+                        // Not cookieless, so no token.
+                        authToken: '',
+                    },
+                });
+            });
+        });
+
+        test('sends the current auth token for TrustedAuthTokenCookieless', async () => {
+            jest.spyOn(authService, 'verifyTokenService').mockResolvedValue(true);
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('test_auth_token_gec'),
+            });
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), { liveboardId } as any);
+            liveboardEmbed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                postMessageToParent(
+                    iframe.contentWindow,
+                    { type: EmbedEvent.GetEmbedContext, data: {} },
+                    mockPort,
+                );
+            });
+            await executeAfterWait(() => {
+                expect(mockPort.postMessage).toHaveBeenCalledWith({
+                    type: EmbedEvent.GetEmbedContext,
+                    data: {
+                        // getAuthToken stays stripped from the config itself.
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'test_auth_token_gec',
+                    },
+                });
+            });
+        });
+    });
+
+    describe('EmbedContext push on iframe load', () => {
+        const pushedContexts = (postMessage: jest.SpyInstance) => postMessage.mock.calls
+            .filter(([message]) => message?.type === HostEvent.EmbedContext)
+            .map(([message]) => message.data);
+
+        // Renders the embed, then fires the iframe load event, which is
+        // when the SDK sends the embed context.
+        const renderAndLoad = async (embed: tsEmbedInstance.TsEmbed) => {
+            embed.render();
+            let iframe: HTMLIFrameElement;
+            await executeAfterWait(() => {
+                iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+            });
+            const postMessage = spy(iframe.contentWindow, 'postMessage');
+            iframe.dispatchEvent(new Event('load'));
+            return { iframe, postMessage };
+        };
+
+        // Undone after each test, so nothing leaks into later suites. A method
+        // another suite already mocks keeps its mock, with its implementation
+        // put back; only spies created here are restored.
+        let cleanups: (() => void)[] = [];
+        const spy = (object: any, method: string): jest.SpyInstance => {
+            if (jest.isMockFunction(object[method])) {
+                const mock = object[method] as jest.Mock;
+                const implementation = mock.getMockImplementation();
+                cleanups.push(() => mock.mockImplementation(implementation));
+                return mock as unknown as jest.SpyInstance;
+            }
+            const instance = jest.spyOn(object, method);
+            cleanups.push(() => instance.mockRestore());
+            return instance;
+        };
+
+        beforeEach(() => {
+            resetCachedAuthToken();
+            spy(authService, 'verifyTokenService').mockResolvedValue(true);
+        });
+
+        afterEach(() => {
+            cleanups.forEach((cleanup) => cleanup());
+            cleanups = [];
+        });
+
+        test('sends the cookieless token, without getAuthToken in initConfig', async () => {
+            const getAuthToken = jest.fn().mockResolvedValue('cookieless_push_token');
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken,
+            });
+            const uploadMixpanelEvent = spy(mixpanelInstance, 'uploadMixpanelEvent');
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    {
+                        initConfig: { thoughtSpotHost: 'tshost' },
+                        viewConfig: { liveboardId, embedComponentType: 'LiveboardEmbed' },
+                        authToken: 'cookieless_push_token',
+                    },
+                ]);
+            });
+            expect(postMessage).toHaveBeenCalledWith(
+                expect.objectContaining({ type: HostEvent.EmbedContext }),
+                'http://tshost',
+                [],
+            );
+            expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
+            // Sent by the SDK, not the developer, so not reported as a trigger.
+            expect(uploadMixpanelEvent).not.toHaveBeenCalledWith(
+                `${MIXPANEL_EVENT.VISUAL_SDK_TRIGGER}-${HostEvent.EmbedContext}`,
+                expect.anything(),
+            );
+        });
+
+        test.each([
+            {
+                name: 'LiveboardEmbed',
+                create: () => new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            },
+            { name: 'AppEmbed', create: () => new AppEmbed(getRootEl(), {} as any) },
+        ])('$name sets the embedContext URL flag', async ({ create }) => {
+            init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
+            create().render();
+
+            await executeAfterWait(() => {
+                const iframe = getIFrameEl();
+                expect(iframe).toBeTruthy();
+                expect(new URL(iframe.src).searchParams.get(Param.EmbedContext)).toBe('true');
+            });
+        });
+
+        test('sets no URL flag and sends nothing with disableEmbedContext', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                disableEmbedContext: true,
+            });
+            const { iframe, postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toHaveLength(0);
+            });
+            expect(new URL(iframe.src).searchParams.has(Param.EmbedContext)).toBe(false);
+        });
+
+        test('still sends the context with an empty token when getting the token fails', async () => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.TrustedAuthTokenCookieless,
+                getAuthToken: () => Promise.resolve('unused_token'),
+            });
+            spy(authToken, 'getAuthenticationToken').mockRejectedValue(
+                new Error('token service down'),
+            );
+            const loggerError = spy(logger, 'error').mockImplementation(() => undefined);
+            const { postMessage } = await renderAndLoad(
+                new LiveboardEmbed(getRootEl(), { liveboardId } as any),
+            );
+
+            await executeAfterWait(() => {
+                expect(pushedContexts(postMessage)).toEqual([
+                    expect.objectContaining({ authToken: '' }),
+                ]);
+            });
+            expect(loggerError).toHaveBeenCalledWith(
+                'EmbedContext: failed to get auth token, Error : token service down',
+            );
+        });
+    });
+
+    describe('componentOverrides in APP_INIT embedParams', () => {
+        const componentOverrides = {
+            bundleUrl: 'https://cdn.example.com/acme-bundle.js',
+            globalName: 'AcmeBundle',
+            contractVersion: 1,
+        };
+
+        beforeAll(() => {
+            init({
+                thoughtSpotHost: 'tshost',
+                authType: AuthType.None,
+                customizations: { componentOverrides },
+            });
+        });
+
+        const getAppInitData = async (embed: tsEmbedInstance.TsEmbed) => {
+            embed.render();
+            const mockPort: any = { postMessage: jest.fn() };
+            await executeAfterWait(() => {
+                postMessageToParent(
+                    getIFrameEl().contentWindow,
+                    { type: EmbedEvent.APP_INIT, data: {} },
+                    mockPort,
+                );
+            });
+            let data: any;
+            await executeAfterWait(() => {
+                data = mockPort.postMessage.mock.calls[0][0].data;
+            });
+            return data;
+        };
+
+        test('should send componentOverrides in APP_INIT and keep it out of the iframe URL', async () => {
+            const data = await getAppInitData(new AppEmbed(getRootEl(), defaultViewConfig));
+
+            expect(data.embedParams.componentOverrides).toEqual(componentOverrides);
+            expect(getIFrameEl().src).not.toContain('acme-bundle');
+        });
+
+        test('should keep componentOverrides when SearchEmbed adds its own embedParams', async () => {
+            const visualOverrides = { chart: { legend: { show: true } } };
+            const data = await getAppInitData(new SearchEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                visualOverrides,
+            } as SearchViewConfig));
+
+            expect(data.embedParams).toEqual({
+                componentOverrides,
+                visualOverridesParams: visualOverrides,
             });
         });
     });
@@ -1401,6 +1671,21 @@ describe('Unit test case for ts embed', () => {
             );
         });
 
+        test('should send visual-sdk-customizations with the customization keys', async () => {
+            await new SearchEmbed(getRootEl(), {
+                customizations: {
+                    style: { customCSS: { variables: { '--ts-var-root-background': '#f6f6f6' } } },
+                },
+            }).render();
+            expect(mockMixPanelEvent).toHaveBeenCalledWith(
+                MIXPANEL_EVENT.VISUAL_SDK_CUSTOMIZATIONS,
+                expect.objectContaining({
+                    cssVariableKeys: ['--ts-var-root-background'],
+                    stringKeys: [],
+                }),
+            );
+        });
+
         test('Should remove prefetch iframe', async () => {
             await setup(true);
             const prefetchIframe = document.querySelectorAll<HTMLIFrameElement>('.prefetchIframe');
@@ -1496,6 +1781,25 @@ describe('Unit test case for ts embed', () => {
                     undefined,
                 );
             });
+        });
+
+        test('sends EmbedContext and sets its URL flag for SearchEmbed', async () => {
+            const { iFrame } = await setup(true);
+
+            await executeAfterWait(() => {
+                expect(mockProcessTrigger).toHaveBeenCalledWith(
+                    iFrame,
+                    HostEvent.InfoSuccess,
+                    'http://tshost',
+                    expect.anything(),
+                    undefined,
+                );
+            });
+            const pushed = iFrame.contentWindow.postMessage.mock.calls.filter(
+                ([message]: any[]) => message?.type === HostEvent.EmbedContext,
+            );
+            expect(pushed).toHaveLength(1);
+            expect(new URL(iFrame.src).searchParams.get(Param.EmbedContext)).toBe('true');
         });
 
         test('should not call InfoSuccess Event if overrideOrgId is true', async () => {
@@ -3276,6 +3580,22 @@ describe('Unit test case for ts embed', () => {
         });
 
         describe('preRenderContainer', () => {
+            let originalEmbedConfig: any;
+
+            beforeEach(() => {
+                originalEmbedConfig = embedConfig.getEmbedConfig();
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 0 });
+            });
+
+            afterEach(() => {
+                embedConfig.setEmbedConfig(originalEmbedConfig);
+            });
+
+            const destroyAndSettle = async (embed: { destroy: () => void }) => {
+                embed.destroy();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            };
+
             it('should append preRenderWrapper to document.body when preRenderContainer is not set', async () => {
                 createRootEleForEmbed();
 
@@ -3400,7 +3720,7 @@ describe('Unit test case for ts embed', () => {
                 await libEmbed.preRender();
                 expect(customContainer.style.position).toBe('relative');
 
-                libEmbed.destroy();
+                await destroyAndSettle(libEmbed);
 
                 // Reverts to the exact value the container had before.
                 expect(customContainer.style.position).toBe('static');
@@ -3490,11 +3810,11 @@ describe('Unit test case for ts embed', () => {
 
                 // Destroying the first embed must not strip the positioning
                 // context the second embed still relies on.
-                firstEmbed.destroy();
+                await destroyAndSettle(firstEmbed);
                 expect(customContainer.style.position).toBe('relative');
 
                 // Once the last embed is destroyed, the override is reverted.
-                secondEmbed.destroy();
+                await destroyAndSettle(secondEmbed);
                 expect(customContainer.style.position).toBe('static');
 
                 customContainer.remove();
@@ -5131,6 +5451,169 @@ describe('Unit test case for ts embed', () => {
             expect(getIFrameEl()).toBeFalsy();
         });
 
+        describe('handing a pre-render to a new instance', () => {
+            it('should stop the previous shown instance listening, but not the pre-render owner', async () => {
+                const owner = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver' });
+                await owner.preRender();
+                await waitFor(() => !!getIFrameEl());
+                const first = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver', liveboardId: 'a' });
+                await first.showPreRender();
+                const removeSpy = jest.spyOn(window, 'removeEventListener');
+
+                const second = new LiveboardEmbed(getRootEl(), { preRenderId: 'handOver', liveboardId: 'b' });
+                await second.showPreRender();
+
+                expect(removeSpy).toHaveBeenCalledWith('message', (first as any).messageEventListener);
+                expect(removeSpy).not.toHaveBeenCalledWith('message', (owner as any).messageEventListener);
+                removeSpy.mockRestore();
+            });
+        });
+
+        describe('a pre-rendered embed', () => {
+            let originalEmbedConfig: any;
+            let resolveAck: (value: unknown) => void;
+            let sendSpy: jest.SpyInstance;
+
+            const renderPreRender = async (preRenderId: string) => {
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    preRenderId,
+                    liveboardId: 'lb',
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+                return embed;
+            };
+
+            beforeEach(() => {
+                originalEmbedConfig = embedConfig.getEmbedConfig();
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 1000 });
+                sendSpy = jest.spyOn(iframeTransport, 'sendMessageWithResponse').mockImplementation(
+                    () => new Promise((resolve) => {
+                        resolveAck = resolve;
+                    }),
+                );
+            });
+
+            afterEach(() => {
+                sendSpy.mockRestore();
+                embedConfig.setEmbedConfig(originalEmbedConfig);
+            });
+
+            it('should hide the iframe and keep it until the app acknowledges DestroyEmbed', async () => {
+                const embed = await renderPreRender('destroyAck');
+                const iframe = getIFrameEl();
+                const wrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+
+                embed.destroy();
+
+                expect(wrapper.style.opacity).toBe('0');
+                expect(sendSpy).toHaveBeenCalledWith(
+                    iframe,
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    1000,
+                );
+                expect(iframe.isConnected).toBe(true);
+
+                resolveAck(null);
+                await waitFor(() => !iframe.isConnected);
+                expect(getIFrameEl()).toBeFalsy();
+            });
+
+            it('should remove the iframe after cleanupTimeout when the app never acknowledges', async () => {
+                embedConfig.setEmbedConfig({ ...originalEmbedConfig, cleanupTimeout: 10 });
+                const embed = await renderPreRender('destroyTimeout');
+                const iframe = getIFrameEl();
+
+                embed.destroy();
+
+                expect(iframe.isConnected).toBe(true);
+                await waitFor(() => !iframe.isConnected);
+            });
+
+            it('should use cleanupTimeout from preRenderConfig over init', async () => {
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    liveboardId: 'lb',
+                    preRenderConfig: { id: 'configTimeout', cleanupTimeout: 25 },
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+
+                embed.destroy();
+
+                expect(sendSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 25);
+            });
+
+            it('should remove the iframe without waiting when preRenderConfig opts out', async () => {
+                const postSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    liveboardId: 'lb',
+                    preRenderConfig: { id: 'noWait', waitForCleanupOnDestroy: false },
+                });
+                await embed.preRender();
+                await waitFor(() => !!getIFrameEl());
+                const iframe = getIFrameEl();
+
+                embed.destroy();
+
+                await waitFor(() => !iframe.isConnected);
+                expect(sendSpy).not.toHaveBeenCalled();
+                expect(postSpy).toHaveBeenCalledWith(
+                    iframe,
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
+                postSpy.mockRestore();
+            });
+
+            it('should replace the iframe with a fresh hidden one on resetPreRender', async () => {
+                const embed = await renderPreRender('resetPreRender');
+                const oldIframe = document
+                    .getElementById(embed.getPreRenderIds().wrapper)
+                    .querySelector('iframe');
+                const iframeCount = getAllIframeEl().length;
+
+                const reset = embed.resetPreRender();
+                expect(document.getElementById(embed.getPreRenderIds().wrapper)).toBeNull();
+                resolveAck(null);
+                await reset;
+
+                const newWrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+                const newIframe = newWrapper.querySelector('iframe');
+                expect(oldIframe.isConnected).toBe(false);
+                expect(newIframe).toBeTruthy();
+                expect(newIframe).not.toBe(oldIframe);
+                expect(newWrapper.style.opacity).toBe('0');
+                expect(getAllIframeEl()).toHaveLength(iframeCount);
+            });
+
+            it('should keep a shown pre-render shown across resetPreRender', async () => {
+                const embed = await renderPreRender('resetShown');
+                embed.showPreRender();
+                expect(document.getElementById(embed.getPreRenderIds().wrapper).style.opacity).toBe('');
+
+                const reset = embed.resetPreRender();
+                resolveAck(null);
+                await reset;
+
+                const newWrapper = document.getElementById(embed.getPreRenderIds().wrapper);
+                expect(newWrapper.querySelector('iframe')).toBeTruthy();
+                expect(newWrapper.style.opacity).toBe('');
+            });
+
+            it('should warn and do nothing on resetPreRender without a pre-render', async () => {
+                const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+                const embed = new LiveboardEmbed(getRootEl(), { liveboardId: 'lb' });
+
+                await embed.resetPreRender();
+
+                expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('resetPreRender'));
+                expect(sendSpy).not.toHaveBeenCalled();
+                warnSpy.mockRestore();
+            });
+        });
+
         it("Should remove the error message on destroy if it's present", async () => {
             jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(false);
             const appEmbed = new AppEmbed(getRootEl(), {
@@ -5151,7 +5634,7 @@ describe('Unit test case for ts embed', () => {
                 frameParams: { width: '100%', height: '100%' },
             });
 
-            const triggerSpy = jest.spyOn(appEmbed, 'trigger');
+            const triggerSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
             const removeChildSpy = jest.spyOn(Node.prototype, 'removeChild');
 
             appEmbed.destroy();
@@ -5173,7 +5656,9 @@ describe('Unit test case for ts embed', () => {
             });
             await appEmbed.render();
 
-            jest.spyOn(appEmbed, 'trigger').mockRejectedValue(new Error('trigger failed'));
+            jest
+                .spyOn(iframeTransport, 'sendMessageWithResponse')
+                .mockRejectedValue(new Error('trigger failed'));
             const removeChildSpy = jest
                 .spyOn(Node.prototype, 'removeChild')
                 .mockImplementation(() => getRootEl());
@@ -5212,14 +5697,19 @@ describe('Unit test case for ts embed', () => {
                 });
                 await appEmbed.render();
 
-                const triggerSpy = jest.spyOn(appEmbed, 'trigger').mockResolvedValue(null);
+                const triggerSpy = jest.spyOn(iframeTransport, 'postMessageToIframe');
                 const removeChildSpy = jest
                     .spyOn(Node.prototype, 'removeChild')
                     .mockImplementation(() => getRootEl());
 
                 appEmbed.destroy();
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
 
@@ -5238,7 +5728,7 @@ describe('Unit test case for ts embed', () => {
                 });
                 await appEmbed.render();
 
-                const triggerSpy = jest.spyOn(appEmbed, 'trigger').mockResolvedValue(null);
+                const triggerSpy = jest.spyOn(iframeTransport, 'sendMessageWithResponse').mockResolvedValue(null);
                 const removeChildSpy = jest
                     .spyOn(Node.prototype, 'removeChild')
                     .mockImplementation(() => getRootEl());
@@ -5246,7 +5736,12 @@ describe('Unit test case for ts embed', () => {
                 appEmbed.destroy();
 
                 // Should be called immediately when config is enabled
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
 
                 // Wait for the timeout to complete
                 await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -5271,7 +5766,7 @@ describe('Unit test case for ts embed', () => {
 
                 // Mock trigger to resolve quickly (before timeout)
                 const triggerSpy = jest
-                    .spyOn(appEmbed, 'trigger')
+                    .spyOn(iframeTransport, 'sendMessageWithResponse')
                     .mockImplementation(
                         () => new Promise((resolve) => setTimeout(() => resolve(null), 100)),
                     );
@@ -5284,7 +5779,12 @@ describe('Unit test case for ts embed', () => {
                 // Wait for the trigger to complete
                 await new Promise((resolve) => setTimeout(resolve, 200));
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
 
@@ -5305,7 +5805,7 @@ describe('Unit test case for ts embed', () => {
 
                 // Mock trigger to take longer than timeout
                 const triggerSpy = jest
-                    .spyOn(appEmbed, 'trigger')
+                    .spyOn(iframeTransport, 'sendMessageWithResponse')
                     .mockImplementation(
                         () => new Promise((resolve) => setTimeout(() => resolve(null), 500)),
                     );
@@ -5318,7 +5818,12 @@ describe('Unit test case for ts embed', () => {
                 // Wait for the timeout to complete
                 await new Promise((resolve) => setTimeout(resolve, 200));
 
-                expect(triggerSpy).toHaveBeenCalledWith(HostEvent.DestroyEmbed);
+                expect(triggerSpy).toHaveBeenCalledWith(
+                    expect.anything(),
+                    { type: HostEvent.DestroyEmbed, data: {} },
+                    expect.anything(),
+                    expect.anything(),
+                );
                 expect(removeChildSpy).toHaveBeenCalled();
             });
         });
@@ -5883,6 +6388,53 @@ describe('PreRender replaceExistingPreRender scenarios', () => {
         // The original iframe should still have lb1
         const iframe = getIFrameEl();
         expect(iframe.src).toContain('lb1');
+    });
+
+    describe('when replaceExistingPreRender is true', () => {
+        const preRenderId = 'replace-test';
+        const wrapperId = `tsEmbed-pre-render-wrapper-${preRenderId}`;
+        const childId = `tsEmbed-pre-render-child-${preRenderId}`;
+        const getChild = () => document.getElementById(childId) as HTMLIFrameElement;
+        const createEmbed = (lbId: string) => new LiveboardEmbed('#tsEmbedDiv', {
+            preRenderConfig: { id: preRenderId },
+            liveboardId: lbId,
+        });
+        const expectSingleFrameFor = (lbId: string) => {
+            expect(document.querySelectorAll(`[id="${wrapperId}"]`)).toHaveLength(1);
+            expect(document.querySelectorAll('iframe')).toHaveLength(1);
+            expect(getChild().src).toContain(lbId);
+        };
+
+        beforeEach(() => {
+            createRootEleForEmbed();
+        });
+
+        test('should create a new iframe for the new Liveboard', async () => {
+            const embed1 = createEmbed('lb1');
+            await embed1.preRender();
+            await waitFor(() => !!getChild());
+            const oldChild = getChild();
+
+            const embed2 = createEmbed('lb2');
+            await embed2.preRender(false, true);
+            await waitFor(() => getChild() !== oldChild);
+
+            expect(oldChild.isConnected).toBe(false);
+            expect(embed2.getUnderlyingFrameElement()).toBe(getChild());
+            expectSingleFrameFor('lb2');
+        });
+
+        test('should create a new iframe when the same instance replaces itself', async () => {
+            const embed = createEmbed('lb1');
+            await embed.preRender();
+            await waitFor(() => !!getChild());
+            const oldChild = getChild();
+
+            await embed.preRender(false, true);
+            await waitFor(() => getChild() !== oldChild);
+
+            expectSingleFrameFor('lb1');
+        });
     });
 });
 

@@ -53,6 +53,10 @@ export interface FilterChangedFilter {
 export interface FilterChangedFilterGroup {
     columnInfo?: {
         name?: string;
+        // Column data type, e.g. `INT64`, `DOUBLE`, `CHAR`, `DATE`.
+        dataType?: string;
+        // `ATTRIBUTE` or `MEASURE`.
+        type?: string;
     };
     filters?: FilterChangedFilter[];
     /**
@@ -182,15 +186,34 @@ function convertDateFilterToParam(
     return param;
 }
 
+type FilterChangedColumnInfo = FilterChangedFilterGroup['columnInfo'];
+
+const NUMERIC_DATA_TYPES = new Set(['INT32', 'INT64', 'DOUBLE', 'FLOAT']);
+
+// FilterChanged sends numeric keys as strings. UpdateFilters sends measure
+// values as numbers, but attribute values as text, so attributes keep theirs.
+function needsNumericValues(columnInfo: FilterChangedColumnInfo): boolean {
+    return columnInfo?.type !== 'ATTRIBUTE' && NUMERIC_DATA_TYPES.has(columnInfo?.dataType);
+}
+
+function toNumericIfPossible(value: string | number | boolean): string | number | boolean {
+    if (typeof value !== 'string') return value;
+    const numericValue = toFiniteNumber(value.trim());
+    return numericValue === null ? value : numericValue;
+}
+
 function convertFilterContentToParam(
     columnName: string,
     filterContent: FilterChangedFilterContent,
+    columnInfo?: FilterChangedColumnInfo,
 ): UpdateFiltersFilterParam | null {
     if (!filterContent?.filterType) return null;
 
+    const isNumeric = needsNumericValues(columnInfo);
     const values = (filterContent.value ?? [])
         .map((value) => value?.key)
-        .filter((value): value is string | number | boolean => !isNil(value));
+        .filter((value): value is string | number | boolean => !isNil(value))
+        .map((value) => (isNumeric ? toNumericIfPossible(value) : value));
 
     const param: UpdateFiltersFilterParam = {
         columnName,
@@ -204,14 +227,20 @@ function convertFilterContentToParam(
     return param;
 }
 
-function convertFilterToParams(columnName: string, filter: FilterChangedFilter): UpdateFiltersFilterParam[] {
-    const dateParams = (filter?.dateFilterContent ?? [])
-        .map((dateFilterContent) => convertDateFilterToParam(columnName, dateFilterContent));
-    const contentParams = (filter?.filterContent ?? [])
-        .map((filterContent) => convertFilterContentToParam(columnName, filterContent));
+function convertFilterToParams(
+    columnName: string,
+    filter: FilterChangedFilter,
+    columnInfo?: FilterChangedColumnInfo,
+): UpdateFiltersFilterParam[] {
+    // Date filters also carry an untyped filterContent copy (BW_INC_MIN)
+    // that UpdateFilters rejects, so the typed dateFilterContent wins.
+    const params = filter?.dateFilterContent?.length
+        ? filter.dateFilterContent
+            .map((dateFilterContent) => convertDateFilterToParam(columnName, dateFilterContent))
+        : (filter?.filterContent ?? [])
+            .map((filterContent) => convertFilterContentToParam(columnName, filterContent, columnInfo));
 
-    return [...dateParams, ...contentParams]
-        .filter((param): param is UpdateFiltersFilterParam => param !== null);
+    return params.filter((param): param is UpdateFiltersFilterParam => param !== null);
 }
 
 /**
@@ -257,7 +286,7 @@ function convertFilterGroupToParams(filterGroup: FilterChangedFilterGroup): Upda
     if (!isNil(applicability) && !isUsableApplicability(applicability)) return [];
 
     const params = (filterGroup.filters ?? [])
-        .flatMap((filter) => convertFilterToParams(columnName, filter));
+        .flatMap((filter) => convertFilterToParams(columnName, filter, filterGroup.columnInfo));
 
     return isNil(applicability) ? params : params.map((param) => ({ ...param, applicability }));
 }

@@ -102,14 +102,13 @@ Enforce this canonical tag order within every JSDoc block:
   (typically `     * `). Do not mix `    *` and `     *` indentation within
   the same block.
 
-### 11. SDK-to-ThoughtSpot Version Mapping
-- The `@version` tag must follow the canonical mapping between SDK and ThoughtSpot Cloud versions.
-- If the version pairing in a PR does not match this sequence, automatically correct it to match the canonical mapping below.
-- Update this mapping when releasing new SDK versions.
-- **Current mapping:**
-  - `@version SDK: 1.48.0 | ThoughtSpot Cloud: 26.5.0.cl`
-  - `@version SDK: 1.49.0 | ThoughtSpot Cloud: 26.6.0.cl`
-  - `@version SDK: 1.50.0 | ThoughtSpot Cloud: 26.7.0.cl`
+### 11. Version Tags: Use `%NEXT_SDK_VERSION%`
+- New `@version` tags write the SDK half as `%NEXT_SDK_VERSION%` (exact, in capitals); the release bump fills it in.
+- The ThoughtSpot half must be a real release (or `*`), never the placeholder.
+  - `@version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl`
+- Flag a guessed SDK version (e.g. `1.56.0`) in a new tag and the old `<TBD>` placeholder.
+- Do not "correct" an existing SDK/ThoughtSpot pairing — they are not strictly lockstep.
+- See `Contributing.md` for details.
 
 ### 12. Boolean Params for ThoughtSpot: Prefer `undefined` Over `false`
 - **ThoughtSpot behavior:** On the ThoughtSpot side, `undefined` (omitted param) is treated as falsy. There is no need to explicitly pass `false` when a flag is not set.
@@ -163,3 +162,6 @@ FLAG FOR UPDATE: Replace "Worksheet" with "Model" or "LogicalModel"
  */
 getModelById(modelId: string)
 ```
+### 14. No Internal Product Names
+- Developer-facing text (JSDoc/TSDoc, public types, user-facing errors) must use public product names only.
+- Flag internal codenames or internal versions (e.g. "Spotter 3", "SpotterX") and ask for the public name.
