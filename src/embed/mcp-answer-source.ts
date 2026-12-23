@@ -43,8 +43,9 @@ export type AnswerSessionFields = Partial<Record<keyof AnswerSessionParams, unkn
  * - `replay`: a host app replaying a stored chat names the answer by its
  *   position in a conversation ({@link Param.TsmcpConversationId}).
  * - `spotter3`: an answer kept in a conversation message.
- * - `spotterx`: an answer kept in an agent session, under a name made from the
- *   original `sessionId` and `genNo`.
+ * - `spotterx`: an expired answer kept in an agent session, under a name made
+ *   from the original `sessionId` and `genNo`. One that has not expired is
+ *   `direct`.
  * - `invalid`: an expired answer that cannot be regenerated, because its URL
  *   lacks what the regeneration needs.
  *
@@ -64,7 +65,7 @@ export type AnswerSource =
     | {
         kind: 'spotterx';
         conversationId: string;
-        expired: boolean;
+        expired: true;
         original: AnswerSessionFields & { sessionId: string; genNo: string };
     }
     | { kind: 'invalid'; reason: string };
@@ -124,13 +125,14 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
             kind: 'spotter3', conversationId, messageId, expired, original,
         };
     }
+    if (!expired) {
+        return { kind: 'direct' };
+    }
     if (!original.sessionId || !original.genNo) {
-        return expired
-            ? {
-                kind: 'invalid',
-                reason: `Agent answer of session ${conversationId} has no sessionId and genNo to find it by`,
-            }
-            : { kind: 'direct' };
+        return {
+            kind: 'invalid',
+            reason: `Agent answer of session ${conversationId} has no sessionId and genNo to find it by`,
+        };
     }
     return {
         kind: 'spotterx',

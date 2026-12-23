@@ -1714,6 +1714,15 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(editSupported()).toBeNull();
         });
 
+        test('does not tell the answer frame so for an answer that has no message to save to', async () => {
+            await renderAnswer(
+                { answerEditContainer: '#answer-editor' },
+                ANSWER_SRC.replace('&tsmcpMessageId=msg-1', ''),
+            );
+
+            expect(editSupported()).toBeNull();
+        });
+
         test('keeps the edit options out of the frame URL', async () => {
             await renderAnswer({
                 answerEditContainer: '#answer-editor',

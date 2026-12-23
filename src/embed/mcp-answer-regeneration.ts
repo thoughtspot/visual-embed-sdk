@@ -1,7 +1,7 @@
 /**
  * Finds the session that shows an MCP answer as it is now: the one in its URL,
- * the one its latest edit was saved with, or a new one made by re-running the
- * answer on the ThoughtSpot cluster. Used by `startAutoMCPFrameRenderer`.
+ * or a new one made by re-running the answer on the ThoughtSpot cluster. Used
+ * by `startAutoMCPFrameRenderer`.
  */
 import { tokenizedFetch } from '../tokenizedFetch';
 import { logger } from '../utils/logger';
@@ -23,8 +23,8 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
 
 /**
  * Base path of the agents gateway, proxied by the cluster's nginx as the
- * `base-agent` upstream. Agent sessions, and each answer's recipe
- * as a session artifact, are kept there.
+ * `base-agent` upstream. Each agent answer's recipe is kept there as a session
+ * artifact.
  *
  * Requests to it set no `credentials`: the gateway allows any origin with a
  * wildcard, which browsers refuse for a request that includes credentials.
@@ -35,25 +35,10 @@ const AGENTS_PATH = '/agents/v1';
 /** How long to wait for the read that says whether an answer was edited */
 const EDIT_CHECK_TIMEOUT_MS = 10_000;
 
-/** The start of the name of an answer's recipe among its artifact's assets */
-const RECIPE_PREFIX = 'recipe-';
-
 /** The fields read from a conversation's message tree; any may be missing */
 interface ConversationNode {
     messages?: { id?: string; versions?: unknown[] }[];
     children?: ConversationNode[];
-}
-
-/** The fields read from an agent answer's artifact; any may be missing */
-interface AnswerArtifact {
-    version?: number;
-    ref?: {
-        session_id?: string;
-        gen_no?: number;
-        transaction_id?: string;
-        generation_number?: number;
-    };
-    assets?: string[];
 }
 
 /** The fields read from a `load/public` response; any may be missing */
@@ -88,17 +73,10 @@ export interface ResolvedAnswer {
     messageId?: string;
 }
 
-/** An agent answer at one of its versions */
-interface SpotterXAnswer {
-    session: AnswerSessionFields;
-    recipeName: string;
-}
-
 /**
  * Finds the session that shows an answer with the user's latest edit:
  *
- * 1. An edited answer is shown as edited. A conversation answer is loaded again from
- *    its message. An agent answer already has a session, saved with the edit.
+ * 1. An edited conversation answer is loaded again from its message.
  * 2. An answer that was not edited is shown from the session in its URL.
  * 3. An expired answer, edited or not, is re-run against current data:
  *    from its message, or from its stored recipe.
@@ -158,20 +136,13 @@ async function resolveSpotter3Answer(
 
 async function resolveSpotterXAnswer(
     host: string,
-    { conversationId, expired, original }: Extract<AnswerSource, { kind: 'spotterx' }>,
-): Promise<ResolvedAnswer | undefined> {
-    const edited = await findSpotterXEdit(host, conversationId, original);
-    if (!expired) {
-        return edited && { params: toCompleteSession(edited.session), convId: conversationId };
-    }
-    const { session, recipeName } = edited ?? {
-        session: original,
-        recipeName: getRecipeName(original.sessionId, original.genNo),
-    };
+    { conversationId, original }: Extract<AnswerSource, { kind: 'spotterx' }>,
+): Promise<ResolvedAnswer> {
+    const recipeName = `recipe-${original.sessionId}-${original.genNo}-json`;
     return {
         params: toCompleteSession(
             await remintSpotterXAnswer(host, conversationId, recipeName),
-            session,
+            original,
         ),
         convId: conversationId,
     };
@@ -223,45 +194,6 @@ async function isMessageEdited(
 }
 
 /**
- * The latest edit of an agent answer, or `undefined` when it has none or the
- * session cannot be read.
- *
- * The session keeps each answer as an artifact, named after the session params
- * the answer was made with. An edit keeps the name, raises `version` above 1
- * and points `ref` and `assets` at the edited answer.
- */
-async function findSpotterXEdit(
-    host: string,
-    conversationId: string,
-    original: AnswerSessionFields,
-): Promise<SpotterXAnswer | undefined> {
-    const body = await readForEdits(
-        `${host}${AGENTS_PATH}/agents/spotterx/sessions/${encodeURIComponent(conversationId)}`,
-    );
-    const artifact: AnswerArtifact | undefined = body?.session?.state
-        ?.artifacts?.[`answer-${original.sessionId}-${original.genNo}`];
-    const { version, ref, assets } = artifact ?? {};
-    if (!(version > 1) || !ref?.session_id) {
-        return undefined;
-    }
-    return {
-        session: {
-            sessionId: ref.session_id,
-            genNo: ref.gen_no,
-            acSessionId: ref.transaction_id ?? original.acSessionId,
-            acGenNo: ref.generation_number ?? original.acGenNo,
-        },
-        recipeName: assets?.find((name) => name.startsWith(RECIPE_PREFIX))
-            ?? getRecipeName(ref.session_id, ref.gen_no),
-    };
-}
-
-/** The name an agent answer's recipe is stored under */
-function getRecipeName(sessionId: string, genNo: string | number): string {
-    return `${RECIPE_PREFIX}${sessionId}-${genNo}-json`;
-}
-
-/**
  * In-flight reads of {@link readForEdits}, keyed by URL. A stored chat mounts
  * all its frames at once; sharing the read makes it one call per conversation.
  * The entry is dropped once the read settles, so a later frame reads again.
@@ -269,7 +201,7 @@ function getRecipeName(sessionId: string, genNo: string | number): string {
 const editReads = new Map<string, Promise<any>>();
 
 /**
- * Reads the conversation or agent session that records an answer's edits.
+ * Reads the conversation that records an answer's edits.
  *
  * Never rejects: resolves to `null` when it cannot be read in time. The answer
  * then counts as not edited, because failing it would also hide the many
