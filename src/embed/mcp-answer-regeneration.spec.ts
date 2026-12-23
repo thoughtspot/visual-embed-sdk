@@ -217,12 +217,20 @@ describe('resolveAnswerSession', () => {
             ['was not edited', () => response(agentSession({ ...EDITED_ARTIFACT, version: 1 }))],
             ['has no artifact', () => response({ session: { state: {} } })],
             ['cannot be checked for edits', FAILED],
-            ['has an unusable edit', () => response(agentSession({ version: 2, ref: { session_id: 'edit-s' } }))],
         ])('uses the session in the URL when the answer %s', async (_label, read) => {
             fetchMock.mockResolvedValueOnce(read());
 
             await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toBeUndefined();
         });
+    });
+
+    test('fails when the edit of a recent agent answer is unusable, instead of hiding it', async () => {
+        fetchMock.mockResolvedValueOnce(
+            response(agentSession({ version: 2, ref: { session_id: 'edit-s' } })),
+        );
+
+        await expect(resolveAnswerSession(HOST, recentSpotterX))
+            .rejects.toThrow('incomplete session state');
     });
 
     describe('expired agent answer', () => {

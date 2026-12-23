@@ -1600,6 +1600,9 @@ describe('startAutoMCPFrameRenderer', () => {
                     acSessionId: 'reminted-ac',
                     acGenNo: '1',
                     tsmcpRebuiltConvId: SESSION_ID,
+                    // For the editor inside the frame
+                    artifactId: 'answer-second-1',
+                    artifactVersion: '2',
                 });
                 expect(fetchedUrls()).toContain(
                     `http://${thoughtSpotHost}/agents/v1/sessions/${SESSION_ID}`
@@ -2111,6 +2114,18 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(query.get('sessionId')).toBe('s1');
             expect(query.has('acSessionId')).toBe(false);
             expect(query.has('acGenNo')).toBe(false);
+        });
+
+        test('passes on the artifact of an answer the app rebuilt itself', async () => {
+            await renderAnswer();
+            await clickEdit({
+                ...EDIT_DATA, messageId: undefined, artifactId: 'answer-s0-1', artifactVersion: 2,
+            });
+
+            const query = new URLSearchParams(new URL(editor().src).hash.split('?')[1]);
+            expect(query.get('artifactId')).toBe('answer-s0-1');
+            expect(query.get('artifactVersion')).toBe('2');
+            expect(new URL(chart().src).hash).not.toContain('artifact');
         });
 
         test('opens the editor for an answer that has no message', async () => {

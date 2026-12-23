@@ -329,7 +329,9 @@ class AutoFrameRenderer extends TsEmbed {
             logger.warn('[AutoFrameRenderer] Edit event has no conversation or session ids; not opening the editor.');
             return;
         }
-        session.editor.open(this, this.iFrame, ids, this.rebuiltFrom);
+        // The app names the artifact when it rebuilt the answer itself.
+        const rebuiltFrom = readArtifactRef(payload?.data ?? payload) ?? this.rebuiltFrom;
+        session.editor.open(this, this.iFrame, ids, rebuiltFrom);
     }
     /**
      * Points the answer frame at another session of its answer. Only the
@@ -456,10 +458,16 @@ class AutoFrameRenderer extends TsEmbed {
             ...(messageId && { [Param.TsmcpMessageId]: messageId }),
         };
         Object.assign(mergedQueryParams, answerIds);
+        // The editor in the frame needs what the host's editor gets on its URL
+        const isEditedInFrame = !!mergedQueryParams[Param.MCPAnswerEditInFrame];
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
         const hash = resolved || convId
-            ? buildAnswerHash(sourceURL.hash, { ...answerIds, ...resolved?.params })
+            ? buildAnswerHash(sourceURL.hash, {
+                ...answerIds,
+                ...(isEditedInFrame && toArtifactParams(resolved?.rebuiltFrom)),
+                ...resolved?.params,
+            })
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;
@@ -601,6 +609,22 @@ function readEditIds(data: any): AnswerEditIds | null {
     };
 }
 
+/** Reads the artifact an app-rebuilt answer is saved over off an Edit event. */
+function readArtifactRef(data: any): AnswerArtifactRef | undefined {
+    const { artifactId, artifactVersion } = data ?? {};
+    return typeof artifactId === 'string' && artifactId
+        && Number.isInteger(artifactVersion) && artifactVersion > 0
+        ? { id: artifactId, version: artifactVersion }
+        : undefined;
+}
+
+/** The hash params that tell the editor which artifact to save an edit over. */
+function toArtifactParams(artifact?: AnswerArtifactRef): Record<string, string> {
+    return artifact
+        ? { artifactId: artifact.id, artifactVersion: String(artifact.version) }
+        : {};
+}
+
 /** The answer route's hash params for these ids; missing AC ids are left out. */
 function toEditedSessionParams(ids: AnswerEditIds): Partial<AnswerSessionParams> {
     return {
@@ -671,11 +695,10 @@ class AnswerEditorFrame extends TsEmbed {
             ...toEditedSessionParams(ids),
             convId: ids.convId,
             messageId: ids.messageId,
-            artifactId: rebuiltFrom?.id,
-            artifactVersion: rebuiltFrom?.version,
+            ...toArtifactParams(rebuiltFrom),
         }).forEach(([key, value]) => {
             if (value !== undefined) {
-                params.set(key, String(value));
+                params.set(key, value);
             }
         });
         // Serialized the way the answer frames are.
