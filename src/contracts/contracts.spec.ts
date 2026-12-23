@@ -29,6 +29,9 @@ import type {
     OpenFilterSpotterRequest,
     OpenFilterSearchRequest,
     SetPersonalizedViewPublicRequest,
+    SavePersonalizedViewRequest,
+    RenamePersonalizedViewRequest,
+    CreateShareableLinkResponse,
 } from './host-event-contracts';
 import type { CustomActionPayload, RuntimeFilter } from '../types';
 import type {
@@ -36,6 +39,7 @@ import type {
     EmbedEventData,
     EmbedEventPayload,
     SharePersonalizedViewPayload,
+    ShareableLinkCreatedPayload,
 } from './embed-event-payloads';
 import * as contractsBarrel from './index';
 
@@ -95,6 +99,9 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.SharePersonalizedView,
     HostEvent.DeletePersonalizedView,
     HostEvent.SetPersonalizedViewPublic,
+    HostEvent.SavePersonalizedView,
+    HostEvent.RenamePersonalizedView,
+    HostEvent.CreateShareableLink,
     HostEvent.AIHighlights,
     HostEvent.SendTestScheduleEmail,
     HostEvent.RefreshLiveboardBrowserCache,
@@ -113,8 +120,12 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.InitSpotterVizConversation,
     HostEvent.OpenSpotterVizPanel,
     HostEvent.CloseSpotterVizPanel,
+    HostEvent.SpotterViewExplanation,
     // Appearance
     HostEvent.UpdateTheme,
+    // Apps
+    HostEvent.UpdateDataAppControls,
+    HostEvent.UpdateDataAppName,
 ];
 
 // Type-level assertions: compile failures here mean contract resolution
@@ -132,6 +143,7 @@ describe('event contracts (drift guardrails)', () => {
             'AskSpotter',
             'CloseSpotterShareConversation',
             'CloseSpotterVizPanel',
+            'CreateShareableLink',
             'DeleteLastPrompt',
             'DeletePersonalizedView',
             'EditLastPrompt',
@@ -141,8 +153,10 @@ describe('event contracts (drift guardrails)', () => {
             'OpenSpotterVizPanel',
             'PinSpotterConversation',
             'PreviewSpotterData',
+            'RenamePersonalizedView',
             'ResetLiveboardPersonalisedView',
             'ResetSpotterConversation',
+            'SavePersonalizedView',
             'SelectPersonalisedView',
             'SetActiveTab',
             'SetPersonalizedViewPublic',
@@ -155,6 +169,8 @@ describe('event contracts (drift guardrails)', () => {
             'SpotterVizSendUserMessage',
             'UnpinSpotterConversation',
             'UpdateCrossFilter',
+            'UpdateDataAppControls',
+            'UpdateDataAppName',
             'UpdateParameters',
             'UpdatePersonalisedView',
             'UpdateRuntimeFilters',
@@ -187,6 +203,7 @@ describe('event contracts (drift guardrails)', () => {
             'share',
             'showUnderlyingData',
             'spotIQAnalyze',
+            'spotterViewExplanation',
             'subscription',
             'sync-to-other-apps',
             'sync-to-sheets',
@@ -238,9 +255,29 @@ describe('event contracts (drift guardrails)', () => {
         expectType<SetPersonalizedViewPublicRequest>(
             (undefined as unknown) as HostEventRequest<HostEvent.SetPersonalizedViewPublic>,
         );
+        expectType<SavePersonalizedViewRequest>(
+            (undefined as unknown) as HostEventRequest<HostEvent.SavePersonalizedView>,
+        );
+        expectType<RenamePersonalizedViewRequest>(
+            (undefined as unknown) as HostEventRequest<HostEvent.RenamePersonalizedView>,
+        );
         expectType<SharePersonalizedViewPayload>(
             (undefined as unknown) as EmbedEventData<EmbedEvent.SharePersonalizedView>,
         );
+        expectType<void>(
+            (undefined as unknown) as HostEventRequest<HostEvent.CreateShareableLink>,
+        );
+        expectType<ShareableLinkCreatedPayload>(
+            (undefined as unknown) as EmbedEventData<EmbedEvent.ShareableLinkCreated>,
+        );
+        const createdLink: EmbedEventData<EmbedEvent.ShareableLinkCreated> = {
+            liveboardId: 'lb-1',
+            shareId: 'f1c2d3e4',
+            link: 'https://example.com/liveboard?tab_id=t1&share_id=f1c2d3e4',
+            tabId: 't1',
+            viewId: '',
+        };
+        expectType<ShareableLinkCreatedPayload>(createdLink);
         // Untyped event stays `any` (backward compatible).
         const untyped: HostEventRequest<HostEvent.LiveboardInfo> = { anything: 'goes' };
         expect(untyped).toBeDefined();
@@ -248,6 +285,17 @@ describe('event contracts (drift guardrails)', () => {
         expectType<HostEventResponse<HostEvent.GetTabs>>(
             (undefined as unknown) as HostEventResponse<HostEvent.GetTabs>,
         );
+        // ...and for events in HostEventResponseMap: exactly the mapped type,
+        // not `any` (an `any` response would also pass the check below).
+        const sharedLink: HostEventResponse<HostEvent.CreateShareableLink> = {
+            shareId: 'f1c2d3e4',
+            link: 'https://example.com/liveboard?tab_id=t1&view_id=v1&share_id=f1c2d3e4',
+            tabId: 't1',
+            viewId: 'v1',
+        };
+        expectType<CreateShareableLinkResponse>(sharedLink);
+        // @ts-expect-error — the response has no `success` field
+        expect(sharedLink.success).toBeUndefined();
     });
 
     test('typed embed event wire values are stable (additive-only)', () => {
@@ -266,6 +314,11 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.CrossFilterChanged,
                 EmbedEvent.CustomAction,
                 EmbedEvent.Data,
+                EmbedEvent.DataAppRendered,
+                EmbedEvent.DataAppReady,
+                EmbedEvent.DataAppRuntimeFiltersChanged,
+                EmbedEvent.DataAppRuntimeParametersChanged,
+                EmbedEvent.DataAppControlsChanged,
                 EmbedEvent.DataSourceSelected,
                 EmbedEvent.Delete,
                 EmbedEvent.DialogClose,
@@ -304,6 +357,7 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.Schedule,
                 EmbedEvent.SchedulesList,
                 EmbedEvent.SendTestScheduleEmail,
+                EmbedEvent.ShareableLinkCreated,
                 EmbedEvent.SharePersonalizedView,
                 EmbedEvent.ShowUnderlyingData,
                 EmbedEvent.SpotIQAnalyze,
@@ -313,9 +367,17 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.VizPointClick,
                 EmbedEvent.VizPointDoubleClick,
                 EmbedEvent.VizPointRightClick,
+                EmbedEvent.TileClick,
+                EmbedEvent.TileLoad,
+                EmbedEvent.TileError,
             ].map((e) => `${e}`).sort(),
         ).toEqual([
             'AIHighlights',
+            'DataAppControlsChanged',
+            'DataAppReady',
+            'DataAppRendered',
+            'DataAppRuntimeFiltersChanged',
+            'DataAppRuntimeParametersChanged',
             'EmbedIframeCenter',
             'EmbedListenerReady',
             'Error',
@@ -323,6 +385,9 @@ describe('event contracts (drift guardrails)', () => {
             'LiveboardTopUsersLoaded',
             'PinboardRendered',
             'TableVizRendered',
+            'TileClick',
+            'TileError',
+            'TileLoad',
             'addRemoveColumns',
             'addToCoaching',
             'addToFavorites',
@@ -367,6 +432,7 @@ describe('event contracts (drift guardrails)', () => {
             'schedule-list',
             'sendTestScheduleEmail',
             'sharePersonalizedView',
+            'shareableLinkCreated',
             'showUnderlyingData',
             'spotIQAnalyze',
             'subscription',
@@ -453,7 +519,14 @@ describe('event contracts (drift guardrails)', () => {
                 ],
             }),
             trigger(HostEvent.SpotterSearch, { query: 'revenue per year', executeSearch: true }),
+            trigger(HostEvent.SpotterViewExplanation, {
+                vizId: '730496d6-6903-4601-937e-2c691821af3c',
+            }),
             trigger(HostEvent.UpdateTheme, { isDarkMode: true }),
+            trigger(HostEvent.UpdateDataAppControls, {
+                controls: [{ id: 'depot', value: { op: 'in', values: ['Austin'] } }],
+            }),
+            trigger(HostEvent.UpdateDataAppName, { name: 'Regional sales' }),
             trigger(HostEvent.SharePersonalizedView, {
                 viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
             }),
@@ -464,6 +537,15 @@ describe('event contracts (drift guardrails)', () => {
                 viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
                 isPublic: true,
             }),
+            trigger(HostEvent.DeletePersonalizedView, {
+                viewIds: ['2a021a12-1aed-425d-984b-141ee916ce72'],
+            }),
+            trigger(HostEvent.SavePersonalizedView, { name: 'Cardiology', isPublic: true }),
+            trigger(HostEvent.RenamePersonalizedView, {
+                viewId: '2a021a12-1aed-425d-984b-141ee916ce72',
+                name: 'Cardiology 2026',
+            }),
+            trigger(HostEvent.CreateShareableLink, {}),
         ];
         expect(ok.every(Boolean)).toBe(true);
     });
