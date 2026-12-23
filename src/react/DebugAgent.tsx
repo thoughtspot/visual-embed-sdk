@@ -1472,14 +1472,27 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
     };
 
     /**
-     * Signs the developer out: clears the stored OAuth token, tears down the
-     * current conversation, and flips the panel to the signed-out view. The
-     * server forgets nothing here — the next turn simply has no bearer, so it
-     * runs on the public route and the session's cluster-backed tools are gone.
-     * The relay session (and its owner binding) is untouched; signing back in
-     * re-establishes access as the same developer.
+     * Signs the developer out: releases ownership of the EmbedX session on the
+     * server (so signing back in with a new grant can re-claim it instead of
+     * being locked out by the old binding), then clears the stored OAuth token,
+     * tears down the conversation, and flips the panel to the signed-out view.
+     * The release is best-effort and uses the still-valid token; the local
+     * sign-out happens regardless of its outcome. The session id itself is kept,
+     * so the extension stays attached and re-pairing is seamless.
      */
     const signOut = () => {
+        const token = readStoredToken();
+        if (token && activeSessionId) {
+            // Fire-and-forget: the user is signed out locally either way.
+            void fetch(`${agentApiUrl}/extension/release`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ sessionId: activeSessionId }),
+            }).catch(() => undefined);
+        }
         clearStoredToken();
         resetConversation();
         setAuthed(false);
