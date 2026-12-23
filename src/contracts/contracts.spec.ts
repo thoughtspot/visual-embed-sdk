@@ -123,6 +123,10 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     HostEvent.SpotterViewExplanation,
     // Appearance
     HostEvent.UpdateTheme,
+    // Headless Liveboard
+    HostEvent.SetVizesOnHostScreen,
+    HostEvent.GetHeadlessDrillColumns,
+    HostEvent.HeadlessDrilldown,
     // Apps
     HostEvent.UpdateDataAppControls,
     HostEvent.UpdateDataAppName,
@@ -148,6 +152,8 @@ describe('event contracts (drift guardrails)', () => {
             'DeletePersonalizedView',
             'EditLastPrompt',
             'ExitSpotterSharedConversation',
+            'GetHeadlessDrillColumns',
+            'HeadlessDrilldown',
             'InitSpotterVizConversation',
             'Navigate',
             'OpenSpotterVizPanel',
@@ -163,6 +169,7 @@ describe('event contracts (drift guardrails)', () => {
             'SetPinboardHiddenTabs',
             'SetPinboardVisibleTabs',
             'SetPinboardVisibleVizs',
+            'SetVizesOnHostScreen',
             'SharePersonalizedView',
             'ShareSpotterConversation',
             'SpotterSearch',
@@ -368,6 +375,8 @@ describe('event contracts (drift guardrails)', () => {
                 EmbedEvent.TileClick,
                 EmbedEvent.TileLoad,
                 EmbedEvent.TileError,
+                EmbedEvent.HeadlessVizData,
+                EmbedEvent.VizesImpacted,
             ].map((e) => `${e}`).sort(),
         ).toEqual([
             'AIHighlights',
@@ -379,6 +388,7 @@ describe('event contracts (drift guardrails)', () => {
             'EmbedIframeCenter',
             'EmbedListenerReady',
             'Error',
+            'HeadlessVizData',
             'LiveboardHeaderLoaded',
             'LiveboardTopUsersLoaded',
             'PinboardRendered',
@@ -386,6 +396,7 @@ describe('event contracts (drift guardrails)', () => {
             'TileClick',
             'TileError',
             'TileLoad',
+            'VizesImpacted',
             'addRemoveColumns',
             'addToCoaching',
             'addToFavorites',
