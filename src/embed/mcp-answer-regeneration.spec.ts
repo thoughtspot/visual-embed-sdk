@@ -1,5 +1,5 @@
 import { tokenizedFetch } from '../tokenizedFetch';
-import { regenerateAnswerSession } from './mcp-answer-regeneration';
+import { resolveAnswerSession } from './mcp-answer-regeneration';
 
 jest.mock('../tokenizedFetch', () => ({ tokenizedFetch: jest.fn() }));
 
@@ -44,21 +44,61 @@ function response(
     } as unknown as Response;
 }
 
-const reloadSource = {
-    kind: 'reload' as const, conversationId: 'conv/1', messageId: 'msg/1', original: ORIGINAL,
+const expiredSpotter3 = {
+    kind: 'spotter3' as const,
+    conversationId: 'conv/1',
+    messageId: 'msg/1',
+    expired: true,
+    original: ORIGINAL,
 };
-const remintSource = { kind: 'remint' as const, conversationId: 'conv-1', original: ORIGINAL };
+const expiredSpotterX = {
+    kind: 'spotterx' as const, conversationId: 'conv-1', expired: true, original: ORIGINAL,
+};
+const recentSpotter3 = { ...expiredSpotter3, expired: false };
+const recentSpotterX = { ...expiredSpotterX, expired: false };
 
-describe('regenerateAnswerSession', () => {
+/** A conversation with the answer's message on a branch, at this many versions */
+const conversation = (versions: number) => ({
+    nodes: {
+        children: [
+            { messages: [{ id: 'other', versions: [{}, {}] }], children: [] },
+            {
+                messages: [{ id: 'question', versions: [{}] }],
+                children: [{ messages: [{ id: 'msg/1', versions: Array(versions).fill({}) }] }],
+            },
+        ],
+    },
+});
+
+/** An agent session whose artifact for the answer is as given */
+const agentSession = (artifact: object) => ({
+    session: { state: { artifacts: { 'answer-old-s-2': artifact } } },
+});
+const EDITED_ARTIFACT = {
+    version: 3,
+    ref: {
+        session_id: 'edit-s', gen_no: 6, transaction_id: 'edit-ac', generation_number: 5,
+    },
+    assets: ['snapshot.svg', 'recipe-edit-s-6-json'],
+};
+const EDITED_SESSION = {
+    sessionId: 'edit-s', genNo: '6', acSessionId: 'edit-ac', acGenNo: '5',
+};
+const FAILED = () => response('Server error', { status: 500, contentType: 'text/plain' });
+const urls = () => fetchMock.mock.calls.map(([url]) => String(url).replace(HOST, ''));
+const LOAD_URL = '/conversation/v2/conv%2F1/message/msg%2F1/load/public';
+const SESSION_URL = '/agents/v1/agents/spotterx/sessions/conv-1';
+
+describe('resolveAnswerSession', () => {
     beforeEach(() => {
         fetchMock.mockReset();
     });
 
-    describe('reload (Spotter 3)', () => {
+    describe('expired Spotter 3 answer', () => {
         test('loads the answer again through its message', async () => {
             fetchMock.mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toEqual(NEW_SESSION);
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
             const [url, init] = fetchMock.mock.calls[0];
@@ -76,37 +116,144 @@ describe('regenerateAnswerSession', () => {
                 answer: { ...LOAD_BODY.answer, session_identifier: undefined },
             }));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotter3))
                 .rejects.toThrow('incomplete session state');
         });
 
         test('fails with the status when the load fails', async () => {
             fetchMock.mockResolvedValueOnce(response('Server error', { status: 500, contentType: 'text/plain' }));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotter3))
                 .rejects.toThrow('Answer load for msg/1 failed: 500 Server error');
         });
     });
 
-    describe('remint (SpotterX)', () => {
+    describe('recent Spotter 3 answer', () => {
+        test('loads the latest version when the message has more than one', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(response(LOAD_BODY));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+
+            expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
+        });
+
+        test.each([
+            ['was not edited', () => response(conversation(1))],
+            ['is not in the conversation', () => response({ nodes: null })],
+            ['cannot be checked for edits', FAILED],
+        ])('uses the session in the URL when the answer %s', async (_label, read) => {
+            fetchMock.mockResolvedValueOnce(read());
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        test('uses the session in the URL when the edited answer fails to load', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(FAILED());
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
+        });
+
+        test('answers of one conversation share the edit check', async () => {
+            fetchMock.mockResolvedValue(response(conversation(1)));
+
+            await Promise.all([
+                resolveAnswerSession(HOST, recentSpotter3),
+                resolveAnswerSession(HOST, { ...recentSpotter3, messageId: 'question' }),
+            ]);
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+
+            // A later frame must see an edit made since
+            await resolveAnswerSession(HOST, recentSpotter3);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+
+        test('stops waiting for an edit check that hangs', async () => {
+            jest.useFakeTimers();
+            try {
+                fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+                    init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+                }));
+                const resolved = resolveAnswerSession(HOST, recentSpotter3);
+                jest.advanceTimersByTime(10_000);
+
+                await expect(resolved).resolves.toBeUndefined();
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+    });
+
+    describe('recent SpotterX answer', () => {
+        test('uses the session its latest edit was saved with, without a remint', async () => {
+            fetchMock.mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)));
+
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toEqual(EDITED_SESSION);
+
+            expect(urls()).toEqual([SESSION_URL]);
+            // The gateway's wildcard CORS origin rules credentials out
+            expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('credentials');
+        });
+
+        test.each([
+            ['was not edited', () => response(agentSession({ ...EDITED_ARTIFACT, version: 1 }))],
+            ['has no artifact', () => response({ session: { state: {} } })],
+            ['cannot be checked for edits', FAILED],
+            ['has an unusable edit', () => response(agentSession({ version: 2, ref: { session_id: 'edit-s' } }))],
+        ])('uses the session in the URL when the answer %s', async (_label, read) => {
+            fetchMock.mockResolvedValueOnce(read());
+
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toBeUndefined();
+        });
+    });
+
+    describe('expired SpotterX answer', () => {
         test('reads the recipe named after the original session, then remints it', async () => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await expect(regenerateAnswerSession(HOST, remintSource)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
 
-            expect(fetchMock).toHaveBeenCalledTimes(2);
-            const [recipeUrl, recipeInit] = fetchMock.mock.calls[0];
+            expect(fetchMock).toHaveBeenCalledTimes(3);
+            const [recipeUrl, recipeInit] = fetchMock.mock.calls[1];
             expect(recipeUrl).toBe(
                 `${HOST}/agents/v1/sessions/conv-1/artifacts/recipe-old-s-2-json?category=ASSETS`,
             );
-            // Authenticated like any SDK call, with no identity header
-            // of its own
-            expect(recipeInit).toEqual({ credentials: 'include' });
-            const [remintUrl, remintInit] = fetchMock.mock.calls[1];
+            expect(recipeInit).not.toHaveProperty('credentials');
+            const [remintUrl, remintInit] = fetchMock.mock.calls[2];
             expect(remintUrl).toBe(`${HOST}/conversation/v2/answer/remint`);
             expect(remintInit).toMatchObject({ method: 'POST', body: RECIPE });
+        });
+
+        test('remints an edited answer from the recipe of its latest edit', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)))
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response({ ...REMINT_BODY, ac_state: null }));
+
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual({
+                sessionId: 'new-s', genNo: '1', acSessionId: 'edit-ac', acGenNo: '5',
+            });
+
+            expect(urls()[1]).toBe('/agents/v1/sessions/conv-1/artifacts/recipe-edit-s-6-json?category=ASSETS');
+        });
+
+        test('remints the original recipe when the answer cannot be checked for edits', async () => {
+            fetchMock
+                .mockResolvedValueOnce(FAILED())
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response(REMINT_BODY));
+
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
+
+            expect(urls()[1]).toContain('recipe-old-s-2-json');
         });
 
         test.each([
@@ -119,35 +266,47 @@ describe('regenerateAnswerSession', () => {
             ['a data envelope', response({ data: Buffer.from(RECIPE, 'utf8').toString('base64') })],
         ])('posts the recipe when the gateway returns %s', async (_label, recipeResponse) => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(recipeResponse)
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await regenerateAnswerSession(HOST, remintSource);
+            await resolveAnswerSession(HOST, expiredSpotterX);
 
-            expect(fetchMock.mock.calls[1][1].body).toBe(RECIPE);
+            expect(fetchMock.mock.calls[2][1].body).toBe(RECIPE);
         });
 
         test('does not remint when the recipe cannot be read', async () => {
-            fetchMock.mockResolvedValueOnce(response('Not found', { status: 404, contentType: 'text/plain' }));
+            fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
+                .mockResolvedValueOnce(response('Not found', { status: 404, contentType: 'text/plain' }));
 
-            await expect(regenerateAnswerSession(HOST, remintSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('Answer recipe fetch for recipe-old-s-2-json failed: 404');
-            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
         });
 
         test('fails with the error code when the remint is refused', async () => {
             fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response({ error_code: 'WORKSHEET_NOT_FOUND' }, { status: 403 }));
 
-            await expect(regenerateAnswerSession(HOST, remintSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('WORKSHEET_NOT_FOUND');
         });
     });
 
     test.each([
-        ['reload', reloadSource, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
-        ['remint', remintSource, [response(RECIPE), response({ ...REMINT_BODY, ac_state: null })]],
+        ['a Spotter 3 load', expiredSpotter3, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
+        [
+            'a SpotterX remint',
+            expiredSpotterX,
+            [
+                response(agentSession({ version: 1 })),
+                response(RECIPE),
+                response({ ...REMINT_BODY, ac_state: null }),
+            ],
+        ],
     ])('%s keeps the original agent-context state when the response has none', async (
         _label,
         source,
@@ -155,7 +314,7 @@ describe('regenerateAnswerSession', () => {
     ) => {
         responses.forEach((r) => fetchMock.mockResolvedValueOnce(r));
 
-        await expect(regenerateAnswerSession(HOST, source)).resolves.toEqual({
+        await expect(resolveAnswerSession(HOST, source)).resolves.toEqual({
             sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
         });
     });

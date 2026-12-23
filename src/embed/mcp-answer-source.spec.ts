@@ -2,6 +2,7 @@ import { Param } from '../types';
 import {
     ANSWER_REGENERATE_AFTER_MS,
     parseAnswerSource,
+    readMcpParam,
     stripSdkOnlyParams,
     toAnswerSessionParams,
 } from './mcp-answer-source';
@@ -17,35 +18,24 @@ const answerUrl = (query: Record<string, string>, hash = HASH) => {
 };
 
 describe('parseAnswerSource', () => {
-    test('a Spotter 3 answer old enough to expire is reloaded by its message', () => {
+    test.each([
+        ['just produced', NOW, false],
+        ['old enough to expire', EXPIRED, true],
+    ])('a Spotter 3 answer %s is read as one', (_label, createdAt, expired) => {
         const source = parseAnswerSource(
             answerUrl({
                 [Param.TsmcpConvId]: 'conv-1',
                 [Param.TsmcpMessageId]: 'msg-1',
-                [Param.TsmcpCreatedAt]: String(EXPIRED),
+                [Param.TsmcpCreatedAt]: String(createdAt),
             }),
             NOW,
         );
 
         expect(source).toEqual({
-            kind: 'reload',
+            kind: 'spotter3',
             conversationId: 'conv-1',
             messageId: 'msg-1',
-            original: {
-                sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',
-            },
-        });
-    });
-
-    test('a SpotterX answer old enough to expire is reminted from the recipe its hash names', () => {
-        const source = parseAnswerSource(
-            answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(EXPIRED) }),
-            NOW,
-        );
-
-        expect(source).toEqual({
-            kind: 'remint',
-            conversationId: 'conv-1',
+            expired,
             original: {
                 sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',
             },
@@ -53,10 +43,48 @@ describe('parseAnswerSource', () => {
     });
 
     test.each([
+        ['just produced', NOW, false],
+        ['old enough to expire', EXPIRED, true],
+    ])('an answer %s without a message id is a SpotterX one', (_label, createdAt, expired) => {
+        const source = parseAnswerSource(
+            answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(createdAt) }),
+            NOW,
+        );
+
+        expect(source).toEqual({
+            kind: 'spotterx',
+            conversationId: 'conv-1',
+            expired,
+            original: {
+                sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',
+            },
+        });
+    });
+
+    test('a recent SpotterX answer without session ids in its hash is rendered directly', () => {
+        expect(parseAnswerSource(answerUrl({ [Param.TsmcpConvId]: 'conv-1' }, ''), NOW))
+            .toEqual({ kind: 'direct' });
+    });
+
+    test('params after the hash are read, and win over the ones before it', () => {
+        const hash = `${HASH}&tsmcp=true&tsmcpConvId=new-conv&tsmcpMessageId=new-msg&tsmcpCreatedAt=${EXPIRED}`;
+        const expected = {
+            kind: 'spotter3', conversationId: 'new-conv', messageId: 'new-msg', expired: true,
+        };
+
+        expect(parseAnswerSource(`https://tshost/${hash}`, NOW)).toMatchObject(expected);
+        expect(parseAnswerSource(answerUrl({
+            [Param.TsmcpConvId]: 'old-conv',
+            [Param.TsmcpMessageId]: 'old-msg',
+            [Param.TsmcpCreatedAt]: String(NOW),
+        }, hash), NOW)).toMatchObject(expected);
+    });
+
+    test.each([
         ['sessionId', '#/embed/conv-assist-answer?genNo=2'],
         ['genNo', '#/embed/conv-assist-answer?sessionId=s1'],
         ['both', ''],
-    ])('an expired SpotterX answer without %s in its hash is invalid, not reminted', (_label, hash) => {
+    ])('an expired SpotterX answer without %s in its hash is invalid', (_label, hash) => {
         const source = parseAnswerSource(
             answerUrl({ [Param.TsmcpConvId]: 'conv-1', [Param.TsmcpCreatedAt]: String(EXPIRED) }, hash),
             NOW,
@@ -78,7 +106,7 @@ describe('parseAnswerSource', () => {
             NOW,
         );
 
-        expect(source).toMatchObject({ kind: 'reload', messageId: 'msg-1' });
+        expect(source).toMatchObject({ kind: 'spotter3', messageId: 'msg-1' });
     });
 
     test.each([
@@ -91,20 +119,23 @@ describe('parseAnswerSource', () => {
         ['in exponent notation', '1e12'],
         ['negative', '-5'],
         ['fractional', '12.5'],
-    ])('renders the answer directly when tsmcpCreatedAt is %s', (_label, createdAt) => {
-        const query: Record<string, string> = {
-            [Param.TsmcpConvId]: 'conv-1',
-            [Param.TsmcpMessageId]: 'msg-1',
-        };
+    ])('the answer does not count as expired when tsmcpCreatedAt is %s', (_label, createdAt) => {
+        const query: Record<string, string> = { [Param.TsmcpConvId]: 'conv-1' };
         if (createdAt !== undefined) {
             query[Param.TsmcpCreatedAt] = createdAt;
         }
 
-        expect(parseAnswerSource(answerUrl(query), NOW)).toEqual({ kind: 'direct' });
+        expect(parseAnswerSource(answerUrl(query), NOW))
+            .toMatchObject({ kind: 'spotterx', expired: false });
+        expect(parseAnswerSource(answerUrl({ ...query, [Param.TsmcpMessageId]: 'msg-1' }), NOW))
+            .toMatchObject({ kind: 'spotter3', expired: false });
     });
 
     test('an old answer without tsmcpConvId is rendered directly', () => {
-        const source = parseAnswerSource(answerUrl({ [Param.TsmcpCreatedAt]: '0' }), NOW);
+        const source = parseAnswerSource(
+            answerUrl({ [Param.TsmcpMessageId]: 'msg-1', [Param.TsmcpCreatedAt]: '0' }),
+            NOW,
+        );
 
         expect(source).toEqual({ kind: 'direct' });
     });
@@ -150,24 +181,34 @@ describe('toAnswerSessionParams', () => {
     });
 });
 
+describe('readMcpParam', () => {
+    test.each([
+        ['after the hash', `https://tshost/${HASH}&tsmcp=true`, 'true'],
+        ['before the hash, as in older stored URLs', `https://tshost/?tsmcp=true${HASH}`, 'true'],
+        ['nowhere', `https://tshost/${HASH}`, null],
+    ])('reads a param %s', (_label, src, expected) => {
+        expect(readMcpParam(new URL(src), Param.Tsmcp)).toBe(expected);
+    });
+});
+
 describe('stripSdkOnlyParams', () => {
-    test('removes the SDK-only markers and passes the rest through to the app', () => {
-        const params = new URLSearchParams({
-            [Param.Tsmcp]: 'true',
-            [Param.TsmcpCreatedAt]: '123',
-            [Param.TsmcpConversationId]: 'stored-conv',
-            [Param.TsmcpAnswerIndex]: '2',
-            [Param.TsmcpConvId]: 'conv-1',
-            [Param.TsmcpMessageId]: 'msg-1',
-            other: 'kept',
-        });
+    const MARKERS = 'tsmcp=true&tsmcpCreatedAt=123&tsmcpConversationId=c&tsmcpAnswerIndex=2';
+    const APP_PARAMS = 'tsmcpConvId=conv-1&tsmcpMessageId=msg-1&other=a%20b';
 
-        stripSdkOnlyParams(params);
+    test('removes the SDK-only markers on both sides of the hash and keeps the rest', () => {
+        const url = new URL(`https://tshost/?${MARKERS}&keep=1#/embed/answer?${MARKERS}&${APP_PARAMS}`);
 
-        expect(Object.fromEntries(params)).toEqual({
-            [Param.TsmcpConvId]: 'conv-1',
-            [Param.TsmcpMessageId]: 'msg-1',
-            other: 'kept',
-        });
+        stripSdkOnlyParams(url);
+
+        expect(url.search).toBe('?keep=1');
+        expect(url.hash).toBe(`#/embed/answer?${APP_PARAMS}`);
+    });
+
+    test('leaves no empty query behind', () => {
+        const url = new URL('https://tshost/#/embed/answer?tsmcp=true');
+
+        stripSdkOnlyParams(url);
+
+        expect(url.hash).toBe('#/embed/answer');
     });
 });
