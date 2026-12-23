@@ -1,3 +1,4 @@
+import { getReleaseVersion } from '../auth';
 import {
     Action,
     AnswerEditIds,
@@ -14,6 +15,7 @@ import { logger } from "../utils/logger";
 import {
     AnswerSessionParams,
     buildAnswerHash,
+    doesAnswerPageResolve,
     parseAnswerSource,
     readCreatedAt,
     readMcpParam,
@@ -115,6 +117,10 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * answer is 7 hours old, the renderer regenerates it: the answer is re-run
  * against current data, and the frame gets the stale-data notice described in
  * `suppressStaleAnswerNotice`.
+ *
+ * From ThoughtSpot 27.3.0.cl on, the answer page finds the edit and regenerates
+ * the answer itself, once the renderer knows the release. The page then also
+ * shows its own error, not `unresolvedAnswerNoticeText`.
  *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
@@ -440,7 +446,8 @@ class AutoFrameRenderer extends TsEmbed {
      * @param resolved - Session params resolved for a replayed or regenerated
      *   answer, written into the hash route.
      * @param createdAt - When the answer was made. Set only to have the answer
-     *   page check the answer for edits; the page does nothing without it.
+     *   page find the edit and regenerate the answer; the page does nothing
+     *   without it.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
     private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer, createdAt?: string) {
@@ -558,8 +565,12 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         let resolved: ResolvedAnswer | undefined;
-        let isChecked = source.kind !== 'direct';
-        if (source.kind !== 'direct') {
+        // A stored chat names an answer by its position, which the page cannot read.
+        const isLeftToApp = (source.kind === 'spotter3' || source.kind === 'spotterx')
+            && !!readCreatedAt(new URL(iframe.src))
+            && doesAnswerPageResolve(getReleaseVersion());
+        let isChecked = source.kind !== 'direct' && !isLeftToApp;
+        if (source.kind !== 'direct' && !isLeftToApp) {
             try {
                 resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
             } catch (e) {
