@@ -1846,6 +1846,63 @@ describe('startAutoMCPFrameRenderer', () => {
                 expectAppParams(renderedSrc);
             });
 
+            describe('on a release whose answer page resolves answers', () => {
+                let release: jest.SpyInstance;
+                const onRelease = (version: string) => {
+                    release = jest.spyOn(authInstance, 'getReleaseVersion').mockReturnValue(version);
+                };
+                const hashParams = (src: string) => new URLSearchParams(src.split('#')[1].split('?')[1]);
+
+                afterEach(() => release.mockRestore());
+
+                test.each([
+                    ['a conversation answer', 'msg-1', '27.3.0.cl'],
+                    ['an agent answer', '', '27.3.0.cl-104'],
+                    ['an answer on a later major release', 'msg-1', '28.0.0.cl'],
+                ])('leaves %s to the page, and still marks it stale', async (_label, messageId, version) => {
+                    onRelease(version);
+                    const { renderedSrc, frame } = await renderReplayFrame(
+                        {},
+                        mcpAnswerSrc(8 * HOUR_MS, { messageId }),
+                    );
+
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).toBe('old-s');
+                    // Tells the page to resolve the answer
+                    expect(params.get(Param.TsmcpCreatedAt)).toBe(String(NOW - 8 * HOUR_MS));
+                    expect(params.get(Param.TsmcpConvId)).toBe('conv-1');
+                    expect(frame.dataset.tsStaleAnswer).toBe('true');
+                });
+
+                test.each([
+                    ['an older release', '27.2.0.cl', undefined],
+                    ['a release not known yet', '', undefined],
+                    ['a release it cannot read', 'master', undefined],
+                    ['a URL that does not say when the answer was made', '27.3.0.cl', ''],
+                ])('resolves the answer itself on %s', async (_label, version, createdAt) => {
+                    onRelease(version);
+                    mockEditableConversation(2);
+                    const url = new URL(mcpAnswerSrc(HOUR_MS));
+                    if (createdAt !== undefined) {
+                        url.searchParams.delete(Param.TsmcpCreatedAt);
+                    }
+                    const { renderedSrc } = await renderReplayFrame({}, url.href);
+
+                    expect(fetchMock).toHaveBeenCalled();
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).not.toBe('old-s');
+                    expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
+                });
+
+                test('still resolves a stored chat, which names an answer by its position', async () => {
+                    onRelease('27.3.0.cl');
+                    await renderReplayFrame();
+
+                    expect(fetchMock).toHaveBeenCalled();
+                });
+            });
+
             test('shows the notice, with no API call, for an expired answer it cannot regenerate', async () => {
                 // No message id, and no session ids to name a recipe by
                 const { renderedSrc } = await renderReplayFrame(
