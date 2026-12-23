@@ -46,6 +46,20 @@ function randomString(byteLength = 32): string {
     return base64url(bytes);
 }
 
+/** base64url-encode a UTF-8 string. */
+function b64urlEncode(text: string): string {
+    return base64url(new TextEncoder().encode(text));
+}
+
+/**
+ * The OAuth `state`: a random nonce the panel verifies, plus the panel's origin
+ * (base64url) so the cross-origin callback page knows exactly which origin to
+ * deliver the code to (never '*'). Shape: `<nonce>.<base64url(origin)>`.
+ */
+function buildState(nonce: string): string {
+    return `${nonce}.${b64urlEncode(window.location.origin)}`;
+}
+
 async function sha256Base64url(input: string): Promise<string> {
     const data = new TextEncoder().encode(input);
     const digest = await crypto.subtle.digest('SHA-256', data);
@@ -145,7 +159,10 @@ export async function beginSignIn(
     // final postMessage from the callback page crosses back to the opener.
     const redirectUri = `${authBaseUrl}${CALLBACK_PATH}`;
     const clientId = await ensureClientId(authBaseUrl, redirectUri);
-    const state = randomString();
+    const nonce = randomString();
+    // state carries the panel's origin so the callback delivers the code only
+    // to this origin (never '*'); the panel verifies the nonce on return.
+    const state = buildState(nonce);
     const codeVerifier = randomString(48);
     const codeChallenge = await sha256Base64url(codeVerifier);
 
