@@ -1628,7 +1628,12 @@ describe('startAutoMCPFrameRenderer', () => {
                     embeds.push({ embed: this, src });
                 });
             fetchMock = jest.spyOn(global, 'fetch')
-                .mockResolvedValue({ ok: true, status: 204 } as any);
+                .mockResolvedValue({
+                    ok: true,
+                    status: 200,
+                    // A conversation in which the answer was not edited
+                    json: async () => ({ nodes: {} }),
+                } as any);
         });
 
         afterEach(() => {
