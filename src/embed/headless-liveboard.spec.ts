@@ -12,6 +12,7 @@ import {
     getDocumentBody,
     getIFrameEl,
     getRootEl,
+    getRootEl2,
 } from '../test/test-utils';
 
 const thoughtSpotHost = 'tshost';
@@ -25,7 +26,7 @@ const disconnect = jest.fn();
 beforeAll(() => {
     init({ thoughtSpotHost, authType: AuthType.None });
     jest.spyOn(authInstance, 'postLoginService').mockImplementation(() => Promise.resolve(undefined));
-    (window as any).IntersectionObserver = jest.fn((callback: ObserverCallback) => {
+    (window as any).IntersectionObserver = jest.fn((callback: ObserverCallback, _options) => {
         intersect = callback;
         return { observe, unobserve, disconnect };
     });
@@ -47,7 +48,13 @@ const vizData = (vizId: string, columnIds: string[]) => ({
     },
 });
 
-const renderEmbed = async (config: Partial<ConstructorParameters<typeof HeadlessLiveboardEmbed>[0]> = {}) => {
+type Config = Partial<ConstructorParameters<typeof HeadlessLiveboardEmbed>[0]>;
+
+const markRendered = (embed: HeadlessLiveboardEmbed) => {
+    (embed as any).executeCallbacks(EmbedEvent.LiveboardRendered, { data: {} });
+};
+
+const renderEmbed = async (config: Config = {}, { rendered = true } = {}) => {
     const embed = new HeadlessLiveboardEmbed({
         liveboardId: 'lb-1',
         container: getRootEl(),
@@ -55,7 +62,19 @@ const renderEmbed = async (config: Partial<ConstructorParameters<typeof Headless
     });
     await embed.render();
     const trigger = jest.spyOn(embed, 'trigger').mockResolvedValue(undefined);
+    if (rendered) {
+        markRendered(embed);
+    }
     return { embed, trigger };
+};
+
+const tagged = (vizId: string, top = 0) => {
+    const element = document.createElement('div');
+    element.setAttribute('data-ts-viz-id', vizId);
+    element.getBoundingClientRect = () => ({
+        top, bottom: top + 100, left: 0, right: 100,
+    } as DOMRect);
+    return element;
 };
 
 const sendVizData = (embed: HeadlessLiveboardEmbed, vizId: string, columnIds: string[]) => {
@@ -88,9 +107,10 @@ describe('HeadlessLiveboardEmbed', () => {
         }));
     });
 
-    it('keeps the host container out of the config sent to ThoughtSpot', async () => {
-        const { embed } = await renderEmbed();
+    it('keeps host elements out of the config sent to ThoughtSpot', async () => {
+        const { embed } = await renderEmbed({ observeVizElements: { root: getRootEl() } });
         expect((embed as any).viewConfig.container).toBeUndefined();
+        expect((embed as any).viewConfig.observeVizElements).toBeUndefined();
     });
 
     it('puts the frame in a hidden container of its own and removes it on destroy', async () => {
@@ -115,6 +135,33 @@ describe('HeadlessLiveboardEmbed', () => {
             expect(trigger).toHaveBeenCalledWith(HostEvent.SetVizesOnHostScreen, {
                 vizIds: ['viz-a', 'viz-b'],
             });
+        });
+
+        it('holds updates until the liveboard has rendered', async () => {
+            const { embed, trigger } = await renderEmbed({ vizIds: [] }, { rendered: false });
+            embed.setVizesOnHostScreen(['viz-a']);
+            await flushMicrotasks();
+            expect(trigger).not.toHaveBeenCalled();
+
+            markRendered(embed);
+            await flushMicrotasks();
+            expect(trigger).toHaveBeenCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-a'] });
+        });
+
+        it('starts loading 200px before a viz scrolls into view, or as configured', async () => {
+            const { embed } = await renderEmbed();
+            embed.observeViz(document.createElement('div'), 'viz-a');
+            expect(window.IntersectionObserver).toHaveBeenLastCalledWith(
+                expect.any(Function),
+                { rootMargin: '200px' },
+            );
+
+            const { embed: other } = await renderEmbed({ vizPreloadMargin: '0px' });
+            other.observeViz(document.createElement('div'), 'viz-a');
+            expect(window.IntersectionObserver).toHaveBeenLastCalledWith(
+                expect.any(Function),
+                { rootMargin: '0px' },
+            );
         });
 
         it('does not resend an unchanged set', async () => {
@@ -150,6 +197,55 @@ describe('HeadlessLiveboardEmbed', () => {
             intersect([{ target: first, isIntersecting: false }]);
             await flushMicrotasks();
             expect(trigger).toHaveBeenLastCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: [] });
+        });
+
+        it('loads only the tagged vizzes on screen from the first load', async () => {
+            const root = getRootEl2();
+            root.append(tagged('viz-a'), tagged('viz-b', 5000), tagged('viz-c'));
+            await renderEmbed({ observeVizElements: { root } });
+            expect(getIFrameEl().src).toContain('vizesOnHostScreen=viz-a%2Cviz-c');
+            expect(observe).toHaveBeenCalledTimes(3);
+        });
+
+        it('keeps the configured first load when no element is tagged yet', async () => {
+            await renderEmbed({ observeVizElements: true });
+            expect(getIFrameEl().src).not.toContain('vizesOnHostScreen');
+        });
+
+        it('follows tagged elements added, removed and retagged later', async () => {
+            const root = getRootEl2();
+            const { embed, trigger } = await renderEmbed({ vizIds: [] });
+            const stop = embed.observeVizElements({ root, attribute: 'data-chart' });
+
+            const wrapper = document.createElement('section');
+            const chart = document.createElement('div');
+            chart.setAttribute('data-chart', 'viz-a');
+            wrapper.append(chart);
+            root.append(wrapper);
+            await flushMicrotasks();
+            expect(observe).toHaveBeenCalledWith(chart);
+
+            intersect([{ target: chart, isIntersecting: true }]);
+            await flushMicrotasks();
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-a'] });
+
+            chart.setAttribute('data-chart', 'viz-b');
+            await flushMicrotasks();
+            intersect([{ target: chart, isIntersecting: true }]);
+            await flushMicrotasks();
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-b'] });
+
+            wrapper.remove();
+            await flushMicrotasks();
+            expect(unobserve).toHaveBeenCalledWith(chart);
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: [] });
+
+            const late = document.createElement('div');
+            late.setAttribute('data-chart', 'viz-c');
+            stop();
+            root.append(late);
+            await flushMicrotasks();
+            expect(observe).not.toHaveBeenCalledWith(late);
         });
 
         it('stops observing on destroy', async () => {

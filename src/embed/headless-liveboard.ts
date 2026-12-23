@@ -24,6 +24,19 @@ import { TsEmbed, V1Embed } from './ts-embed';
 const EMBED_COMPONENT_TYPE = 'HeadlessLiveboardEmbed';
 const VIZES_ON_HOST_SCREEN_PARAM = 'vizesOnHostScreen';
 const HIDDEN_CONTAINER_STYLE = 'position:absolute;width:0;height:0;overflow:hidden;border:0;';
+const DEFAULT_VIZ_ATTRIBUTE = 'data-ts-viz-id';
+const DEFAULT_VIZ_PRELOAD_MARGIN = '200px';
+
+/**
+ * Options for {@link HeadlessLiveboardEmbed.observeVizElements}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface ObserveVizElementsOptions {
+    /** Element to watch, with everything inside it. Defaults to `document.body`. */
+    root?: Element;
+    /** Attribute holding an element's visualization ID. Defaults to `data-ts-viz-id`. */
+    attribute?: string;
+}
 
 /**
  * Configuration for {@link HeadlessLiveboardEmbed}.
@@ -56,6 +69,18 @@ export interface HeadlessLiveboardViewConfig
      * element appended to `document.body`.
      */
     container?: HTMLElement;
+    /**
+     * Watch host elements that carry a visualization ID, from
+     * {@link HeadlessLiveboardEmbed.render} on, and load only the
+     * visualizations on screen. `true` watches `data-ts-viz-id` on the whole
+     * page. See {@link HeadlessLiveboardEmbed.observeVizElements}.
+     */
+    observeVizElements?: boolean | ObserveVizElementsOptions;
+    /**
+     * How far outside the viewport a visualization starts loading, as a CSS
+     * margin. Defaults to `200px`.
+     */
+    vizPreloadMargin?: string;
 }
 
 /**
@@ -95,17 +120,15 @@ const columnsKey = (payload: HeadlessVizDataPayload): string => (
  * ```js
  * import { HeadlessLiveboardEmbed, EmbedEvent } from '@thoughtspot/visual-embed-sdk';
  *
+ * // Host chart elements: <div data-ts-viz-id="<viz-id>"></div>
  * const headlessLiveboard = new HeadlessLiveboardEmbed({
  *     liveboardId: '<liveboard-id>',
+ *     observeVizElements: true,
  * });
  * headlessLiveboard.on(EmbedEvent.HeadlessVizData, ({ data }) => {
  *     drawChart(data.vizId, data.columns, data.queryData);
  * });
  * await headlessLiveboard.render();
- *
- * document.querySelectorAll('[data-viz-id]').forEach((element) => {
- *     headlessLiveboard.observeViz(element, element.dataset.vizId);
- * });
  *
  * await headlessLiveboard.filter([
  *     { columnName: 'Color', operator: 'IN', values: ['almond', 'black'] },
@@ -136,8 +159,14 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     private readonly visibleElements = new Set<Element>();
 
+    private readonly autoObserveOptions?: ObserveVizElementsOptions;
+
+    private readonly mutationObservers = new Set<MutationObserver>();
+
+    private isAppReady = false;
+
     constructor(viewConfig: HeadlessLiveboardViewConfig) {
-        const { container, ...config } = viewConfig;
+        const { container, observeVizElements, ...config } = viewConfig;
         const ownedContainer = container ? undefined : createHiddenContainer();
         super(container ?? ownedContainer, {
             ...config,
@@ -146,14 +175,21 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         });
         this.ownedContainer = ownedContainer;
         this.vizesOnHostScreen = viewConfig.vizIds ? new Set(viewConfig.vizIds) : null;
-        TsEmbed.prototype.on.call(
-            this,
-            EmbedEvent.HeadlessVizData,
-            this.cacheVizData,
-            { start: false },
-            true,
-        );
+        if (observeVizElements) {
+            this.autoObserveOptions = observeVizElements === true ? {} : observeVizElements;
+        }
+        this.registerInternalHandler(EmbedEvent.HeadlessVizData, this.cacheVizData);
+        this.registerInternalHandler(EmbedEvent.LiveboardRendered, this.onAppReady);
     }
+
+    private registerInternalHandler(eventType: EmbedEvent, callback: (payload: any) => void) {
+        TsEmbed.prototype.on.call(this, eventType, callback, { start: false }, true);
+    }
+
+    private onAppReady = () => {
+        this.isAppReady = true;
+        this.scheduleVizesFlush();
+    };
 
     private cacheVizData = (payload: { data: HeadlessVizDataPayload }) => {
         const vizData = payload?.data;
@@ -194,6 +230,9 @@ export class HeadlessLiveboardEmbed extends V1Embed {
      * Loads the Liveboard in the hidden frame.
      */
     public async render(): Promise<HeadlessLiveboardEmbed> {
+        if (this.autoObserveOptions) {
+            this.observeVizElements(this.autoObserveOptions);
+        }
         await super.render();
         await this.renderV1Embed(this.getIFrameSrc());
         return this;
@@ -201,8 +240,9 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     /**
      * Sets the visualizations the host page shows. Only these load and
-     * reload; calls made in the same task are sent as one update, and an
-     * unchanged set is not sent.
+     * reload; calls made in the same task are sent as one update, an
+     * unchanged set is not sent, and a set made before the Liveboard has
+     * rendered is sent once it has.
      * @param vizIds IDs of the visualizations on the host screen.
      */
     public setVizesOnHostScreen(vizIds: string[]): Promise<void> {
@@ -218,7 +258,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         return Promise.resolve().then(async () => {
             this.flushScheduled = false;
             const key = this.vizesOnHostScreenKey();
-            if (key === this.sentVizesOnHostScreen || !this.isRendered) {
+            if (key === this.sentVizesOnHostScreen || !this.isRendered || !this.isAppReady) {
                 return;
             }
             this.sentVizesOnHostScreen = key;
@@ -238,11 +278,99 @@ export class HeadlessLiveboardEmbed extends V1Embed {
      */
     public observeViz(element: Element, vizId: string): () => void {
         if (!this.intersectionObserver) {
-            this.intersectionObserver = new IntersectionObserver(this.onIntersection);
+            this.intersectionObserver = new IntersectionObserver(this.onIntersection, {
+                rootMargin: this.viewConfig.vizPreloadMargin ?? DEFAULT_VIZ_PRELOAD_MARGIN,
+            });
         }
         this.observedElements.set(element, vizId);
         this.intersectionObserver.observe(element);
         return () => this.unobserveViz(element);
+    }
+
+    /**
+     * Watches every element inside `root` that carries a visualization ID
+     * attribute, including elements added, removed or retagged later, and
+     * loads only the visualizations whose elements are on screen.
+     *
+     * Elements already on screen are found straight away, so the first load
+     * fetches only them. If no tagged element exists yet, what loads first
+     * is left as configured by `vizIds`.
+     * @param options The element to watch and the attribute to read.
+     * @returns A function that stops watching.
+     * @example
+     * ```js
+     * // <div data-ts-viz-id="viz-1"></div>
+     * const stop = headlessLiveboard.observeVizElements();
+     * ```
+     */
+    public observeVizElements(options: ObserveVizElementsOptions = {}): () => void {
+        const root = options.root ?? document.body;
+        const attribute = options.attribute ?? DEFAULT_VIZ_ATTRIBUTE;
+        const selector = `[${attribute}]`;
+        const watched = new Set<Element>();
+
+        const tagged = (node: Node): Element[] => {
+            if (!(node instanceof Element)) {
+                return [];
+            }
+            const found = [...node.querySelectorAll(selector)];
+            return node.matches(selector) ? [node, ...found] : found;
+        };
+        const watch = (element: Element) => {
+            const vizId = element.getAttribute(attribute);
+            if (!vizId) {
+                return;
+            }
+            watched.add(element);
+            this.observeViz(element, vizId);
+        };
+        const forget = (element: Element) => {
+            if (watched.delete(element)) {
+                this.unobserveViz(element);
+            }
+        };
+
+        const initial = tagged(root);
+        initial.forEach(watch);
+        const onScreen = initial.filter((element) => this.isNearViewport(element));
+        if (initial.length) {
+            onScreen.forEach((element) => this.visibleElements.add(element));
+            this.syncObservedVizes();
+        }
+
+        const mutationObserver = new MutationObserver((records) => {
+            records.forEach((record) => {
+                if (record.type === 'attributes') {
+                    forget(record.target as Element);
+                    watch(record.target as Element);
+                    return;
+                }
+                record.removedNodes.forEach((node) => tagged(node).forEach(forget));
+                record.addedNodes.forEach((node) => tagged(node).forEach(watch));
+            });
+        });
+        mutationObserver.observe(root, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [attribute],
+        });
+        this.mutationObservers.add(mutationObserver);
+
+        return () => {
+            mutationObserver.disconnect();
+            this.mutationObservers.delete(mutationObserver);
+            [...watched].forEach(forget);
+        };
+    }
+
+    private isNearViewport(element: Element): boolean {
+        const margin = parseFloat(this.viewConfig.vizPreloadMargin ?? DEFAULT_VIZ_PRELOAD_MARGIN) || 0;
+        const rect = element.getBoundingClientRect();
+        return rect.bottom >= -margin
+            && rect.right >= -margin
+            && rect.top <= window.innerHeight + margin
+            && rect.left <= window.innerWidth + margin;
     }
 
     /**
@@ -375,6 +503,8 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     public destroy(): void {
         super.destroy();
         this.intersectionObserver?.disconnect();
+        this.mutationObservers.forEach((observer) => observer.disconnect());
+        this.mutationObservers.clear();
         this.observedElements.clear();
         this.visibleElements.clear();
         this.latestVizData.clear();
