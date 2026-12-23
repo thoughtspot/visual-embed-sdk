@@ -40,6 +40,7 @@ import {
     setAttributes,
     getCustomisations,
     getRuntimeFilters,
+    mergeRuntimeFilters,
     getDOMNode,
     getFilterQuery,
     getQueryParamString,
@@ -737,7 +738,10 @@ export class TsEmbed {
             customisations: getCustomisations(this.embedConfig, this.viewConfig),
             authToken,
             runtimeFilterParams: this.viewConfig.excludeRuntimeFiltersfromURL
-                ? getRuntimeFilters(this.viewConfig.runtimeFilters)
+                ? getRuntimeFilters(mergeRuntimeFilters(
+                    this.viewConfig.runtimeFilters,
+                    this.hostEventClient.getRuntimeFilters(),
+                ))
                 : null,
             runtimeParameterParams: this.viewConfig.excludeRuntimeParametersfromURL
                 ? getRuntimeParameters(this.viewConfig.runtimeParameters || [])

@@ -2,6 +2,7 @@ import {
     getQueryParamString,
     deserializeParam,
     getFilterQuery,
+    mergeRuntimeFilters,
     getCssDimension,
     getEncodedQueryParamsString,
     appendToUrlHash,
@@ -115,6 +116,22 @@ describe('unit test for utils', () => {
         expect(getFilterQuery(filters)).toBe(
             'col1=foo&op1=EQ&val1=42&col2=bar&op2=BW_INC&val2=1&val2=10&col3=baz&op3=CONTAINS&val3=abc',
         );
+    });
+    test('mergeRuntimeFilters replaces filters by column and keeps the others', () => {
+        const region = { columnName: 'region', operator: RuntimeFilterOp.EQ, values: ['west'] };
+        const stateLow = { columnName: 'state', operator: RuntimeFilterOp.GE, values: ['A'] };
+        const stateHigh = { columnName: 'state', operator: RuntimeFilterOp.LE, values: ['M'] };
+        const california = { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['CA'] };
+        const item = { columnName: 'item', operator: RuntimeFilterOp.IN, values: ['a', 'b'] };
+
+        // A set column keeps its place; all its filters are replaced.
+        expect(mergeRuntimeFilters([stateLow, region, stateHigh], [california, item]))
+            .toEqual([california, region, item]);
+        expect(mergeRuntimeFilters(undefined, [california])).toEqual([california]);
+        const current = [region];
+        expect(mergeRuntimeFilters(current, [])).toBe(current);
+        expect(mergeRuntimeFilters(undefined, [])).toBeUndefined();
+        expect(mergeRuntimeFilters(current, {} as any)).toBe(current);
     });
     test('getParameterOverride', () => {
         expect(getRuntimeParameters([])).toBe(null);

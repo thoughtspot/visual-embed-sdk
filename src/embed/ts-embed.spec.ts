@@ -5423,6 +5423,48 @@ describe('Unit test case for ts embed', () => {
         });
     });
 
+    describe('Runtime filters after the online reload', () => {
+        beforeAll(() => {
+            init({ thoughtSpotHost: 'tshost', authType: AuthType.None });
+        });
+
+        beforeEach(() => {
+            document.body.innerHTML = getDocumentBody();
+        });
+
+        test('should send UpdateRuntimeFilters filters again in APP_INIT after the online reload', async () => {
+            jest.spyOn(baseInstance, 'getAuthPromise').mockResolvedValueOnce(true);
+            mockProcessTrigger.mockResolvedValue({ success: true });
+            mockMessageChannel();
+            const liveboardEmbed = new LiveboardEmbed(getRootEl(), {
+                ...defaultViewConfig,
+                liveboardId: pinboardId,
+                runtimeFilters: [{ columnName: 'region', operator: RuntimeFilterOp.EQ, values: ['west'] }],
+            });
+            await liveboardEmbed.render();
+
+            await liveboardEmbed.trigger(HostEvent.UpdateRuntimeFilters, [
+                { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['California'] },
+            ]);
+            await liveboardEmbed.trigger(HostEvent.UpdateRuntimeFilters, [
+                { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['Texas'] },
+            ]);
+            window.dispatchEvent(new Event('online'));
+            await waitFor(() => mockProcessTrigger.mock.calls.some(
+                ([iFrame, messageType]) => iFrame === getIFrameEl() && messageType === HostEvent.Reload,
+            ));
+
+            const mockPort: any = { postMessage: jest.fn() };
+            postMessageToParent(getIFrameEl().contentWindow, { type: EmbedEvent.APP_INIT, data: {} }, mockPort);
+            await waitFor(() => mockPort.postMessage.mock.calls.length > 0);
+            expect(mockPort.postMessage.mock.calls[0][0].data.runtimeFilterParams).toBe(
+                'col1=region&op1=EQ&val1=west&col2=state&op2=EQ&val2=Texas',
+            );
+            liveboardEmbed.destroy();
+            mockProcessTrigger.mockReset();
+        });
+    });
+
     describe('When destroyed', () => {
         it('should remove the iframe', async () => {
             const appEmbed = new AppEmbed(getRootEl(), {

@@ -1,5 +1,5 @@
 import { getIFrameEl, getRootEl } from '../../test/test-utils';
-import { AuthType, HostEvent } from '../../types';
+import { AuthType, HostEvent, RuntimeFilterOp } from '../../types';
 import { processTrigger } from '../../utils/processTrigger';
 import * as EmbedConfigService from '../embedConfig';
 import {
@@ -373,6 +373,45 @@ describe('HostEventClient', () => {
                 payload,
                 context,
             );
+        });
+
+        it('should dispatch UpdateRuntimeFilters over the legacy channel and keep the filters', async () => {
+            const { client, mockIframe } = createHostEventClient();
+            const california = { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['CA'] };
+            const texas = { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['TX'] };
+            const region = { columnName: 'region', operator: RuntimeFilterOp.EQ, values: ['west'] };
+            mockProcessTrigger
+                .mockResolvedValueOnce({ success: true })
+                .mockResolvedValueOnce({ success: true });
+
+            expect(client.getRuntimeFilters()).toBeUndefined();
+            await client.triggerHostEvent(HostEvent.UpdateRuntimeFilters, [california, region]);
+            const result = await client.triggerHostEvent(HostEvent.UpdateRuntimeFilters, [texas]);
+
+            expect(mockProcessTrigger).toHaveBeenLastCalledWith(
+                mockIframe,
+                HostEvent.UpdateRuntimeFilters,
+                mockThoughtSpotHost,
+                [texas],
+                undefined,
+            );
+            expect(result).toEqual({ success: true });
+            expect(client.getRuntimeFilters()).toEqual([texas, region]);
+        });
+
+        it('should not keep UpdateRuntimeFilters filters that ThoughtSpot rejects', async () => {
+            const { client } = createHostEventClient();
+            const region = { columnName: 'region', operator: RuntimeFilterOp.EQ, values: ['west'] };
+            const california = { columnName: 'state', operator: RuntimeFilterOp.EQ, values: ['CA'] };
+            mockProcessTrigger
+                .mockResolvedValueOnce({ success: true })
+                .mockRejectedValueOnce('This event is not allowed in this context.');
+
+            await client.triggerHostEvent(HostEvent.UpdateRuntimeFilters, [region]);
+            await expect(client.triggerHostEvent(HostEvent.UpdateRuntimeFilters, [california]))
+                .rejects.toBe('This event is not allowed in this context.');
+
+            expect(client.getRuntimeFilters()).toEqual([region]);
         });
 
         it('should route GetGroups through passthrough and return data', async () => {
