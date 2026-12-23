@@ -5040,6 +5040,41 @@ export enum EmbedEvent {
      * ```
      */
     TileError = 'TileError',
+    /**
+     * Emitted by `HeadlessLiveboardEmbed` when a visualization's data is
+     * ready: on first load, and again after a filter, parameter or drill
+     * change. The data is in the Chart SDK `QueryData` shape, so a host chart
+     * can draw it directly.
+     *
+     * Payload: {@link HeadlessVizDataPayload}.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * headlessLiveboard.on(EmbedEvent.HeadlessVizData, ({ data }) => {
+     *     drawChart(data.vizId, data.columns, data.queryData);
+     * });
+     * ```
+     */
+    HeadlessVizData = 'HeadlessVizData',
+    /**
+     * Emitted by `HeadlessLiveboardEmbed` as soon as a filter or parameter
+     * change affects visualizations, before their new data arrives. Use it to
+     * show those charts as loading.
+     *
+     * Payload: {@link VizesImpactedPayload}.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * headlessLiveboard.on(EmbedEvent.VizesImpacted, ({ data }) => {
+     *     data.vizIds.forEach((vizId) => showLoading(vizId));
+     * });
+     * ```
+     */
+    VizesImpacted = 'VizesImpacted',
 }
 
 /**
@@ -8049,6 +8084,60 @@ export enum HostEvent {
      * ```
      */
     UpdateDataAppName = 'UpdateDataAppName',
+    /**
+     * Tells a `HeadlessLiveboardEmbed` which visualizations the host page is
+     * showing. Only these load and reload; the others wait until they are
+     * shown. `HeadlessLiveboardEmbed.observeViz` sends this for you.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - `vizIds`: IDs of the visualizations on the host screen.
+     * @example
+     * ```js
+     * headlessLiveboard.trigger(HostEvent.SetVizesOnHostScreen, {
+     *     vizIds: ['viz-1', 'viz-2'],
+     * });
+     * ```
+     */
+    SetVizesOnHostScreen = 'SetVizesOnHostScreen',
+    /**
+     * Gets the columns a visualization of a `HeadlessLiveboardEmbed` can be
+     * drilled into.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - `vizId`: ID of the visualization.
+     * @example
+     * ```js
+     * const { columns } = await headlessLiveboard.trigger(
+     *     HostEvent.GetHeadlessDrillColumns,
+     *     { vizId: 'viz-1' },
+     * );
+     * ```
+     */
+    GetHeadlessDrillColumns = 'GetHeadlessDrillColumns',
+    /**
+     * Drills down a visualization of a `HeadlessLiveboardEmbed` from the
+     * points a Chart SDK chart reports, into one column. The new data arrives
+     * as {@link EmbedEvent.HeadlessVizData}.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `vizId`: ID of the visualization.
+     * - `clickedPoint`: the point clicked, as `{ tuple: [{ columnId, value }] }`.
+     * - `selectedPoints`: other selected points, in the same shape.
+     * - `columnGuid`: ID of the column to drill into.
+     * @example
+     * ```js
+     * headlessLiveboard.trigger(HostEvent.HeadlessDrilldown, {
+     *     vizId: 'viz-1',
+     *     clickedPoint: { tuple: [{ columnId: 'color-col', value: 'almond' }] },
+     *     columnGuid: 'ship-mode-col',
+     * });
+     * ```
+     */
+    HeadlessDrilldown = 'HeadlessDrilldown',
 }
 
 /**

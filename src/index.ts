@@ -29,6 +29,11 @@ import {
     reloadIframe,
 } from './embed/base';
 import { PinboardEmbed, LiveboardViewConfig, LiveboardEmbed } from './embed/liveboard';
+import {
+    HeadlessLiveboardEmbed,
+    HeadlessLiveboardViewConfig,
+    HeadlessDrillDownOptions,
+} from './embed/headless-liveboard';
 import { SearchEmbed, SearchViewConfig } from './embed/search';
 import { SearchBarEmbed, SearchBarViewConfig } from './embed/search-bar';
 import { SpotterAgentEmbed, SpotterAgentEmbedViewConfig, BodylessConversation, BodylessConversationViewConfig} from './embed/bodyless-conversation';
@@ -258,6 +263,9 @@ export {
     SearchBarEmbed,
     PinboardEmbed,
     LiveboardEmbed,
+    HeadlessLiveboardEmbed,
+    HeadlessLiveboardViewConfig,
+    HeadlessDrillDownOptions,
     AppEmbed,
     DataAppEmbed,
     DataAppEmbedViewConfig,

@@ -513,6 +513,47 @@ export interface DataAppTileErrorPayload extends DataAppTilePayload {
     connectors: DataAppTileSource[];
 }
 
+/**
+ * One column of a headless visualization.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessVizColumn {
+    id: string;
+    name?: string;
+    /** `ATTRIBUTE` or `MEASURE`. */
+    type?: string;
+    dataType?: string;
+}
+
+/**
+ * {@link EmbedEvent.HeadlessVizData}: a visualization's data, in the Chart
+ * SDK `QueryData` shape.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessVizDataPayload extends EmbedEventPayloadBase {
+    liveboardId?: string;
+    vizId: string;
+    name?: string;
+    vizType: 'CHART' | 'TABLE' | 'HEADLINE';
+    /** ThoughtSpot chart type, for example `COLUMN` or `LINE`. */
+    chartType?: string;
+    columns: HeadlessVizColumn[];
+    /** Chart SDK `QueryData[]`. */
+    queryData: unknown[];
+    /** Chart SDK `ChartModel`, when the visualization is a chart. */
+    chartModel?: unknown;
+}
+
+/**
+ * {@link EmbedEvent.VizesImpacted}: visualizations whose data is about to
+ * change.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface VizesImpactedPayload extends EmbedEventPayloadBase {
+    liveboardId?: string;
+    vizIds: string[];
+}
+
 // ============================================================================
 // The map — every typed embed event, grouped by domain.
 // ============================================================================
@@ -623,6 +664,10 @@ export interface EmbedEventDataExtension {
     [EmbedEvent.TileClick]: DataAppTilePayload;
     [EmbedEvent.TileLoad]: DataAppTilePayload;
     [EmbedEvent.TileError]: DataAppTileErrorPayload;
+
+    // --- Headless Liveboard ---
+    [EmbedEvent.HeadlessVizData]: HeadlessVizDataPayload;
+    [EmbedEvent.VizesImpacted]: VizesImpactedPayload;
 }
 
 // ============================================================================
