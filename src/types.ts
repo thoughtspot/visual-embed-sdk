@@ -11018,8 +11018,6 @@ export enum Action {
      * view instead.
      *
      * A `visibleActions` list must include this action to show the view.
-     * Disabling the view with `disabledActions` requires ThoughtSpot Cloud
-     * 27.3.0.cl or later.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
