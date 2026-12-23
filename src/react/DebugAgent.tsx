@@ -1046,29 +1046,41 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
             // cluster credentials from the session and the agent can run code
             // against their ThoughtSpot instance. Signed out, use the public
             // route.
-            const authToken = readStoredToken();
-            const response = await fetch(
-                `${agentApiUrl}/agent/embed-assistant${authToken ? '/authed' : ''}`,
-                {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            const requestBody = JSON.stringify({
+                agentType: 'visual-embed-sdk',
+                messages: historyRef.current,
+                // The server reads the EmbedX session as
+                // `embedx.sessionId`; only send it when paired, so the
+                // field stays optional.
+                ...(activeSessionId ? { embedx: { sessionId: activeSessionId } } : {}),
+                browserContext: {
+                    url: window.location.href,
+                    viewport: { width: window.innerWidth, height: window.innerHeight },
                 },
-                signal: abort.signal,
-                body: JSON.stringify({
-                    agentType: 'visual-embed-sdk',
-                    messages: historyRef.current,
-                    // The server reads the EmbedX session as
-                    // `embedx.sessionId`; only send it when paired, so the
-                    // field stays optional.
-                    ...(activeSessionId ? { embedx: { sessionId: activeSessionId } } : {}),
-                    browserContext: {
-                        url: window.location.href,
-                        viewport: { width: window.innerWidth, height: window.innerHeight },
-                    },
-                }),
             });
+            const sendTurn = (token: string | null) =>
+                fetch(`${agentApiUrl}/agent/embed-assistant${token ? '/authed' : ''}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    },
+                    signal: abort.signal,
+                    body: requestBody,
+                });
+
+            let response = await sendTurn(readStoredToken());
+            // A 401 from the authed route means the stored token expired or was
+            // revoked between the whoami check and now. Drop the stale token,
+            // flip the panel to signed-out, and retry once on the public route
+            // so the turn still answers (docs/browser) instead of hard-failing.
+            // The sign-in view then offers to re-authenticate for cluster
+            // access.
+            if (response.status === 401) {
+                clearStoredToken();
+                setAuthed(false);
+                response = await sendTurn(null);
+            }
             if (!response.ok || !response.body) {
                 throw new Error(`Agent request failed: ${response.status} ${response.statusText}`);
             }
