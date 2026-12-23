@@ -243,7 +243,7 @@ export function stripParams(url: URL, params: string[]): void {
  *   Falls back to the conversational-answer route when empty, so a host app
  *   replaying a chat need only supply the conversation identifier.
  */
-export function buildAnswerHash(sourceHash: string, resolved: Partial<AnswerSessionParams>): string {
+export function buildAnswerHash(sourceHash: string, resolved: Record<string, string | undefined>): string {
     const withoutHash = (sourceHash || '').replace('#', '');
     const [route, existingQuery] = withoutHash.split('?');
     const params = new URLSearchParams(existingQuery || '');

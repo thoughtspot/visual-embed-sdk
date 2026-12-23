@@ -447,20 +447,20 @@ class AutoFrameRenderer extends TsEmbed {
         if (mergedHideActions.length) {
             mergedQueryParams[Param.HideActions] = mergedHideActions;
         }
-        // The app needs the answer's ids to save an edit. A replayed answer has
-        // none on its source URL, and ThoughtSpot releases before 27.3 read
-        // them only before the hash.
-        if (convId) {
-            const param = resolved?.rebuiltFrom ? Param.TsmcpRebuiltConvId : Param.TsmcpConvId;
-            mergedQueryParams[param] = convId;
-        }
-        if (messageId) {
-            mergedQueryParams[Param.TsmcpMessageId] = messageId;
-        }
+        // The app needs the answer's ids to save an edit. ThoughtSpot releases
+        // before 27.3 read them only before the hash, later ones only after it.
+        const convIdParam = resolved?.rebuiltFrom
+            ? Param.TsmcpRebuiltConvId
+            : Param.TsmcpConvId;
+        const answerIds: Record<string, string> = {
+            ...(convId && { [convIdParam]: convId }),
+            ...(messageId && { [Param.TsmcpMessageId]: messageId }),
+        };
+        Object.assign(mergedQueryParams, answerIds);
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
-        const hash = resolved
-            ? buildAnswerHash(sourceURL.hash, resolved.params)
+        const hash = resolved || convId
+            ? buildAnswerHash(sourceURL.hash, { ...answerIds, ...resolved?.params })
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;

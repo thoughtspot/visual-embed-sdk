@@ -1552,7 +1552,11 @@ describe('startAutoMCPFrameRenderer', () => {
                 const { embed, answer } = await renderAnswer(1);
 
                 expect(answer).toEqual({
-                    sessionId: 'second', genNo: '4', acSessionId: 'second-ac', acGenNo: '2',
+                    sessionId: 'second',
+                    genNo: '4',
+                    acSessionId: 'second-ac',
+                    acGenNo: '2',
+                    tsmcpConvId: SESSION_ID,
                 });
                 expect(embed.get(Param.TsmcpConvId)).toBe(SESSION_ID);
                 // Only a conversation answer has a message; with one, the app
@@ -1591,7 +1595,11 @@ describe('startAutoMCPFrameRenderer', () => {
                 const { embed, answer } = await renderAnswer(1);
 
                 expect(answer).toEqual({
-                    sessionId: 'reminted', genNo: '1', acSessionId: 'reminted-ac', acGenNo: '1',
+                    sessionId: 'reminted',
+                    genNo: '1',
+                    acSessionId: 'reminted-ac',
+                    acGenNo: '1',
+                    tsmcpRebuiltConvId: SESSION_ID,
                 });
                 expect(fetchedUrls()).toContain(
                     `http://${thoughtSpotHost}/agents/v1/sessions/${SESSION_ID}`
@@ -1788,6 +1796,11 @@ describe('startAutoMCPFrameRenderer', () => {
                 expect(renderedSrc).toContain('sessionId=old-s');
                 expect(frame.dataset.tsStaleAnswer).toBeUndefined();
                 expectAppParams(renderedSrc);
+                // Its URL has the ids only before the hash; ThoughtSpot 27.3
+                // and later read them after it
+                const { hash } = new URL(renderedSrc);
+                expect(hash).toContain('tsmcpConvId=conv-1');
+                expect(hash).toContain('tsmcpMessageId=msg-1');
             });
 
             test('takes over a frame with its params only after the hash', async () => {
@@ -2186,6 +2199,8 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
                 sessionId: 's1',
                 genNo: '5',
+                tsmcpConvId: 'conv-1',
+                tsmcpMessageId: 'msg-1',
             });
         });
 
@@ -2215,6 +2230,8 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
                 sessionId: 's1',
                 genNo: '5',
+                tsmcpConvId: 'conv-1',
+                tsmcpMessageId: 'msg-1',
                 acSessionId: 'ac1',
                 acGenNo: '3',
             });
