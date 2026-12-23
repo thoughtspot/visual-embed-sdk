@@ -119,8 +119,7 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  *
  * If regenerating or resolving an answer fails, the frame is replaced with a
  * short text notice instead of an embed; set `unresolvedAnswerNoticeText` to
- * change it. An answer less than 7 hours old is rendered from the session in
- * its URL instead.
+ * change it.
  *
  * Until the embed is ready, each frame shows a loading placeholder, unless it
  * already has a `srcdoc` of its own; set `loadingPlaceholderHtml` to change it.

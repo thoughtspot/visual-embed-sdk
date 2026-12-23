@@ -147,12 +147,13 @@ describe('resolveAnswerSession', () => {
         test.each([
             ['an edited answer', () => response(conversation(2))],
             ['an answer that cannot be checked', FAILED],
-        ])('uses the session in the URL when %s fails to load', async (_label, read) => {
+        ])('fails when %s does not load, instead of hiding an edit', async (_label, read) => {
             fetchMock
                 .mockResolvedValueOnce(read())
                 .mockResolvedValueOnce(FAILED());
 
-            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
+            await expect(resolveAnswerSession(HOST, recentSpotter3))
+                .rejects.toThrow('Answer load for msg/1 failed: 500');
         });
 
         test('answers of one conversation share the edit check', async () => {
