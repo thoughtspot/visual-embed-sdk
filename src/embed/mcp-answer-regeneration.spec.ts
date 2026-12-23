@@ -94,7 +94,7 @@ describe('resolveAnswerSession', () => {
         fetchMock.mockReset();
     });
 
-    describe('expired Spotter 3 answer', () => {
+    describe('expired conversation answer', () => {
         test('loads the answer again through its message', async () => {
             fetchMock.mockResolvedValueOnce(response(LOAD_BODY));
 
@@ -128,7 +128,7 @@ describe('resolveAnswerSession', () => {
         });
     });
 
-    describe('recent Spotter 3 answer', () => {
+    describe('recent conversation answer', () => {
         test('loads the latest version when the message has more than one', async () => {
             fetchMock
                 .mockResolvedValueOnce(response(conversation(2)))
@@ -189,7 +189,7 @@ describe('resolveAnswerSession', () => {
         });
     });
 
-    describe('recent SpotterX answer', () => {
+    describe('recent agent answer', () => {
         test('uses the session its latest edit was saved with, without a remint', async () => {
             fetchMock.mockResolvedValueOnce(response(agentSession(EDITED_ARTIFACT)));
 
@@ -212,7 +212,7 @@ describe('resolveAnswerSession', () => {
         });
     });
 
-    describe('expired SpotterX answer', () => {
+    describe('expired agent answer', () => {
         test('reads the recipe named after the original session, then remints it', async () => {
             fetchMock
                 .mockResolvedValueOnce(response(agentSession({ version: 1 })))
@@ -297,9 +297,9 @@ describe('resolveAnswerSession', () => {
     });
 
     test.each([
-        ['a Spotter 3 load', expiredSpotter3, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
+        ['a conversation load', expiredSpotter3, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
         [
-            'a SpotterX remint',
+            'an agent remint',
             expiredSpotterX,
             [
                 response(agentSession({ version: 1 })),

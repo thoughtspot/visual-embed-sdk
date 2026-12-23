@@ -23,8 +23,8 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
 
 /**
  * Base path of the agents gateway, proxied by the cluster's nginx as the
- * `base-agent` upstream. SpotterX keeps its sessions, and each answer's recipe
- * as a session artifact, there.
+ * `base-agent` upstream. Agent sessions, and each answer's recipe
+ * as a session artifact, are kept there.
  *
  * Requests to it set no `credentials`: the gateway allows any origin with a
  * wildcard, which browsers refuse for a request that includes credentials.
@@ -44,7 +44,7 @@ interface ConversationNode {
     children?: ConversationNode[];
 }
 
-/** The fields read from a SpotterX answer's artifact; any may be missing */
+/** The fields read from an agent answer's artifact; any may be missing */
 interface AnswerArtifact {
     version?: number;
     ref?: {
@@ -78,7 +78,7 @@ export type ResolvableAnswerSource = Extract<
     { kind: 'replay' | 'spotter3' | 'spotterx' }
 >;
 
-/** A SpotterX answer at one of its versions */
+/** An agent answer at one of its versions */
 interface SpotterXAnswer {
     session: AnswerSessionFields;
     recipeName: string;
@@ -87,11 +87,11 @@ interface SpotterXAnswer {
 /**
  * Finds the session that shows an answer with the user's latest edit:
  *
- * 1. An edited answer is shown as edited. A Spotter 3 one is loaded again from
- *    its message. A SpotterX one already has a session, saved with the edit.
+ * 1. An edited answer is shown as edited. A conversation answer is loaded again from
+ *    its message. An agent answer already has a session, saved with the edit.
  * 2. An answer that was not edited is shown from the session in its URL.
  * 3. An expired answer, edited or not, is re-run against current data:
- *    Spotter 3 from its message, SpotterX from its stored recipe.
+ *    from its message, or from its stored recipe.
  *
  * A `replay` is always loaded again, after looking up its message by the
  * answer's position in the conversation.
@@ -181,7 +181,7 @@ function toCompleteSession(
 }
 
 /**
- * Whether a Spotter 3 answer was edited: each edit is saved as one more
+ * Whether a conversation answer was edited: each edit is saved as one more
  * version of its message. `false` when the conversation cannot be read.
  */
 async function isMessageEdited(
@@ -204,7 +204,7 @@ async function isMessageEdited(
 }
 
 /**
- * The latest edit of a SpotterX answer, or `undefined` when it has none or the
+ * The latest edit of an agent answer, or `undefined` when it has none or the
  * session cannot be read.
  *
  * The session keeps each answer as an artifact, named after the session params
@@ -237,7 +237,7 @@ async function findSpotterXEdit(
     };
 }
 
-/** The name SpotterX stores an answer's recipe under */
+/** The name an agent answer's recipe is stored under */
 function getRecipeName(sessionId: string, genNo: string | number): string {
     return `${RECIPE_PREFIX}${sessionId}-${genNo}-json`;
 }
@@ -289,7 +289,7 @@ function readForEdits(url: string): Promise<any> {
  * `POST {conv}/message/{id}/load/public`.
  *
  * @param answerId - The message holding the answer: an answer id from the
- *   conversation's message list, or a Spotter 3 message id.
+ *   conversation's message list, or the message id in its URL.
  */
 async function loadConversationAnswer(
     host: string,
@@ -313,7 +313,7 @@ async function loadConversationAnswer(
 }
 
 /**
- * Rebuilds a SpotterX answer from its stored recipe:
+ * Rebuilds an agent answer from its stored recipe:
  *
  * 1. `GET /agents/v1/sessions/{conv}/artifacts/{recipeName}` reads the recipe.
  * 2. `POST /conversation/v2/answer/remint` turns it into a new answer.
@@ -347,7 +347,7 @@ async function remintSpotterXAnswer(
 }
 
 /**
- * Reads a SpotterX recipe artifact as the JSON text to post for a remint. The
+ * Reads an agent recipe artifact as the JSON text to post for a remint. The
  * agents gateway returns either the recipe itself, or a JSON envelope whose
  * `data_b64` (or `data`) holds it base64-encoded.
  */
