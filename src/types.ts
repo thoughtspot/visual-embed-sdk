@@ -689,7 +689,7 @@ export interface EmbedConfig {
      * Where the `<DebugAgent />` panel sends chat turns. By default (or with
      * `backend: 'embed-ai'`) they go to Spotter Code's embed-assistant at
      * {@link debugAgentEndpoint}. With `backend: 'base-agent'` they go to an
-     * agent on ThoughtSpot's base agent service (`spotter_operator` unless
+     * agent on ThoughtSpot's base agent service (`spottercode` unless
      * `agentId` says otherwise), reached through the cluster at
      * `{thoughtSpotHost}/agents`, or directly at `serviceUrl` (a local agents
      * proxy in development). The base agent signs in with the embed's own

@@ -9,7 +9,7 @@ import { BaseAgentClient } from './base-agent-client';
 
 /**
  * Whether turns go to an agent on ThoughtSpot's base agent service
- * (`debugAgent.backend: 'base-agent'`, the `spotter_operator` agent by default)
+ * (`debugAgent.backend: 'base-agent'`, the `spottercode` agent by default)
  * instead of Spotter Code's embed-assistant. The base agent authenticates with
  * the embed's own ThoughtSpot session, so the panel needs no sign-in of its own;
  * the extension relay and the picker still use `debugAgentEndpoint`.
@@ -170,7 +170,11 @@ const TOOL_LABELS: Record<string, { running: string; done: string }> = {
  */
 function baseToolName(toolName: string): string {
     const parts = toolName.split('__');
-    return parts[parts.length - 1] || toolName;
+    const name = parts[parts.length - 1] || toolName;
+    // The base agent prefixes an MCP server's name with one underscore
+    // (`spottercode_browser_get-console-messages`); MCP tool names use hyphens.
+    const adk = /_([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(name);
+    return adk ? adk[1] : name;
 }
 
 function toolLabel(toolName: string, phase: 'running' | 'done'): string {
@@ -1113,7 +1117,7 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
             if (usesBaseAgent()) {
                 // The base agent keeps the conversation server-side, so only
                 // the new message is sent. Its sessions are created as
-                // object_type "embedx", which mounts spotter_operator's
+                // object_type "embedx", which mounts spottercode's
                 // browser tools; the extension session names the browser.
                 baseAgentRef.current ??= new BaseAgentClient();
                 const stream = baseAgentRef.current.query(

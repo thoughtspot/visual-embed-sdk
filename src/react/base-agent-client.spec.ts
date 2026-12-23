@@ -71,7 +71,7 @@ describe('EventTranslator', () => {
         const t = new EventTranslator();
         const [event] = t.translate(env({
             id: '1',
-            author: 'spotter_operator',
+            author: 'spottercode',
             error_code: 'RateLimitError',
             error_message: "Error code: 429 - {'error': {'message': 'Rate limit exceeded. Used up 0/10000 in 60s.'}}",
         }));
@@ -130,15 +130,18 @@ describe('BaseAgentClient', () => {
         expect(events).toEqual([{ type: 'text', content: 'hi' }, { type: 'text', content: 'hi' }]);
         const urls = fetchMock.mock.calls.map(([u]) => u);
         expect(urls.filter((u: string) => u.endsWith('/sessions'))).toEqual([
-            'https://ts.example.com/agents/v1/agents/spotter_operator/sessions',
+            'https://ts.example.com/agents/v1/agents/spottercode/sessions',
         ]);
-        // object_type "embedx" is what mounts spotter_operator's browser tools.
+        // object_type "embedx" is what mounts spottercode's browser tools.
         const [, sessionInit] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/sessions'))!;
         expect(JSON.parse(sessionInit.body)).toEqual({
-            saved: false, object_type: 'embedx', labels: { surface: 'embedx' },
+            saved: false,
+            object_type: 'embedx',
+            labels: { surface: 'embedx' },
+            settings_override: { enable_disambiguation_tool: false },
         });
         const [queryUrl, init] = fetchMock.mock.calls.find(([u]) => String(u).includes('/query'))!;
-        expect(queryUrl).toBe('https://ts.example.com/agents/v1/agents/spotter_operator/sessions/s1/query?alt=sse');
+        expect(queryUrl).toBe('https://ts.example.com/agents/v1/agents/spottercode/sessions/s1/query?alt=sse');
         expect(init.headers.Authorization).toBe('Bearer tok');
         expect(init.credentials).toBe('include');
         const body = JSON.parse(init.body);
@@ -189,7 +192,7 @@ describe('BaseAgentClient', () => {
 
         await (new BaseAgentClient() as any).ensureSession();
         const [url, init] = fetchMock.mock.calls[0];
-        expect(url).toBe('http://localhost:8010/v1/agents/spotter_operator/sessions');
+        expect(url).toBe('http://localhost:8010/v1/agents/spottercode/sessions');
         expect(init.credentials).toBe('omit');
         expect(init.headers['x-thoughtspot-fuid']).toBe('local.0.embedx-dev');
         expect(init.headers.Authorization).toBe('Bearer trusted');

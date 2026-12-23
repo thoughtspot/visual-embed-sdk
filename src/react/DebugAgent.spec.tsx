@@ -1020,10 +1020,10 @@ describe('DebugAgent with the base agent backend', () => {
         jest.restoreAllMocks();
     });
 
-    it('sends the turn to spotter_operator in an embedx session, with no Spotter Code sign-in', async () => {
+    it('sends the turn to spottercode in an embedx session, with no Spotter Code sign-in', async () => {
         const chunks = [
-            envelope({ id: 'e1', content: { parts: [{ function_call: { id: 'c1', name: 'get-console-messages', args: {} } }] } }),
-            envelope({ id: 'e2', content: { parts: [{ function_response: { id: 'c1', name: 'get-console-messages' } }] } }),
+            envelope({ id: 'e1', content: { parts: [{ function_call: { id: 'c1', name: 'spottercode_browser_get-console-messages', args: {} } }] } }),
+            envelope({ id: 'e2', content: { parts: [{ function_response: { id: 'c1', name: 'spottercode_browser_get-console-messages' } }] } }),
             envelope({ id: 'e3', content: { parts: [{ text: 'The embed logged a 401: the token expired.' }] } }),
         ];
         const fetchMock = jest.fn().mockImplementation((url: string) => {
@@ -1061,9 +1061,13 @@ describe('DebugAgent with the base agent backend', () => {
 
         const [, sessionInit] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/sessions'))!;
         expect(JSON.parse(sessionInit.body).object_type).toBe('embedx');
+        expect(JSON.parse(sessionInit.body).settings_override).toEqual({ enable_disambiguation_tool: false });
+        // The ADK prefix is stripped, so the step gets its proper label.
+        expect(screen.queryByText(/spottercode browser/i)).not.toBeInTheDocument();
         const [queryUrl, queryInit] = fetchMock.mock.calls.find(([u]) => String(u).includes('/query'))!;
-        expect(queryUrl).toBe('http://localhost:8010/v1/agents/spotter_operator/sessions/s1/query?alt=sse');
+        expect(queryUrl).toBe('http://localhost:8010/v1/agents/spottercode/sessions/s1/query?alt=sse');
         const body = JSON.parse(queryInit.body);
+        expect(body.context_delta.spottercode_surface).toBe('embedx');
         expect(body.extra_headers.map['x-ba-embedx-session-id']).toBe(EXTENSION_SESSION);
         expect(body.extra_headers.map['x-ba-ts-host']).toBe('https://ts.example.com');
         expect(queryInit.headers.Authorization).toBe('Bearer ts-token');

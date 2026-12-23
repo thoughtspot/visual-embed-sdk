@@ -19,9 +19,15 @@ import { AuthType } from '../types';
  * shape (`AgentStreamEvent`), so the panel's rendering does not depend on it.
  */
 
-export const DEFAULT_AGENT_ID = 'spotter_operator';
+export const DEFAULT_AGENT_ID = 'spottercode';
 
-/** The base agent session object type that mounts spotter_operator's browser tools. */
+/**
+ * The spottercode surface for the panel: adds the browser rules to its prompt
+ * (agents repo, docs/SPOTTERCODE.md).
+ */
+export const EMBEDX_SURFACE = 'embedx';
+
+/** The base agent session object type that mounts spottercode's browser tools. */
 export const EMBEDX_OBJECT_TYPE = 'embedx';
 
 /** Identity sent to a directly-called agents proxy (local dev). */
@@ -301,6 +307,9 @@ export class BaseAgentClient {
                 saved: false,
                 object_type: EMBEDX_OBJECT_TYPE,
                 labels: { surface: 'embedx' },
+                // The panel can't render the paused-question card yet, so the
+                // agent asks in its reply instead.
+                settings_override: { enable_disambiguation_tool: false },
             }),
         });
         if (!res.ok) {
@@ -335,18 +344,23 @@ export class BaseAgentClient {
                     input: { parts: [{ text_part: { text } }] },
                     extra_headers: {
                         map: {
-                            // spotter_operator's main.yml sends this to Spotter
+                            // spottercode's main.yml sends this to Spotter
                             // Code as x-ts-host. The proxy's x-ba-origin would
                             // be the embedding app's origin, not the cluster.
                             'x-ba-ts-host': this.host,
                             'x-ba-ts-session-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
                             // The EmbedX extension session the agent's browser
-                            // tools read. spotter_operator forwards it to
+                            // tools read. spottercode forwards it to
                             // Spotter Code as x-embedx-session-id.
                             ...(opts.debugSessionId ? { 'x-ba-embedx-session-id': opts.debugSessionId } : {}),
                         },
                     },
-                    context_delta: { 'temp:_request_started_at': new Date().toISOString() },
+                    context_delta: {
+                        'temp:_request_started_at': new Date().toISOString(),
+                        // Sent on every query, as spottercode's surfaces
+                        // expect.
+                        spottercode_surface: EMBEDX_SURFACE,
+                    },
                 }),
             });
             if (!res.ok || !res.body) {
