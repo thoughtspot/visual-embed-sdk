@@ -404,6 +404,8 @@ export interface ComponentOverridesConfig {
  * if a trusted authentication server is used.
  * @group Authentication / Init
  */
+
+
 export interface EmbedConfig {
     /**
      * The ThoughtSpot cluster hostname or IP address.
@@ -644,6 +646,44 @@ export interface EmbedConfig {
      * @version SDK: 1.26.2 | ThoughtSpot: *
      */
     suppressErrorAlerts?: boolean;
+
+    /**
+     * Renders an on-page debugging panel (`<DebugAgent />` from
+     * `@thoughtspot/visual-embed-sdk/react`) that lets developers inspect and
+     * live-edit styles on the host page's DOM — the embed container, its
+     * parent elements, and any other element on the page. Intended for
+     * development and troubleshooting; the panel never reads or modifies
+     * anything inside the ThoughtSpot iframe, since that content is
+     * cross-origin and outside the host page's reach.
+     * @default false
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     * })
+     * ```
+     */
+    enableDebugAgent?: boolean;
+
+    /**
+     * Base URL of the EmbedX agent backend the `<DebugAgent />` panel talks to
+     * (the embed-assistant service that also hosts the browser-extension
+     * relay), e.g. `http://localhost:8000`, or a dev-server path that proxies
+     * to it. Only used when {@link enableDebugAgent} is set. Omitted, the panel
+     * uses its own default (same origin, or `http://localhost:8000` in dev).
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     *   debugAgentEndpoint: 'http://localhost:8000',
+     * })
+     * ```
+     */
+    debugAgentEndpoint?: string;
 
     /**
      * Suppress or show specific types of logs in the console output.
