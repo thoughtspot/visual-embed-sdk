@@ -76,6 +76,19 @@ export interface SpotterSidebarViewConfig {
      */
     enablePastConversationsSidebar?: boolean;
     /**
+     * Opts the embed in to Spotter schedules: the Schedules row in the
+     * sidebar, the schedules page it opens, and scheduling a conversation
+     * from the chat. Off by default, so an embed that sends nothing keeps
+     * today's navigation — hosts opt in to new navigation rather than
+     * discover it and have to hide it.
+     *
+     * The cluster must also have the schedules feature enabled; this flag
+     * only decides whether an embed host exposes it.
+     * @default false
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    enableSchedules?: boolean;
+    /**
      * Custom title text for the sidebar header.
      * Defaults to translated "Spotter" text.
      * @version SDK: 1.47.0 | ThoughtSpot: 26.4.0.cl
@@ -302,7 +315,8 @@ export interface StarterPreviewDataCategory {
 /**
  * Content configuration for the Spotter starter prompts.
  * Keys are fixed: `quick` (Basic Search), `research` (Deep Analysis),
- * `previewData` (Data Literacy) and `liveboard` (Liveboard chat panel).
+ * `previewData` (Data Literacy), `liveboard` (Liveboard chat panel) and
+ * `dataApp` (App chat panel).
  *
  * Note: this controls the Spotter chat interface only. The starter prompts on
  * the Liveboard SpotterViz surface are configured separately through
@@ -331,6 +345,11 @@ export interface StarterPromptsConfig {
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.10.0.cl
      */
     liveboard?: StarterPromptQuestion[];
+    /**
+     * Starter prompts for the Spotter chat panel in an App. Up to 4 are shown.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     */
+    dataApp?: StarterPromptQuestion[];
 }
 
 /**
@@ -387,7 +406,10 @@ export interface SpotterChatViewConfig {
      * `visibleActions` using `Action.QuickSearchPill`,
      * `Action.DeepAnalysisPill` and `Action.DataLiteracyPill`.
      *
-     * Supported embed types: `SpotterEmbed`, `LiveboardEmbed`, `AppEmbed`
+     * `DataAppEmbed` supports it from ThoughtSpot Cloud 27.2.0.cl, for the
+     * App's Spotter panel. See `DataAppEmbedViewConfig.spotterChatConfig`.
+     *
+     * Supported embed types: `SpotterEmbed`, `LiveboardEmbed`, `AppEmbed`, `DataAppEmbed`
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.10.0.cl
      * @example
      * ```js
@@ -427,6 +449,23 @@ export interface SpotterChatViewConfig {
      * ```
      */
     openSpotterOnLiveboardByDefault?: boolean;
+    /**
+     * Allows users to open a page from the Spotter chat.
+     *
+     * Supported embed types: `LiveboardEmbed`, `AppEmbed`
+     * @version SDK: 1.55.1 | ThoughtSpot Cloud: 27.2.0.cl
+     * @default false
+     * @example
+     * ```js
+     * const embed = new LiveboardEmbed('#tsEmbed', {
+     *    liveboardId: 'liveboard-id',
+     *    spotterChatConfig: {
+     *        openPageViaSpotter: true,
+     *    },
+     * })
+     * ```
+     */
+    openPageViaSpotter?: boolean;
     /**
      * Hides the Spotter avatar in the chat header.
      *
@@ -650,14 +689,14 @@ export interface SpotterEmbedViewConfig extends Omit<BaseViewConfig, 'primaryAct
     /**
      * Configuration for Spotter usage limits.
      *
-     * Supported embed types: `SpotterEmbed`, `AppEmbed`
+     * Supported embed types: `SpotterEmbed`, `AppEmbed`, `LiveboardEmbed`
      * @version SDK: 1.53.0 | ThoughtSpot Cloud: 26.11.0.cl
      * @example
      * ```js
      * const embed = new SpotterEmbed('#tsEmbed', {
      *    ... //other embed view config
      *    spotterUsageLimitConfig: {
-     *        enabled: true,
+     *        isEnabled: true,
      *    },
      * })
      * ```
@@ -890,6 +929,9 @@ export interface SpotterEmbedViewConfig extends Omit<BaseViewConfig, 'primaryAct
      *        enablePastConversationsSidebar: true,
      *        spotterSidebarTitle: 'My Conversations',
      *        spotterSidebarDefaultExpanded: true,
+     *        // Opt in to Spotter schedules (sidebar row, schedules page,
+     *        // scheduling from chat)
+     *        enableSchedules: true,
      *    },
      * })
      * ```
