@@ -404,6 +404,8 @@ export interface ComponentOverridesConfig {
  * if a trusted authentication server is used.
  * @group Authentication / Init
  */
+
+
 export interface EmbedConfig {
     /**
      * The ThoughtSpot cluster hostname or IP address.
@@ -644,6 +646,75 @@ export interface EmbedConfig {
      * @version SDK: 1.26.2 | ThoughtSpot: *
      */
     suppressErrorAlerts?: boolean;
+
+    /**
+     * Renders an on-page debugging panel (`<DebugAgent />` from
+     * `@thoughtspot/visual-embed-sdk/react`) that lets developers inspect and
+     * live-edit styles on the host page's DOM — the embed container, its
+     * parent elements, and any other element on the page. Intended for
+     * development and troubleshooting; the panel never reads or modifies
+     * anything inside the ThoughtSpot iframe, since that content is
+     * cross-origin and outside the host page's reach.
+     * @default false
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     * })
+     * ```
+     */
+    enableDebugAgent?: boolean;
+
+    /**
+     * Base URL of the EmbedX agent backend the `<DebugAgent />` panel talks to
+     * (the embed-assistant service that also hosts the browser-extension
+     * relay), e.g. `http://localhost:8000`, or a dev-server path that proxies
+     * to it. Only used when {@link enableDebugAgent} is set. Omitted, the panel
+     * uses its own default (same origin, or `http://localhost:8000` in dev).
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     *   debugAgentEndpoint: 'http://localhost:8000',
+     * })
+     * ```
+     */
+    debugAgentEndpoint?: string;
+
+    /**
+     * Where the `<DebugAgent />` panel sends chat turns. By default (or with
+     * `backend: 'embed-ai'`) they go to Spotter Code's embed-assistant at
+     * {@link debugAgentEndpoint}. With `backend: 'base-agent'` they go to an
+     * agent on ThoughtSpot's base agent service (`spottercode` unless
+     * `agentId` says otherwise), reached through the cluster at
+     * `{thoughtSpotHost}/agents`, or directly at `serviceUrl` (a local agents
+     * proxy in development). The base agent signs in with the embed's own
+     * ThoughtSpot session, and reads the developer's browser through the
+     * EmbedX extension relay at {@link debugAgentEndpoint}.
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     *   debugAgentEndpoint: 'http://localhost:8787',
+     *   debugAgent: { backend: 'base-agent', serviceUrl: 'http://localhost:8010' },
+     * })
+     * ```
+     */
+    debugAgent?: {
+        backend?: 'embed-ai' | 'base-agent';
+        /** Agent id, key or directory name on the base agent service. */
+        agentId?: string;
+        /** Agents proxy base URL to call directly, skipping the cluster. */
+        serviceUrl?: string;
+        /** Identity sent to a directly-called agents proxy. */
+        fuid?: string;
+    };
 
     /**
      * Suppress or show specific types of logs in the console output.

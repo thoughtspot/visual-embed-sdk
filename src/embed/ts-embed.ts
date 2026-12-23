@@ -91,6 +91,10 @@ import {
 import { getProvidedInitConfig, sanitizeProvidedConfig } from '../utils/providedConfig';
 import { reportHostEvent } from '../utils/hostEventTelemetry';
 import { processEventData, processAuthFailure } from '../utils/processData';
+import {
+    emit as emitDebugEvent, embedIdOf, recordSdkCall, describeElement,
+} from '../debug/bus';
+import { redactText, redactValue, shapeOf } from '../debug/redact';
 import { version } from '../utils/sdk-version';
 import {
     getAuthPromise,
@@ -398,7 +402,11 @@ export class TsEmbed {
             excludeRuntimeParametersfromURL: true,
             ...viewConfig,
         };
+        // Handlers the SDK registers for itself are not part of the
+        // customer's integration, so diagnostics skip them.
+        this.isRegisteringInternalHandlers = true;
         this.registerAppInit();
+        this.isRegisteringInternalHandlers = false;
         uploadMixpanelEvent(
             MIXPANEL_EVENT.VISUAL_SDK_EMBED_CREATE,
             summarizeRuntimeDataForTelemetry(viewConfig),
@@ -1505,6 +1513,7 @@ export class TsEmbed {
         data: any,
         eventPort?: MessagePort | void,
     ): void {
+        this.recordEmbedEventForDiagnostics(eventType, data);
         if (this.shouldSkipEvent(eventType, data)) return;
         const eventHandlers = this.eventHandlerMap.get(eventType) || [];
         const allHandlers = this.eventHandlerMap.get(EmbedEvent.ALL) || [];
@@ -1577,6 +1586,13 @@ export class TsEmbed {
         uploadMixpanelEvent(`${MIXPANEL_EVENT.VISUAL_SDK_ON}-${messageType}`, {
             isRegisteredBySDK,
         });
+        if (!isRegisteredBySDK && !this.isRegisteringInternalHandlers) {
+            recordSdkCall('embed.on', {
+                embedId: embedIdOf(this),
+                event: messageType,
+                afterRender: !!this.isRendered,
+            });
+        }
         if (this.isRendered) {
             logger.warn('Please register event handlers before calling render');
         }
@@ -1754,6 +1770,19 @@ export class TsEmbed {
             context,
             embedComponentType: this.viewConfig?.embedComponentType,
         });
+        // Diagnostics only — best-effort. Describing a hostile payload (e.g. a
+        // throwing getter) must never break the trigger it is recording.
+        try {
+            recordSdkCall('embed.trigger', {
+                embedId: embedIdOf(this),
+                hostEvent: messageType,
+                payloadShape: shapeOf(data),
+                isRendered: !!this.isRendered,
+                hasIframe: !!this.iFrame,
+            });
+        } catch {
+            // ignore: telemetry failure is not a trigger failure
+        }
 
         if (!this.isRendered) {
             this.handleError({
@@ -1846,6 +1875,7 @@ export class TsEmbed {
             embedComponentType: this.viewConfig.embedComponentType,
             ...summarizeCustomizationsForTelemetry(this.embedConfig, this.viewConfig),
         });
+        this.recordRenderForDiagnostics();
         if (!getIsInitCalled()) {
             logger.error(ERROR_MESSAGE.RENDER_CALLED_BEFORE_INIT);
         }
@@ -1858,6 +1888,72 @@ export class TsEmbed {
     public getIframeSrc(): string {
         return '';
     }
+
+    /**
+     * Records a render call with the container's state at that moment, for
+     * full page diagnostics. Never throws.
+     */
+    private recordRenderForDiagnostics(): void {
+        try {
+            const host = this.hostElement;
+            // Cheap layout reads only: no getComputedStyle on the render path.
+            const rect = host?.getBoundingClientRect?.();
+            recordSdkCall('embed.render', {
+                embedId: embedIdOf(this),
+                embedType: this.viewConfig.embedComponentType || this.constructor.name,
+                renderCount: (this.debugRenderCount += 1),
+                initCalled: getIsInitCalled(),
+                viewConfig: redactValue(this.viewConfig),
+                container: host ? {
+                    element: describeElement(host),
+                    inDocument: document.contains(host),
+                    width: rect ? Math.round(rect.width) : null,
+                    height: rect ? Math.round(rect.height) : null,
+                    // False when the element or an ancestor is display:none.
+                    rendersBox: host.getClientRects().length > 0,
+                } : null,
+            });
+        } catch (e) {
+            // Diagnostics must never affect rendering.
+        }
+    }
+
+    /**
+     * Records an embed event for full page diagnostics. Hooked here rather
+     * than on the message listener so SDK-generated events (Init, Load,
+     * Error) are included. The app's "<event> Subscribed" handshakes are
+     * high-volume and not useful for diagnosis, so they are skipped.
+     * @param eventType
+     * @param data
+     */
+    private recordEmbedEventForDiagnostics(eventType: EmbedEvent, data: any): void {
+        try {
+            if (!eventType || (typeof eventType === 'string' && / Subscribed$/.test(eventType))) return;
+            const payload: Record<string, unknown> = { embedId: embedIdOf(this), event: eventType };
+            if (eventType === EmbedEvent.Error) {
+                // Error payloads describe the failure, not customer data, so
+                // keep their (redacted) details for diagnosis.
+                const details = data?.data ?? data ?? {};
+                payload.errorType = details.errorType;
+                payload.code = details.code;
+                payload.message = typeof details.message === 'string'
+                    ? redactText(details.message).slice(0, 500)
+                    : undefined;
+            }
+            // Computed only if a consented session serialises the event.
+            Object.defineProperty(payload, 'payloadShape', {
+                enumerable: true,
+                get: () => shapeOf(data?.data ?? data),
+            });
+            emitDebugEvent('embed', 'embed.event', eventType === EmbedEvent.Error ? 'error' : 'info', payload);
+        } catch (e) {
+            // Diagnostics must never affect event handling.
+        }
+    }
+
+    private debugRenderCount = 0;
+
+    private isRegisteringInternalHandlers = false;
 
     protected handleRenderForPrerender() {
         return this.render();
@@ -1993,6 +2089,7 @@ export class TsEmbed {
      * @version SDK: 1.19.1 | ThoughtSpot: *
      */
     public destroy(): void {
+        recordSdkCall('embed.destroy', { embedId: embedIdOf(this), wasRendered: !!this.isRendered });
         try {
             this.removeFullscreenChangeHandler();
             if (this.isRendered && this.preRenderController.isConnected()) {
