@@ -1040,9 +1040,21 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
             // Live page access comes from the EmbedX Chrome extension, named
             // by its session id. The agent reads the host page and the embed
             // iframe through the extension relay.
-            const response = await fetch(`${agentApiUrl}/agent/embed-assistant`, {
+            //
+            // When signed in, send the turn to the authenticated agent route
+            // with the OAuth bearer: the server resolves the developer's
+            // cluster credentials from the session and the agent can run code
+            // against their ThoughtSpot instance. Signed out, use the public
+            // route.
+            const authToken = readStoredToken();
+            const response = await fetch(
+                `${agentApiUrl}/agent/embed-assistant${authToken ? '/authed' : ''}`,
+                {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+                },
                 signal: abort.signal,
                 body: JSON.stringify({
                     agentType: 'visual-embed-sdk',
