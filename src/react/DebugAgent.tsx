@@ -808,6 +808,43 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
         checkAuth();
     }, [open, checkAuth]);
 
+    // Claim ownership of the EmbedX session once the developer is signed in and
+    // paired. This binds the session (which the extension opened
+    // unauthenticated) to this developer on the server, so a leaked or guessed
+    // session id does not let anyone else read their browser. The session id
+    // alone is only an identifier; ownership is the authority. Best-effort: a
+    // failure just means the server keeps treating the session as unclaimed.
+    useEffect(() => {
+        if (authed !== true || !activeSessionId) return undefined;
+        const token = readStoredToken();
+        if (!token) return undefined;
+        let cancelled = false;
+        void (async () => {
+            try {
+                const res = await fetch(`${agentApiUrl}/extension/claim`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ sessionId: activeSessionId }),
+                });
+                // A 401 means the token lapsed between the whoami check and
+                // now; fall back to signed-out so the panel re-authenticates.
+                if (!cancelled && res.status === 401) {
+                    clearStoredToken();
+                    setAuthed(false);
+                }
+            } catch {
+                // Network failure: leave the session unclaimed; reads still
+                // work while RELAY_REQUIRE_OWNER is off.
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [authed, activeSessionId, agentApiUrl]);
+
     /**
      * Runs the full ThoughtSpot OAuth sign-in: opens the instance-URL + login
      * popup, waits for the callback to post back the authorization code, then
