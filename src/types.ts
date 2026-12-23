@@ -7567,8 +7567,8 @@ export enum Param {
      * Identifier of the answer's message within its conversation (see
      * {@link TsmcpConvId}). Present only on answers kept in a conversation. The renderer
      * loads the answer from this message when the user has edited it, or when
-     * its session has expired. An answer without it is kept in an agent session, which
-     * the renderer reads instead.
+     * its session has expired. An answer without it is kept in an agent session, and
+     * is regenerated from its stored recipe instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl

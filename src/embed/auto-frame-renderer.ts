@@ -70,7 +70,8 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
  * for answers kept in a conversation, {@link Param.TsmcpMessageId} to every `iframe_url`,
  * so a host app can store the URL and render it again later without changes.
- * If the user has edited the answer, the frame shows the latest edit. Once an
+ * If the user has edited an answer kept in a conversation, the frame shows the
+ * latest edit. Once an
  * answer is 7 hours old, the renderer regenerates it: the answer is re-run
  * against current data, and the frame gets the stale-data notice described in
  * `suppressStaleAnswerNotice`.
