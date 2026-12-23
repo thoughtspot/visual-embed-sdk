@@ -7696,6 +7696,14 @@ export enum Param {
      */
     TsmcpConvId = 'tsmcpConvId',
     /**
+     * As {@link Param.TsmcpConvId}, for an answer {@link AutoFrameRenderer}
+     * rebuilt after its session expired. A ThoughtSpot release that cannot
+     * save an edit to one does not know this param, and keeps Edit hidden.
+     * @hidden
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    TsmcpRebuiltConvId = 'tsmcpRebuiltConvId',
+    /**
      * Identifier of the answer's message within its conversation (see
      * {@link TsmcpConvId}). Present on Spotter 3 answers only. The renderer
      * loads the answer from this message when the user has edited it, or when

@@ -178,23 +178,25 @@ function toGenNo(value: unknown): string | null {
 /**
  * Validates answer session params for the embed route, or returns `null` when
  * any is missing or malformed.
+ *
+ * @param isAcOptional - Accept a session without agent-context state, as a
+ *   SpotQL answer has none. Its params are then empty, not missing:
+ *   ThoughtSpot releases up to 26.11 fail on a hash without `acGenNo`.
  */
-export function toAnswerSessionParams(fields: AnswerSessionFields): AnswerSessionParams | null {
+export function toAnswerSessionParams(
+    fields: AnswerSessionFields,
+    isAcOptional = false,
+): AnswerSessionParams | null {
     const genNo = toGenNo(fields.genNo);
     const acGenNo = toGenNo(fields.acGenNo);
-    if (
-        typeof fields.sessionId !== 'string' || !fields.sessionId
-        || typeof fields.acSessionId !== 'string' || !fields.acSessionId
-        || !genNo || !acGenNo
-    ) {
+    if (typeof fields.sessionId !== 'string' || !fields.sessionId || !genNo) {
         return null;
     }
-    return {
-        sessionId: fields.sessionId,
-        genNo,
-        acSessionId: fields.acSessionId,
-        acGenNo,
-    };
+    const session = { sessionId: fields.sessionId, genNo };
+    if (typeof fields.acSessionId === 'string' && fields.acSessionId && acGenNo) {
+        return { ...session, acSessionId: fields.acSessionId, acGenNo };
+    }
+    return isAcOptional ? { ...session, acSessionId: '', acGenNo: '' } : null;
 }
 
 /**
@@ -213,17 +215,22 @@ const SDK_ONLY_PARAMS: string[] = [
     Param.TsmcpAnswerIndex,
 ];
 
-/**
- * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) from a frame's URL,
- * before and after the hash, so they do not reach the ThoughtSpot application.
- * The other hash params keep their exact encoding.
- */
+/** Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) from a frame's URL */
 export function stripSdkOnlyParams(url: URL): void {
-    SDK_ONLY_PARAMS.forEach((key) => url.searchParams.delete(key));
+    stripParams(url, SDK_ONLY_PARAMS);
+}
+
+/**
+ * Removes params from a frame's URL, before and after the hash, so they do not
+ * reach the ThoughtSpot application. The other hash params keep their exact
+ * encoding.
+ */
+export function stripParams(url: URL, params: string[]): void {
+    params.forEach((key) => url.searchParams.delete(key));
     const [route, query] = url.hash.split('?');
     if (query) {
         const kept = query.split('&')
-            .filter((pair) => !SDK_ONLY_PARAMS.includes(pair.split('=')[0]));
+            .filter((pair) => !params.includes(pair.split('=')[0]));
         url.hash = kept.length ? `${route}?${kept.join('&')}` : route;
     }
 }

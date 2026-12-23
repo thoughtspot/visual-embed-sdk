@@ -247,6 +247,21 @@ describe('resolveAnswerSession', () => {
             expect(urls()[1]).toBe('/agents/v1/sessions/conv-1/artifacts/recipe-edit-s-6-json?category=ASSETS');
         });
 
+        test('gives an answer without agent-context state empty params, not missing ones', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(agentSession({ version: 1 })))
+                .mockResolvedValueOnce(response(RECIPE))
+                .mockResolvedValueOnce(response({ ...REMINT_BODY, ac_state: null }));
+
+            await expect(resolveAnswerSession(HOST, {
+                ...expiredSpotterX, original: { sessionId: 'old-s', genNo: '2' },
+            })).resolves.toMatchObject({
+                params: {
+                    sessionId: 'new-s', genNo: '1', acSessionId: '', acGenNo: '',
+                },
+            });
+        });
+
         test('remints the original recipe when the answer cannot be checked for edits', async () => {
             fetchMock
                 .mockResolvedValueOnce(FAILED())
