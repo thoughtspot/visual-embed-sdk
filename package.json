@@ -9,7 +9,8 @@
         "dist/**",
         "lib/**",
         "src/**",
-        "cjs/**"
+        "cjs/**",
+        "byods/**"
     ],
     "exports": {
         ".": {
@@ -27,6 +28,11 @@
             "require": "./cjs/src/contracts/index.js",
             "types": "./lib/src/contracts/index.d.ts"
         },
+        "./byods": {
+            "types": "./byods/index.d.ts",
+            "import": "./byods/index.mjs",
+            "require": "./byods/index.cjs"
+        },
         "./lib/src/react": {
             "import": "./lib/src/react/all-types-export.js",
             "require": "./cjs/src/react/all-types-export.js",
@@ -40,6 +46,9 @@
             ],
             "contracts": [
                 "./lib/src/contracts/index.d.ts"
+            ],
+            "byods": [
+                "./byods/index.d.ts"
             ]
         }
     },
