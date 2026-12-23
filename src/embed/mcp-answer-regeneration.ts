@@ -138,7 +138,8 @@ interface SpotterXAnswer {
  *
  * @param host - The ThoughtSpot host.
  * @returns The answer, or `undefined` to use the session in the URL.
- * @throws When the answer cannot be shown. The error says why.
+ * @throws When the answer cannot be loaded, even if the session in the URL is
+ *   still alive: that one may lack the user's edit. The error says why.
  */
 export async function resolveAnswerSession(
     host: string,
@@ -151,18 +152,9 @@ export async function resolveAnswerSession(
             ? resolveMessageAnswer(host, conversationId, answer)
             : resolveReplayedAgentAnswer(host, conversationId, answer);
     }
-    try {
-        return source.kind === 'spotter3'
-            ? await resolveSpotter3Answer(host, source)
-            : await resolveSpotterXAnswer(host, source);
-    } catch (e) {
-        if (source.expired) {
-            throw e;
-        }
-        // The session in the URL is still alive, so show that
-        logger.warn(`[AutoFrameRenderer] Could not load the latest answer; showing the original: ${e}`);
-        return undefined;
-    }
+    return source.kind === 'spotter3'
+        ? resolveSpotter3Answer(host, source)
+        : resolveSpotterXAnswer(host, source);
 }
 
 async function resolveMessageAnswer(
