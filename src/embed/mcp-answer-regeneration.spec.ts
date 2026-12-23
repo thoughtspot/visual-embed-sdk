@@ -82,7 +82,7 @@ describe('resolveAnswerSession', () => {
         test('loads the answer again through its message', async () => {
             fetchMock.mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
             const [url, init] = fetchMock.mock.calls[0];
@@ -118,7 +118,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(conversation(2)))
                 .mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
         });
@@ -139,7 +139,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(FAILED())
                 .mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
         });
@@ -179,7 +179,7 @@ describe('resolveAnswerSession', () => {
                 const resolved = resolveAnswerSession(HOST, recentSpotter3);
                 jest.advanceTimersByTime(10_000);
 
-                await expect(resolved).resolves.toEqual(NEW_SESSION);
+                await expect(resolved).resolves.toMatchObject({ params: NEW_SESSION });
             } finally {
                 jest.useRealTimers();
             }
@@ -192,7 +192,7 @@ describe('resolveAnswerSession', () => {
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toMatchObject({ params: NEW_SESSION });
 
             expect(fetchMock).toHaveBeenCalledTimes(2);
             const [recipeUrl, recipeInit] = fetchMock.mock.calls[0];
@@ -259,8 +259,10 @@ describe('resolveAnswerSession', () => {
     ) => {
         responses.forEach((r) => fetchMock.mockResolvedValueOnce(r));
 
-        await expect(resolveAnswerSession(HOST, source)).resolves.toEqual({
-            sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
+        await expect(resolveAnswerSession(HOST, source)).resolves.toMatchObject({
+            params: {
+                sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
+            },
         });
     });
 });
