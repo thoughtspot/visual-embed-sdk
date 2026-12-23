@@ -272,6 +272,12 @@ export class PreRenderController {
         setStyleProperties(this.wrapper, { pointerEvents: 'auto' });
     }
 
+    // Read from the shared wrapper: another instance may have shown or hidden
+    // it.
+    public isRevealed(): boolean {
+        return !!this.wrapper && this.wrapper.style.opacity !== '0';
+    }
+
     public conceal(): void {
         const { zIndex } = this.host.getConfig();
         // A hidden pre-render frame must add no scroll space to the host page.
@@ -338,6 +344,25 @@ export class PreRenderController {
         this.disconnectResizeObserver();
         this.wrapper?.remove();
         this.restoreContainerPosition();
+    }
+
+    /**
+     * Lets go of the current wrapper without removing it yet, so the app can
+     * clean up first. Its ids are cleared so a new pre-render with the same
+     * id builds a fresh one instead of connecting to it.
+     * @returns Removes the released wrapper.
+     */
+    public release(): () => void {
+        const { wrapper, child } = this;
+        wrapper?.removeAttribute('id');
+        child?.removeAttribute('id');
+        this.wrapperEl = undefined;
+        this.childEl = undefined;
+        this.disconnectResizeObserver();
+        return () => {
+            wrapper?.remove();
+            this.restoreContainerPosition();
+        };
     }
 
     public createWrapper(): HTMLDivElement {

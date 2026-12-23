@@ -880,6 +880,29 @@ describe('App embed tests', () => {
         });
     });
 
+    test('should include openPageViaSpotter in APP_INIT embedParams', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            spotterChatConfig: { openPageViaSpotter: true },
+        } as AppViewConfig);
+
+        mockMessageChannel();
+        appEmbed.render();
+
+        const mockPort: any = { postMessage: jest.fn() };
+        await executeAfterWait(() => {
+            postMessageToParent(
+                getIFrameEl().contentWindow,
+                { type: EmbedEvent.APP_INIT, data: {} },
+                mockPort,
+            );
+        });
+        await executeAfterWait(() => {
+            expect(mockPort.postMessage.mock.calls[0][0].data.embedParams.openPageViaSpotter)
+                .toBe(true);
+        });
+    });
+
     test('should include spotterUsageLimitConfig in APP_INIT embedParams', async () => {
         const appEmbed = new AppEmbed(getRootEl(), {
             ...defaultViewConfig,
@@ -1462,6 +1485,30 @@ describe('App embed tests', () => {
         appEmbed.render();
         await executeAfterWait(() => {
             expect(getIFrameSrc()).not.toContain('isPersonalizedViewsSharingEnabled');
+        });
+    });
+
+    test.each([true, false])('should set isLiveboardAdHocSharingEnabled to %s in url', async (isEnabled) => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+            isLiveboardAdHocSharingEnabled: isEnabled,
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expectUrlMatchesWithParams(
+                getIFrameSrc(),
+                `http://${thoughtSpotHost}/?embedApp=true&profileAndHelpInNavBarHidden=false&isLiveboardAdHocSharingEnabled=${isEnabled}${defaultParamsPost}#/home`,
+            );
+        });
+    });
+
+    test('should not set isLiveboardAdHocSharingEnabled in url when undefined', async () => {
+        const appEmbed = new AppEmbed(getRootEl(), {
+            ...defaultViewConfig,
+        } as AppViewConfig);
+        appEmbed.render();
+        await executeAfterWait(() => {
+            expect(getIFrameSrc()).not.toContain('isLiveboardAdHocSharingEnabled');
         });
     });
 
