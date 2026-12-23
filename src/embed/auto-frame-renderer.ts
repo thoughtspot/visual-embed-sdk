@@ -105,7 +105,7 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  *
  * An answer's session expires 8 hours after the answer is produced. The MCP
  * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
- * for Spotter 3 answers, {@link Param.TsmcpMessageId} to every `iframe_url`,
+ * for answers kept in a conversation, {@link Param.TsmcpMessageId} to every `iframe_url`,
  * so a host app can store the URL and render it again later without changes.
  * If the user has edited the answer, the frame shows the latest edit. Once an
  * answer is 7 hours old, the renderer regenerates it: the answer is re-run
