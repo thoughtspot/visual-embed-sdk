@@ -1001,3 +1001,105 @@ describe('DebugAgent', () => {
         expect(await screen.findByText(/Agent request failed: 500/)).toBeInTheDocument();
     });
 });
+
+describe('DebugAgent with the base agent backend', () => {
+    const EXTENSION_SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const envelope = (rawEvent: Record<string, unknown>) => `data: ${JSON.stringify({ result: { raw_event: rawEvent } })}\n\n`;
+
+    beforeEach(() => {
+        jest.spyOn(embedConfig, 'getEmbedConfig').mockReturnValue({
+            enableDebugAgent: true,
+            thoughtSpotHost: 'https://ts.example.com',
+            debugAgentEndpoint: 'http://localhost:8787',
+            debugAgent: { backend: 'base-agent', serviceUrl: 'http://localhost:8010' },
+        } as any);
+    });
+
+    afterEach(() => {
+        cleanup();
+        jest.restoreAllMocks();
+    });
+
+    it('sends the turn to spotter_operator in an embedx session, with no Spotter Code sign-in', async () => {
+        const chunks = [
+            envelope({ id: 'e1', content: { parts: [{ function_call: { id: 'c1', name: 'get-console-messages', args: {} } }] } }),
+            envelope({ id: 'e2', content: { parts: [{ function_response: { id: 'c1', name: 'get-console-messages' } }] } }),
+            envelope({ id: 'e3', content: { parts: [{ text: 'The embed logged a 401: the token expired.' }] } }),
+        ];
+        const fetchMock = jest.fn().mockImplementation((url: string) => {
+            if (url.endsWith('/auth/session/token')) {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ token: 'ts-token' }) });
+            }
+            if (url.endsWith('/sessions')) {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ session: { id: 's1' } }) });
+            }
+            let i = 0;
+            return Promise.resolve({
+                ok: true,
+                status: 200,
+                body: {
+                    getReader: () => ({
+                        read: () => Promise.resolve(i < chunks.length
+                            ? { done: false, value: new TextEncoder().encode(chunks[i++]) }
+                            : { done: true, value: undefined }),
+                    }),
+                },
+            });
+        });
+        global.fetch = fetchMock as any;
+
+        render(<DebugAgent extensionSessionId={EXTENSION_SESSION} />);
+        await openPanel();
+        await ask();
+
+        expect(await screen.findByText(/the token expired/)).toBeInTheDocument();
+        const urls = fetchMock.mock.calls.map(([u]) => String(u));
+        // No Spotter Code sign-in check or embed-assistant call.
+        expect(urls.some((u) => u.includes('/embedx/whoami'))).toBe(false);
+        expect(urls.some((u) => u.includes('/agent/embed-assistant'))).toBe(false);
+        expect(screen.queryByText(/Sign in/)).not.toBeInTheDocument();
+
+        const [, sessionInit] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/sessions'))!;
+        expect(JSON.parse(sessionInit.body).object_type).toBe('embedx');
+        const [queryUrl, queryInit] = fetchMock.mock.calls.find(([u]) => String(u).includes('/query'))!;
+        expect(queryUrl).toBe('http://localhost:8010/v1/agents/spotter_operator/sessions/s1/query?alt=sse');
+        const body = JSON.parse(queryInit.body);
+        expect(body.extra_headers.map['x-ba-embedx-session-id']).toBe(EXTENSION_SESSION);
+        expect(body.extra_headers.map['x-ba-ts-host']).toBe('https://ts.example.com');
+        expect(queryInit.headers.Authorization).toBe('Bearer ts-token');
+    });
+
+    it('shows an agent-side failure instead of going quiet', async () => {
+        const fetchMock = jest.fn().mockImplementation((url: string) => {
+            if (url.endsWith('/sessions')) {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ session: { id: 's1' } }) });
+            }
+            if (url.endsWith('/auth/session/token')) {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ token: 't' }) });
+            }
+            let sent = false;
+            return Promise.resolve({
+                ok: true,
+                body: {
+                    getReader: () => ({
+                        read: () => {
+                            if (sent) return Promise.resolve({ done: true, value: undefined });
+                            sent = true;
+                            return Promise.resolve({
+                                done: false,
+                                value: new TextEncoder().encode(envelope({ id: 'x', error_code: 'RateLimitError', error_message: '429' })),
+                            });
+                        },
+                    }),
+                },
+            });
+        });
+        global.fetch = fetchMock as any;
+
+        render(<DebugAgent />);
+        await openPanel();
+        await ask();
+
+        expect(await screen.findByText(/LLM rate limit/)).toBeInTheDocument();
+    });
+});

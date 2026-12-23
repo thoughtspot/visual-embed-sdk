@@ -5,6 +5,16 @@ import { getEmbedConfig } from '../embed/embedConfig';
 import {
     beginSignIn, completeSignIn, readStoredToken, clearStoredToken,
 } from './embedx-auth';
+import { BaseAgentClient } from './base-agent-client';
+
+/**
+ * Whether turns go to an agent on ThoughtSpot's base agent service
+ * (`debugAgent.backend: 'base-agent'`, the `spotter_operator` agent by default)
+ * instead of Spotter Code's embed-assistant. The base agent authenticates with
+ * the embed's own ThoughtSpot session, so the panel needs no sign-in of its own;
+ * the extension relay and the picker still use `debugAgentEndpoint`.
+ */
+const usesBaseAgent = (): boolean => getEmbedConfig()?.debugAgent?.backend === 'base-agent';
 
 /**
  * Floating chat-style debugging assistant, in the shape of a modern AI
@@ -700,7 +710,10 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
     const [open, setOpen] = useState(false);
     // Auth gate: the panel shows a sign-in screen (no chat) until the developer
     // has signed in to ThoughtSpot. `undefined` = not yet checked.
+    // With the base agent, the embed's ThoughtSpot session is the sign-in, so
+    // the gate stays open (`undefined`) and no Spotter Code sign-in is offered.
     const [authed, setAuthed] = useState<boolean | undefined>(undefined);
+    const baseAgentRef = useRef<BaseAgentClient | null>(null);
     const [items, setItems] = useState<TimelineItem[]>([]);
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
@@ -786,6 +799,7 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
      * not lock the developer out.
      */
     const checkAuth = useCallback(async () => {
+        if (usesBaseAgent()) return;
         const token = readStoredToken();
         try {
             const res = await fetch(`${agentApiUrl}/embedx/whoami`, {
@@ -1055,6 +1069,68 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
             // cluster credentials from the session and the agent can run code
             // against their ThoughtSpot instance. Signed out, use the public
             // route.
+            const applyEvent = (event: Record<string, unknown>) => {
+                if (event.type === 'text') {
+                    assistantText = event.replace
+                        ? (event.content as string)
+                        : assistantText + (event.content as string);
+                    setItems((prev) => {
+                        const next = [...prev];
+                        const idx = next.findIndex((it) => 'id' in it && it.id === assistantId);
+                        if (idx >= 0) {
+                            next[idx] = { id: assistantId, role: 'assistant', content: assistantText };
+                        } else {
+                            next.push({ id: assistantId, role: 'assistant', content: assistantText });
+                        }
+                        return next;
+                    });
+                } else if (event.type === 'tool-start') {
+                    const toolName = event.toolName as string;
+                    const stepId = (event.toolCallId as string) || nextId();
+                    upsertStep(stepId, () => ({
+                        id: stepId,
+                        toolName,
+                        label: toolLabel(toolName, 'running'),
+                        status: 'running',
+                        args: summarizeArgs(event.input),
+                        startedAt: Date.now(),
+                    }));
+                } else if (event.type === 'tool-result') {
+                    const toolName = event.toolName as string;
+                    const stepId = event.toolCallId as string;
+                    upsertStep(stepId, (prevStep) => ({
+                        id: stepId,
+                        toolName: prevStep?.toolName ?? toolName,
+                        label: toolLabel(prevStep?.toolName ?? toolName, 'done'),
+                        status: 'done',
+                        args: prevStep?.args,
+                        startedAt: prevStep?.startedAt ?? Date.now(),
+                        durationMs: Date.now() - (prevStep?.startedAt ?? Date.now()),
+                    }));
+                }
+            };
+
+            if (usesBaseAgent()) {
+                // The base agent keeps the conversation server-side, so only
+                // the new message is sent. Its sessions are created as
+                // object_type "embedx", which mounts spotter_operator's
+                // browser tools; the extension session names the browser.
+                baseAgentRef.current ??= new BaseAgentClient();
+                const stream = baseAgentRef.current.query(
+                    contextPreamble + text,
+                    abort.signal,
+                    { debugSessionId: activeSessionId },
+                );
+                for await (const event of stream) {
+                    if (event.type === 'error') throw new Error(event.message);
+                    applyEvent(event);
+                }
+                if (assistantText) {
+                    historyRef.current = [...historyRef.current, { role: 'assistant', content: assistantText }];
+                }
+                return;
+            }
+
             const requestBody = JSON.stringify({
                 agentType: 'visual-embed-sdk',
                 messages: historyRef.current,
@@ -1103,44 +1179,7 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
                 buffer += decoder.decode(value, { stream: true });
                 const { events, rest } = toSseEvents(buffer);
                 buffer = rest;
-                for (const event of events) {
-                    if (event.type === 'text') {
-                        assistantText += event.content as string;
-                        setItems((prev) => {
-                            const next = [...prev];
-                            const idx = next.findIndex((it) => 'id' in it && it.id === assistantId);
-                            if (idx >= 0) {
-                                next[idx] = { id: assistantId, role: 'assistant', content: assistantText };
-                            } else {
-                                next.push({ id: assistantId, role: 'assistant', content: assistantText });
-                            }
-                            return next;
-                        });
-                    } else if (event.type === 'tool-start') {
-                        const toolName = event.toolName as string;
-                        const stepId = (event.toolCallId as string) || nextId();
-                        upsertStep(stepId, () => ({
-                            id: stepId,
-                            toolName,
-                            label: toolLabel(toolName, 'running'),
-                            status: 'running',
-                            args: summarizeArgs(event.input),
-                            startedAt: Date.now(),
-                        }));
-                    } else if (event.type === 'tool-result') {
-                        const toolName = event.toolName as string;
-                        const stepId = event.toolCallId as string;
-                        upsertStep(stepId, (prevStep) => ({
-                            id: stepId,
-                            toolName: prevStep?.toolName ?? toolName,
-                            label: toolLabel(prevStep?.toolName ?? toolName, 'done'),
-                            status: 'done',
-                            args: prevStep?.args,
-                            startedAt: prevStep?.startedAt ?? Date.now(),
-                            durationMs: Date.now() - (prevStep?.startedAt ?? Date.now()),
-                        }));
-                    }
-                }
+                for (const event of events) applyEvent(event);
             }
             if (assistantText) {
                 historyRef.current = [...historyRef.current, { role: 'assistant', content: assistantText }];
@@ -1464,6 +1503,7 @@ export const DebugAgent: React.FC<DebugAgentProps> = ({
         abortRef.current = null;
         streamingIdRef.current = null;
         historyRef.current = [];
+        baseAgentRef.current?.reset();
         setItems([]);
         setInput('');
         setPicking(false);

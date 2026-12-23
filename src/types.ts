@@ -686,6 +686,37 @@ export interface EmbedConfig {
     debugAgentEndpoint?: string;
 
     /**
+     * Where the `<DebugAgent />` panel sends chat turns. By default (or with
+     * `backend: 'embed-ai'`) they go to Spotter Code's embed-assistant at
+     * {@link debugAgentEndpoint}. With `backend: 'base-agent'` they go to an
+     * agent on ThoughtSpot's base agent service (`spotter_operator` unless
+     * `agentId` says otherwise), reached through the cluster at
+     * `{thoughtSpotHost}/agents`, or directly at `serviceUrl` (a local agents
+     * proxy in development). The base agent signs in with the embed's own
+     * ThoughtSpot session, and reads the developer's browser through the
+     * EmbedX extension relay at {@link debugAgentEndpoint}.
+     * @version SDK: 1.53.0
+     * @example
+     * ```js
+     * init({
+     *   ...embedConfig,
+     *   enableDebugAgent: true,
+     *   debugAgentEndpoint: 'http://localhost:8787',
+     *   debugAgent: { backend: 'base-agent', serviceUrl: 'http://localhost:8010' },
+     * })
+     * ```
+     */
+    debugAgent?: {
+        backend?: 'embed-ai' | 'base-agent';
+        /** Agent id, key or directory name on the base agent service. */
+        agentId?: string;
+        /** Agents proxy base URL to call directly, skipping the cluster. */
+        serviceUrl?: string;
+        /** Identity sent to a directly-called agents proxy. */
+        fuid?: string;
+    };
+
+    /**
      * Suppress or show specific types of logs in the console output.
      * For example, `LogLevel.ERROR` shows only Visual Embed SDK and
      * ThoughtSpot application errors and suppresses
