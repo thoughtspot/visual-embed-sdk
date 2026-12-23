@@ -126,7 +126,6 @@ describe('resolveAnswerSession', () => {
         test.each([
             ['was not edited', () => response(conversation(1))],
             ['is not in the conversation', () => response({ nodes: null })],
-            ['cannot be checked for edits', FAILED],
         ])('uses the session in the URL when the answer %s', async (_label, read) => {
             fetchMock.mockResolvedValueOnce(read());
 
@@ -135,9 +134,22 @@ describe('resolveAnswerSession', () => {
             expect(fetchMock).toHaveBeenCalledTimes(1);
         });
 
-        test('uses the session in the URL when the edited answer fails to load', async () => {
+        test('loads the latest version when it cannot be checked for edits', async () => {
             fetchMock
-                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(FAILED())
+                .mockResolvedValueOnce(response(LOAD_BODY));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+
+            expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
+        });
+
+        test.each([
+            ['an edited answer', () => response(conversation(2))],
+            ['an answer that cannot be checked', FAILED],
+        ])('uses the session in the URL when %s fails to load', async (_label, read) => {
+            fetchMock
+                .mockResolvedValueOnce(read())
                 .mockResolvedValueOnce(FAILED());
 
             await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
@@ -162,11 +174,11 @@ describe('resolveAnswerSession', () => {
             try {
                 fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
                     init.signal.addEventListener('abort', () => reject(new Error('aborted')));
-                }));
+                })).mockResolvedValueOnce(response(LOAD_BODY));
                 const resolved = resolveAnswerSession(HOST, recentSpotter3);
                 jest.advanceTimersByTime(10_000);
 
-                await expect(resolved).resolves.toBeUndefined();
+                await expect(resolved).resolves.toEqual(NEW_SESSION);
             } finally {
                 jest.useRealTimers();
             }

@@ -97,7 +97,7 @@ export async function resolveAnswerSession(
             throw e;
         }
         // The session in the URL is still alive, so show that
-        logger.warn(`[AutoFrameRenderer] Could not load the edited answer; showing the original: ${e}`);
+        logger.warn(`[AutoFrameRenderer] Could not load the latest answer; showing the original: ${e}`);
         return undefined;
     }
 }
@@ -153,7 +153,8 @@ function toCompleteSession(
 
 /**
  * Whether a conversation answer was edited: each edit is saved as one more
- * version of its message. `false` when the conversation cannot be read.
+ * version of its message. `true` when the conversation cannot be read, as the
+ * answer may have been: loading it then gives the latest version either way.
  */
 async function isMessageEdited(
     host: string,
@@ -161,8 +162,11 @@ async function isMessageEdited(
     messageId: string,
 ): Promise<boolean> {
     const conversation = await readForEdits(conversationUrl(host, conversationId));
+    if (!conversation) {
+        return true;
+    }
     // Editing a question branches the conversation, so search the whole tree
-    const pending: ConversationNode[] = conversation?.nodes ? [conversation.nodes] : [];
+    const pending: ConversationNode[] = conversation.nodes ? [conversation.nodes] : [];
     while (pending.length) {
         const node = pending.pop();
         const message = node.messages?.find(({ id }) => id === messageId);
@@ -184,9 +188,7 @@ const editReads = new Map<string, Promise<any>>();
 /**
  * Reads the conversation that records an answer's edits.
  *
- * Never rejects: resolves to `null` when it cannot be read in time. The answer
- * then counts as not edited, because failing it would also hide the many
- * answers that never were.
+ * Never rejects: resolves to `null` when it cannot be read in time.
  */
 function readForEdits(url: string): Promise<any> {
     const inFlight = editReads.get(url);
