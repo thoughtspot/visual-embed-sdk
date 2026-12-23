@@ -1,7 +1,7 @@
 /**
- * Regenerates the session params of an MCP answer whose own have expired, or
- * that a host app replays from a stored chat, by re-running the answer on the
- * ThoughtSpot cluster. Used by `startAutoMCPFrameRenderer`.
+ * Finds the session that shows an MCP answer as it is now: the one in its URL,
+ * or a new one made by re-running the answer on the ThoughtSpot cluster. Used
+ * by `startAutoMCPFrameRenderer`.
  */
 import { tokenizedFetch } from '../tokenizedFetch';
 import { logger } from '../utils/logger';
@@ -23,10 +23,23 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
 
 /**
  * Base path of the agents gateway, proxied by the cluster's nginx as the
- * `base-agent` upstream. SpotterX stores each answer's recipe there as a
- * session artifact.
+ * `base-agent` upstream. Each agent answer's recipe is kept there as a session
+ * artifact.
+ *
+ * Requests to it set no `credentials`: the gateway allows any origin with a
+ * wildcard, which browsers refuse for a request that includes credentials.
+ * {@link tokenizedFetch} adds them when it has no token to send.
  */
-const AGENTS_SESSIONS_PATH = '/agents/v1/sessions';
+const AGENTS_PATH = '/agents/v1';
+
+/** How long to wait for the read that says whether an answer was edited */
+const EDIT_CHECK_TIMEOUT_MS = 10_000;
+
+/** The fields read from a conversation's message tree; any may be missing */
+interface ConversationNode {
+    messages?: { id?: string; versions?: unknown[] }[];
+    children?: ConversationNode[];
+}
 
 /** The fields read from a `load/public` response; any may be missing */
 interface LoadAnswerBody {
@@ -44,56 +57,157 @@ interface RemintBody {
     ac_state?: { transaction_id?: string; gen_no?: number } | null;
 }
 
-/** The sources that need their session params regenerated */
-export type RegeneratedAnswerSource = Extract<
+/** The sources whose session may not be the one in the URL */
+export type ResolvableAnswerSource = Extract<
     AnswerSource,
-    { kind: 'replay' | 'reload' | 'remint' }
+    { kind: 'replay' | 'spotter3' | 'spotterx' }
 >;
 
 /**
- * Regenerates an answer's session params by re-running it against current
- * data:
+ * Finds the session that shows an answer with the user's latest edit:
  *
- * - `reload` (Spotter 3): the answer's message is loaded again through the
- *   conversation service.
- * - `replay`: the same, after looking up the message by the answer's position
- *   in the conversation.
- * - `remint` (SpotterX): the answer's stored recipe is rebuilt into a new
- *   answer.
+ * 1. An edited conversation answer is loaded again from its message.
+ * 2. An answer that was not edited is shown from the session in its URL.
+ * 3. An expired answer, edited or not, is re-run against current data:
+ *    from its message, or from its stored recipe.
  *
- * When the response carries no agent-context state, the original
- * `acSessionId` and `acGenNo` are kept, as the Spotter app does. Only those
- * fall back: the original session itself has expired.
+ * A `replay` is always loaded again, after looking up its message by the
+ * answer's position in the conversation.
  *
  * @param host - The ThoughtSpot host.
- * @throws When the answer cannot be regenerated. The error says why.
+ * @returns The session params, or `undefined` to use the ones in the URL.
+ * @throws When the answer cannot be loaded, even if the session in the URL is
+ *   still alive: that one may lack the user's edit. The error says why.
  */
-export async function regenerateAnswerSession(
+export async function resolveAnswerSession(
     host: string,
-    source: RegeneratedAnswerSource,
-): Promise<AnswerSessionParams> {
-    let regenerated: AnswerSessionFields;
-    if (source.kind === 'remint') {
-        regenerated = await remintSpotterXAnswer(host, source.conversationId, source.original);
-    } else {
-        const answerId = source.kind === 'replay'
-            ? await findAnswerId(host, source.conversationId, source.answerIndex)
-            : source.messageId;
-        regenerated = await loadConversationAnswer(host, source.conversationId, answerId);
-    }
-
-    const original: AnswerSessionFields = source.kind === 'replay' ? {} : source.original;
-    const session = toAnswerSessionParams({
-        ...regenerated,
-        acSessionId: regenerated.acSessionId ?? original.acSessionId,
-        acGenNo: regenerated.acGenNo ?? original.acGenNo,
-    });
-    if (!session) {
-        throw new Error(
-            `Regenerating an answer of conversation ${source.conversationId} returned incomplete session state`,
+    source: ResolvableAnswerSource,
+): Promise<AnswerSessionParams | undefined> {
+    if (source.kind === 'replay') {
+        const answerId = await findAnswerId(host, source.conversationId, source.answerIndex);
+        return toCompleteSession(
+            await loadConversationAnswer(host, source.conversationId, answerId),
         );
     }
-    return session;
+    return source.kind === 'spotter3'
+        ? resolveSpotter3Answer(host, source)
+        : resolveSpotterXAnswer(host, source);
+}
+
+async function resolveSpotter3Answer(
+    host: string,
+    {
+        conversationId, messageId, expired, original,
+    }: Extract<AnswerSource, { kind: 'spotter3' }>,
+): Promise<AnswerSessionParams | undefined> {
+    // Loading gives the latest version, so an expired answer needs no check
+    if (!expired && !await isMessageEdited(host, conversationId, messageId)) {
+        return undefined;
+    }
+    return toCompleteSession(
+        await loadConversationAnswer(host, conversationId, messageId),
+        original,
+    );
+}
+
+async function resolveSpotterXAnswer(
+    host: string,
+    { conversationId, original }: Extract<AnswerSource, { kind: 'spotterx' }>,
+): Promise<AnswerSessionParams> {
+    const recipeName = `recipe-${original.sessionId}-${original.genNo}-json`;
+    return toCompleteSession(
+        await remintSpotterXAnswer(host, conversationId, recipeName),
+        original,
+    );
+}
+
+/**
+ * Checks that a session has all its params.
+ *
+ * When it carries no agent-context state, the `acSessionId` and `acGenNo` of
+ * `previous` are kept, as the Spotter app does. Only those fall back: the
+ * previous session itself may have expired.
+ */
+function toCompleteSession(
+    session: AnswerSessionFields,
+    previous: AnswerSessionFields = {},
+): AnswerSessionParams {
+    const complete = toAnswerSessionParams({
+        ...session,
+        acSessionId: session.acSessionId ?? previous.acSessionId,
+        acGenNo: session.acGenNo ?? previous.acGenNo,
+    });
+    if (!complete) {
+        throw new Error('The answer came back with incomplete session state');
+    }
+    return complete;
+}
+
+/**
+ * Whether a conversation answer was edited: each edit is saved as one more
+ * version of its message. `true` when the conversation cannot be read, as the
+ * answer may have been: loading it then gives the latest version either way.
+ */
+async function isMessageEdited(
+    host: string,
+    conversationId: string,
+    messageId: string,
+): Promise<boolean> {
+    const conversation = await readForEdits(conversationUrl(host, conversationId));
+    if (!conversation) {
+        return true;
+    }
+    // Editing a question branches the conversation, so search the whole tree
+    const pending: ConversationNode[] = conversation.nodes ? [conversation.nodes] : [];
+    while (pending.length) {
+        const node = pending.pop();
+        const message = node.messages?.find(({ id }) => id === messageId);
+        if (message) {
+            return message.versions?.length > 1;
+        }
+        pending.push(...(node.children ?? []));
+    }
+    return false;
+}
+
+/**
+ * In-flight reads of {@link readForEdits}, keyed by URL. A stored chat mounts
+ * all its frames at once; sharing the read makes it one call per conversation.
+ * The entry is dropped once the read settles, so a later frame reads again.
+ */
+const editReads = new Map<string, Promise<any>>();
+
+/**
+ * Reads the conversation that records an answer's edits.
+ *
+ * Never rejects: resolves to `null` when it cannot be read in time.
+ */
+function readForEdits(url: string): Promise<any> {
+    const inFlight = editReads.get(url);
+    if (inFlight) {
+        return inFlight;
+    }
+    const read = async () => {
+        const deadline = new AbortController();
+        const timer = setTimeout(() => deadline.abort(), EDIT_CHECK_TIMEOUT_MS);
+        try {
+            const response = await tokenizedFetch(url, {
+                headers: { Accept: 'application/json' },
+                signal: deadline.signal,
+            });
+            await assertOk(response, 'Edit check');
+            return await response.json();
+        } catch (e) {
+            logger.warn(`[AutoFrameRenderer] Could not check the answer for edits: ${e}`);
+            return null;
+        } finally {
+            clearTimeout(timer);
+            editReads.delete(url);
+        }
+    };
+    const request = read();
+    editReads.set(url, request);
+    return request;
 }
 
 /**
@@ -101,7 +215,7 @@ export async function regenerateAnswerSession(
  * `POST {conv}/message/{id}/load/public`.
  *
  * @param answerId - The message holding the answer: an answer id from the
- *   conversation's message list, or a Spotter 3 message id.
+ *   conversation's message list, or the message id in its URL.
  */
 async function loadConversationAnswer(
     host: string,
@@ -125,25 +239,20 @@ async function loadConversationAnswer(
 }
 
 /**
- * Rebuilds a SpotterX answer from its stored recipe:
+ * Rebuilds an agent answer from its stored recipe:
  *
- * 1. `GET /agents/v1/sessions/{conv}/artifacts/recipe-{sessionId}-{genNo}-json`
- *    reads the recipe.
+ * 1. `GET /agents/v1/sessions/{conv}/artifacts/{recipeName}` reads the recipe.
  * 2. `POST /conversation/v2/answer/remint` turns it into a new answer.
- *
- * @param original - The answer's original session params, which name the
- *   recipe.
  */
 async function remintSpotterXAnswer(
     host: string,
     conversationId: string,
-    original: { sessionId: string; genNo: string },
+    recipeName: string,
 ): Promise<AnswerSessionFields> {
-    const recipeName = `recipe-${original.sessionId}-${original.genNo}-json`;
     const recipeResponse = await tokenizedFetch(
-        `${host}${AGENTS_SESSIONS_PATH}/${encodeURIComponent(conversationId)}`
+        `${host}${AGENTS_PATH}/sessions/${encodeURIComponent(conversationId)}`
             + `/artifacts/${encodeURIComponent(recipeName)}?category=ASSETS`,
-        { credentials: 'include' },
+        { headers: { Accept: 'application/json' } },
     );
     await assertOk(recipeResponse, `Answer recipe fetch for ${recipeName}`);
 
@@ -164,7 +273,7 @@ async function remintSpotterXAnswer(
 }
 
 /**
- * Reads a SpotterX recipe artifact as the JSON text to post for a remint. The
+ * Reads an agent recipe artifact as the JSON text to post for a remint. The
  * agents gateway returns either the recipe itself, or a JSON envelope whose
  * `data_b64` (or `data`) holds it base64-encoded.
  */

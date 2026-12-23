@@ -6,9 +6,10 @@ import {
     AnswerSessionParams,
     buildAnswerHash,
     parseAnswerSource,
+    readMcpParam,
     stripSdkOnlyParams,
 } from "./mcp-answer-source";
-import { regenerateAnswerSession } from "./mcp-answer-regeneration";
+import { resolveAnswerSession } from "./mcp-answer-regeneration";
 
 const DEFAULT_STALE_ANSWER_NOTICE =
     'This data may have changed since the last time you had a chat.';
@@ -67,11 +68,13 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  *
  * An answer's session expires 8 hours after the answer is produced. The MCP
  * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
- * for Spotter 3 answers, {@link Param.TsmcpMessageId} to every `iframe_url`,
+ * for answers kept in a conversation, {@link Param.TsmcpMessageId} to every `iframe_url`,
  * so a host app can store the URL and render it again later without changes.
- * Once an answer is 7 hours old, the renderer regenerates it: the answer is
- * re-run against current data, and the frame gets the stale-data notice
- * described in `suppressStaleAnswerNotice`.
+ * If the user has edited an answer kept in a conversation, the frame shows the
+ * latest edit. Once an
+ * answer is 7 hours old, the renderer regenerates it: the answer is re-run
+ * against current data, and the frame gets the stale-data notice described in
+ * `suppressStaleAnswerNotice`.
  *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
@@ -185,7 +188,7 @@ function isTSMCPIframe(iframe: HTMLIFrameElement) {
     }
     try {
         const url = new URL(iframe.src);
-        return url.searchParams.get(Param.Tsmcp) === 'true';
+        return readMcpParam(url, Param.Tsmcp) === 'true';
     } catch (e) {
         // The iframe src might not be a valid URL (e.g., 'about:blank').
         return false;
@@ -257,7 +260,7 @@ class AutoFrameRenderer extends TsEmbed {
      */
     private getMCPIframeSrc(sourceSrc: string, resolved?: AnswerSessionParams) {
         const sourceURL = new URL(sourceSrc);
-        stripSdkOnlyParams(sourceURL.searchParams);
+        stripSdkOnlyParams(sourceURL);
         const queryParams = this.getUrlQueryParamsObject();
         const existingQueryParamsObject = Object.fromEntries(sourceURL.searchParams);
 
@@ -337,18 +340,28 @@ class AutoFrameRenderer extends TsEmbed {
         let session: AnswerSessionParams | undefined;
         if (source.kind !== 'direct') {
             try {
-                session = await regenerateAnswerSession(this.thoughtSpotHost, source);
+                session = await resolveAnswerSession(this.thoughtSpotHost, source);
             } catch (e) {
-                this.showUnresolvedAnswerNotice(e instanceof Error ? e.message : String(e));
-                return;
+                const reason = e instanceof Error ? e.message : String(e);
+                // The calls above run in the org of the user's session: no
+                // header sets another one from the host's page. In a frame of
+                // another org they fail, while the frame itself still works.
+                const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
+                if (!mayBeOtherOrg || source.kind === 'replay' || source.expired) {
+                    this.showUnresolvedAnswerNotice(reason);
+                    return;
+                }
+                logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
             }
         }
 
         await this.renderIFrame(this.getMCPIframeSrc(iframe.src, session));
 
-        // Mark only answers actually regenerated: their numbers were computed
-        // now, not when the conversation happened.
-        if (session && !this.viewConfig.suppressStaleAnswerNotice) {
+        // Mark only answers re-run for an old chat: their numbers were computed
+        // now, not when the conversation happened. A recent answer has its own
+        // session, or was loaded only to pick up an edit.
+        const isOld = source.kind === 'replay' || (source.kind !== 'direct' && source.expired);
+        if (isOld && !this.viewConfig.suppressStaleAnswerNotice) {
             this.markAsStaleAnswer();
         }
         this.isRendered = true;

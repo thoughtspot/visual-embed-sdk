@@ -42,77 +42,102 @@ export type AnswerSessionFields = Partial<Record<keyof AnswerSessionParams, unkn
  * - `direct`: render the session params already in the URL.
  * - `replay`: a host app replaying a stored chat names the answer by its
  *   position in a conversation ({@link Param.TsmcpConversationId}).
- * - `reload`: an expired Spotter 3 answer, loaded again by its message.
- * - `remint`: an expired SpotterX answer, rebuilt from its stored recipe,
- *   which is named after the original `sessionId` and `genNo`.
+ * - `spotter3`: an answer kept in a conversation message.
+ * - `spotterx`: an expired answer kept in an agent session, under a name made
+ *   from the original `sessionId` and `genNo`. One that has not expired is
+ *   `direct`.
  * - `invalid`: an expired answer that cannot be regenerated, because its URL
  *   lacks what the regeneration needs.
  *
- * `original` holds the expired session params from the URL's hash route.
+ * `expired` says whether the session in the URL is too old to render.
+ * `original` holds the session params from the URL's hash route.
  */
 export type AnswerSource =
     | { kind: 'direct' }
     | { kind: 'replay'; conversationId: string; answerIndex: number }
-    | { kind: 'reload'; conversationId: string; messageId: string; original: AnswerSessionFields }
     | {
-        kind: 'remint';
+        kind: 'spotter3';
         conversationId: string;
+        messageId: string;
+        expired: boolean;
+        original: AnswerSessionFields;
+    }
+    | {
+        kind: 'spotterx';
+        conversationId: string;
+        expired: true;
         original: AnswerSessionFields & { sessionId: string; genNo: string };
     }
     | { kind: 'invalid'; reason: string };
 
+/** The params in a URL's hash route, after its `?` */
+function getHashParams(url: URL): URLSearchParams {
+    return new URLSearchParams(url.hash.split('?')[1] || '');
+}
+
+/**
+ * Reads a `tsmcp*` param from an answer URL. The MCP server writes them after
+ * the hash. Stored URLs from before it did carry them only before the hash,
+ * and must keep working, so that is the fallback.
+ */
+export function readMcpParam(url: URL, param: Param): string | null {
+    return getHashParams(url).get(param) || url.searchParams.get(param);
+}
+
 /**
  * Reads a frame's source URL into an {@link AnswerSource}.
  *
- * A frame carrying {@link Param.TsmcpConversationId} is always a replay. A
- * frame carrying {@link Param.TsmcpConvId} is regenerated once
- * {@link Param.TsmcpCreatedAt} is at least {@link ANSWER_REGENERATE_AFTER_MS}
- * old; until then, and for any other frame, its own session params are used.
+ * A frame carrying {@link Param.TsmcpConversationId} is always a replay. One
+ * carrying {@link Param.TsmcpConvId} is a conversation answer when it also has
+ * {@link Param.TsmcpMessageId}, and an agent answer otherwise. It is expired
+ * once {@link Param.TsmcpCreatedAt} is at least
+ * {@link ANSWER_REGENERATE_AFTER_MS} old.
  *
  * @param src - The frame's `src`.
  * @param now - The current time, in epoch milliseconds.
  */
 export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
     const url = new URL(src);
-    const replayConversationId = url.searchParams.get(Param.TsmcpConversationId);
+    const replayConversationId = readMcpParam(url, Param.TsmcpConversationId);
     if (replayConversationId) {
         return {
             kind: 'replay',
             conversationId: replayConversationId,
-            answerIndex: answerIndexFromParam(url.searchParams.get(Param.TsmcpAnswerIndex)),
+            answerIndex: answerIndexFromParam(readMcpParam(url, Param.TsmcpAnswerIndex)),
         };
     }
 
-    const conversationId = url.searchParams.get(Param.TsmcpConvId);
-    if (
-        !conversationId
-        || !isOldEnoughToRegenerate(url.searchParams.get(Param.TsmcpCreatedAt), now)
-    ) {
+    const conversationId = readMcpParam(url, Param.TsmcpConvId);
+    if (!conversationId) {
         return { kind: 'direct' };
     }
-
-    const hashParams = new URLSearchParams(url.hash.split('?')[1] || '');
+    const messageId = readMcpParam(url, Param.TsmcpMessageId);
+    const expired = isOldEnoughToRegenerate(readMcpParam(url, Param.TsmcpCreatedAt), now);
+    const hashParams = getHashParams(url);
     const original = {
         sessionId: hashParams.get('sessionId'),
         genNo: hashParams.get('genNo'),
         acSessionId: hashParams.get('acSessionId'),
         acGenNo: hashParams.get('acGenNo'),
     };
-    const messageId = url.searchParams.get(Param.TsmcpMessageId);
     if (messageId) {
         return {
-            kind: 'reload', conversationId, messageId, original,
+            kind: 'spotter3', conversationId, messageId, expired, original,
         };
+    }
+    if (!expired) {
+        return { kind: 'direct' };
     }
     if (!original.sessionId || !original.genNo) {
         return {
             kind: 'invalid',
-            reason: `SpotterX answer of conversation ${conversationId} has no sessionId and genNo to find its recipe by`,
+            reason: `Agent answer of session ${conversationId} has no sessionId and genNo to find it by`,
         };
     }
     return {
-        kind: 'remint',
+        kind: 'spotterx',
         conversationId,
+        expired,
         original: { ...original, sessionId: original.sessionId, genNo: original.genNo },
     };
 }
@@ -130,8 +155,8 @@ function answerIndexFromParam(raw: string | null): number {
 
 /**
  * Whether an answer is old enough to regenerate, from
- * {@link Param.TsmcpCreatedAt}. A missing or malformed time renders the frame
- * as it is, and so does a time in the future, which only a skewed clock gives.
+ * {@link Param.TsmcpCreatedAt}. A missing or malformed time counts as not old,
+ * and so does a time in the future, which only a skewed clock gives.
  */
 function isOldEnoughToRegenerate(createdAt: string | null, now: number): boolean {
     // Digits only: Number() would read an empty or blank value as 0, the epoch
@@ -183,7 +208,7 @@ export function toAnswerSessionParams(fields: AnswerSessionFields): AnswerSessio
  * answer page reads them, so they pass through. A new `tsmcp*` param reaches
  * the page too, unless it is added here.
  */
-const SDK_ONLY_PARAMS = [
+const SDK_ONLY_PARAMS: string[] = [
     Param.Tsmcp,
     Param.TsmcpCreatedAt,
     Param.TsmcpConversationId,
@@ -191,11 +216,18 @@ const SDK_ONLY_PARAMS = [
 ];
 
 /**
- * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) from a frame's query
- * params, so they do not reach the ThoughtSpot application.
+ * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) from a frame's URL,
+ * before and after the hash, so they do not reach the ThoughtSpot application.
+ * The other hash params keep their exact encoding.
  */
-export function stripSdkOnlyParams(searchParams: URLSearchParams): void {
-    SDK_ONLY_PARAMS.forEach((key) => searchParams.delete(key));
+export function stripSdkOnlyParams(url: URL): void {
+    SDK_ONLY_PARAMS.forEach((key) => url.searchParams.delete(key));
+    const [route, query] = url.hash.split('?');
+    if (query) {
+        const kept = query.split('&')
+            .filter((pair) => !SDK_ONLY_PARAMS.includes(pair.split('=')[0]));
+        url.hash = kept.length ? `${route}?${kept.join('&')}` : route;
+    }
 }
 
 /**

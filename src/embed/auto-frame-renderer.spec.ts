@@ -1378,13 +1378,82 @@ describe('startAutoMCPFrameRenderer', () => {
                 (Date.now as jest.Mock).mockRestore();
             });
 
-            test('renders a fresh answer from its own session, with no API call', async () => {
+            /** The conversation of the answer, with its message at this many versions */
+            function mockEditableConversation(versions: number) {
+                fetchMock.mockImplementation(async (input: any) => {
+                    const url = typeof input === 'string' ? input : input.url;
+                    return {
+                        ok: true,
+                        json: async () => (url.includes('/load/public') ? detailsPayload : {
+                            nodes: { messages: [{ id: 'msg-1', versions: Array(versions).fill({}) }] },
+                        }),
+                    } as any;
+                });
+            }
+
+            test('shows the edit of a recent answer, without marking it stale', async () => {
+                mockEditableConversation(2);
+
                 const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
 
-                expect(fetchMock).not.toHaveBeenCalled();
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1`,
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1/message/msg-1/load/public`,
+                ]);
+                expect(renderedSrc).toContain('sessionId=fresh-session');
+                expect(renderedSrc).not.toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+                expectAppParams(renderedSrc);
+            });
+
+            test('renders a recent answer that was not edited from its own session', async () => {
+                mockEditableConversation(1);
+
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                expect(fetchedUrls()).toEqual([`http://${thoughtSpotHost}/conversation/v2/conv-1`]);
                 expect(renderedSrc).toContain('sessionId=old-s');
                 expect(frame.dataset.tsStaleAnswer).toBeUndefined();
                 expectAppParams(renderedSrc);
+            });
+
+            test('takes over a frame with its params only after the hash', async () => {
+                const params = `tsmcp=true&tsmcpConvId=conv-1&tsmcpMessageId=msg-1&tsmcpCreatedAt=${NOW - 8 * HOUR_MS}`;
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    `https://${thoughtSpotHost}/v2/${ORIGINAL_HASH}&${params}`,
+                );
+
+                const hash = new URL(renderedSrc).hash;
+                expect(hash).toContain('sessionId=fresh-session');
+                expect(hash).toContain('tsmcpConvId=conv-1');
+                expect(hash).not.toContain('tsmcp=true');
+                expect(hash).not.toContain('tsmcpCreatedAt');
+            });
+
+            test.each([
+                ['shows the notice without overrideOrgId', {}, HOUR_MS, false],
+                ['shows the session in the URL with overrideOrgId', { overrideOrgId: 7 }, HOUR_MS, true],
+                ['shows the notice with overrideOrgId once expired', { overrideOrgId: 7 }, 8 * HOUR_MS, false],
+            ])('when an answer cannot be loaded, %s', async (_label, viewConfig, ageMs, isShown) => {
+                fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => 'Invalid org id.' } as any);
+                const { renderedSrc } = await renderReplayFrame(viewConfig, mcpAnswerSrc(ageMs));
+
+                if (isShown) {
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                } else {
+                    expectUnresolvedNotice(renderedSrc);
+                }
+            });
+
+            test('shows the notice for an expired answer when the load fails', async () => {
+                fetchMock.mockImplementation(async () => ({
+                    ok: false, status: 500, text: async () => 'Server error',
+                } as any));
+
+                const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                expectUnresolvedNotice(renderedSrc);
             });
 
             test('regenerates an answer old enough to expire and marks it stale', async () => {

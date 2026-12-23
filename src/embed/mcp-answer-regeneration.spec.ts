@@ -1,5 +1,5 @@
 import { tokenizedFetch } from '../tokenizedFetch';
-import { regenerateAnswerSession } from './mcp-answer-regeneration';
+import { resolveAnswerSession } from './mcp-answer-regeneration';
 
 jest.mock('../tokenizedFetch', () => ({ tokenizedFetch: jest.fn() }));
 
@@ -44,21 +44,45 @@ function response(
     } as unknown as Response;
 }
 
-const reloadSource = {
-    kind: 'reload' as const, conversationId: 'conv/1', messageId: 'msg/1', original: ORIGINAL,
+const expiredSpotter3 = {
+    kind: 'spotter3' as const,
+    conversationId: 'conv/1',
+    messageId: 'msg/1',
+    expired: true,
+    original: ORIGINAL,
 };
-const remintSource = { kind: 'remint' as const, conversationId: 'conv-1', original: ORIGINAL };
+const expiredSpotterX = {
+    kind: 'spotterx' as const, conversationId: 'conv-1', expired: true as const, original: ORIGINAL,
+};
+const recentSpotter3 = { ...expiredSpotter3, expired: false };
 
-describe('regenerateAnswerSession', () => {
+/** A conversation with the answer's message on a branch, at this many versions */
+const conversation = (versions: number) => ({
+    nodes: {
+        children: [
+            { messages: [{ id: 'other', versions: [{}, {}] }], children: [] },
+            {
+                messages: [{ id: 'question', versions: [{}] }],
+                children: [{ messages: [{ id: 'msg/1', versions: Array(versions).fill({}) }] }],
+            },
+        ],
+    },
+});
+
+const FAILED = () => response('Server error', { status: 500, contentType: 'text/plain' });
+const urls = () => fetchMock.mock.calls.map(([url]) => String(url).replace(HOST, ''));
+const LOAD_URL = '/conversation/v2/conv%2F1/message/msg%2F1/load/public';
+
+describe('resolveAnswerSession', () => {
     beforeEach(() => {
         fetchMock.mockReset();
     });
 
-    describe('reload (Spotter 3)', () => {
+    describe('expired conversation answer', () => {
         test('loads the answer again through its message', async () => {
             fetchMock.mockResolvedValueOnce(response(LOAD_BODY));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotter3)).resolves.toEqual(NEW_SESSION);
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
             const [url, init] = fetchMock.mock.calls[0];
@@ -76,34 +100,106 @@ describe('regenerateAnswerSession', () => {
                 answer: { ...LOAD_BODY.answer, session_identifier: undefined },
             }));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotter3))
                 .rejects.toThrow('incomplete session state');
         });
 
         test('fails with the status when the load fails', async () => {
             fetchMock.mockResolvedValueOnce(response('Server error', { status: 500, contentType: 'text/plain' }));
 
-            await expect(regenerateAnswerSession(HOST, reloadSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotter3))
                 .rejects.toThrow('Answer load for msg/1 failed: 500 Server error');
         });
     });
 
-    describe('remint (SpotterX)', () => {
+    describe('recent conversation answer', () => {
+        test('loads the latest version when the message has more than one', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(response(LOAD_BODY));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+
+            expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
+        });
+
+        test.each([
+            ['was not edited', () => response(conversation(1))],
+            ['is not in the conversation', () => response({ nodes: null })],
+        ])('uses the session in the URL when the answer %s', async (_label, read) => {
+            fetchMock.mockResolvedValueOnce(read());
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        test('loads the latest version when it cannot be checked for edits', async () => {
+            fetchMock
+                .mockResolvedValueOnce(FAILED())
+                .mockResolvedValueOnce(response(LOAD_BODY));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toEqual(NEW_SESSION);
+
+            expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
+        });
+
+        test.each([
+            ['an edited answer', () => response(conversation(2))],
+            ['an answer that cannot be checked', FAILED],
+        ])('fails when %s does not load, instead of hiding an edit', async (_label, read) => {
+            fetchMock
+                .mockResolvedValueOnce(read())
+                .mockResolvedValueOnce(FAILED());
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3))
+                .rejects.toThrow('Answer load for msg/1 failed: 500');
+        });
+
+        test('answers of one conversation share the edit check', async () => {
+            fetchMock.mockResolvedValue(response(conversation(1)));
+
+            await Promise.all([
+                resolveAnswerSession(HOST, recentSpotter3),
+                resolveAnswerSession(HOST, { ...recentSpotter3, messageId: 'question' }),
+            ]);
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+
+            // A later frame must see an edit made since
+            await resolveAnswerSession(HOST, recentSpotter3);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+
+        test('stops waiting for an edit check that hangs', async () => {
+            jest.useFakeTimers();
+            try {
+                fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+                    init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+                })).mockResolvedValueOnce(response(LOAD_BODY));
+                const resolved = resolveAnswerSession(HOST, recentSpotter3);
+                jest.advanceTimersByTime(10_000);
+
+                await expect(resolved).resolves.toEqual(NEW_SESSION);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+    });
+
+    describe('expired agent answer', () => {
         test('reads the recipe named after the original session, then remints it', async () => {
             fetchMock
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await expect(regenerateAnswerSession(HOST, remintSource)).resolves.toEqual(NEW_SESSION);
+            await expect(resolveAnswerSession(HOST, expiredSpotterX)).resolves.toEqual(NEW_SESSION);
 
             expect(fetchMock).toHaveBeenCalledTimes(2);
             const [recipeUrl, recipeInit] = fetchMock.mock.calls[0];
             expect(recipeUrl).toBe(
                 `${HOST}/agents/v1/sessions/conv-1/artifacts/recipe-old-s-2-json?category=ASSETS`,
             );
-            // Authenticated like any SDK call, with no identity header
-            // of its own
-            expect(recipeInit).toEqual({ credentials: 'include' });
+            expect(recipeInit).not.toHaveProperty('credentials');
             const [remintUrl, remintInit] = fetchMock.mock.calls[1];
             expect(remintUrl).toBe(`${HOST}/conversation/v2/answer/remint`);
             expect(remintInit).toMatchObject({ method: 'POST', body: RECIPE });
@@ -122,15 +218,16 @@ describe('regenerateAnswerSession', () => {
                 .mockResolvedValueOnce(recipeResponse)
                 .mockResolvedValueOnce(response(REMINT_BODY));
 
-            await regenerateAnswerSession(HOST, remintSource);
+            await resolveAnswerSession(HOST, expiredSpotterX);
 
             expect(fetchMock.mock.calls[1][1].body).toBe(RECIPE);
         });
 
         test('does not remint when the recipe cannot be read', async () => {
-            fetchMock.mockResolvedValueOnce(response('Not found', { status: 404, contentType: 'text/plain' }));
+            fetchMock
+                .mockResolvedValueOnce(response('Not found', { status: 404, contentType: 'text/plain' }));
 
-            await expect(regenerateAnswerSession(HOST, remintSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('Answer recipe fetch for recipe-old-s-2-json failed: 404');
             expect(fetchMock).toHaveBeenCalledTimes(1);
         });
@@ -140,14 +237,21 @@ describe('regenerateAnswerSession', () => {
                 .mockResolvedValueOnce(response(RECIPE))
                 .mockResolvedValueOnce(response({ error_code: 'WORKSHEET_NOT_FOUND' }, { status: 403 }));
 
-            await expect(regenerateAnswerSession(HOST, remintSource))
+            await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('WORKSHEET_NOT_FOUND');
         });
     });
 
     test.each([
-        ['reload', reloadSource, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
-        ['remint', remintSource, [response(RECIPE), response({ ...REMINT_BODY, ac_state: null })]],
+        ['a conversation load', expiredSpotter3, [response({ answer: { ...LOAD_BODY.answer, ac_state: null } })]],
+        [
+            'an agent remint',
+            expiredSpotterX,
+            [
+                response(RECIPE),
+                response({ ...REMINT_BODY, ac_state: null }),
+            ],
+        ],
     ])('%s keeps the original agent-context state when the response has none', async (
         _label,
         source,
@@ -155,7 +259,7 @@ describe('regenerateAnswerSession', () => {
     ) => {
         responses.forEach((r) => fetchMock.mockResolvedValueOnce(r));
 
-        await expect(regenerateAnswerSession(HOST, source)).resolves.toEqual({
+        await expect(resolveAnswerSession(HOST, source)).resolves.toEqual({
             sessionId: 'new-s', genNo: '1', acSessionId: 'old-ac', acGenNo: '3',
         });
     });

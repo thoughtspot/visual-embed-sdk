@@ -1880,11 +1880,10 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * what the user originally saw. Set this to `true` to render them without
      * any notice.
      *
-     * Only affects regenerated answers: frames carrying
-     * {@link Param.TsmcpConversationId}, and frames carrying
-     * {@link Param.TsmcpConvId} whose answer is old enough to regenerate (see
-     * {@link Param.TsmcpCreatedAt}). Answers rendered from the session
-     * parameters already in their URL are never marked.
+     * Only affects frames carrying {@link Param.TsmcpConversationId}, and
+     * frames carrying {@link Param.TsmcpConvId} whose answer is at least 7
+     * hours old (see {@link Param.TsmcpCreatedAt}). More recent answers are
+     * never marked.
      * @default false
      * @version SDK: 1.51.3
      * @example
@@ -8136,7 +8135,7 @@ export enum Param {
     /**
      * Identifier of the conversation (analytical session) that produced the
      * answer. Added by the ThoughtSpot MCP server to every answer `iframe_url`,
-     * together with {@link TsmcpCreatedAt} and, for Spotter 3 answers,
+     * together with {@link TsmcpCreatedAt} and, for answers kept in a conversation,
      * {@link TsmcpMessageId}. These let the renderer regenerate an answer whose
      * session has expired, so a host app can store an `iframe_url` and render
      * it again later without changes. Passed through to the ThoughtSpot
@@ -8146,8 +8145,10 @@ export enum Param {
     TsmcpConvId = 'tsmcpConvId',
     /**
      * Identifier of the answer's message within its conversation (see
-     * {@link TsmcpConvId}). Present on Spotter 3 answers only; an answer
-     * without it is regenerated from its stored SpotterX answer recipe instead.
+     * {@link TsmcpConvId}). Present only on answers kept in a conversation. The renderer
+     * loads the answer from this message when the user has edited it, or when
+     * its session has expired. An answer without it is kept in an agent session, and
+     * is regenerated from its stored recipe instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
@@ -8157,7 +8158,7 @@ export enum Param {
      * When the answer was produced, in milliseconds since the Unix epoch
      * (UTC). An answer's session expires 8 hours after it is produced, so once
      * an answer is 7 hours old the renderer regenerates it instead of
-     * rendering its session directly. Stripped before the URL reaches the
+     * rendering the session in its URL. Stripped before the URL reaches the
      * ThoughtSpot application.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
      */
