@@ -360,6 +360,8 @@ class AutoFrameRenderer extends TsEmbed {
         const kept = new URLSearchParams(query || '');
         kept.delete('acSessionId');
         kept.delete('acGenNo');
+        // The answer shown now needs no check for edits by the answer page.
+        kept.delete(Param.TsmcpCreatedAt);
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
     /**

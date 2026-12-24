@@ -2296,6 +2296,22 @@ describe('startAutoMCPFrameRenderer', () => {
             });
         });
 
+        test('takes the creation time off the answer page once an edit is saved', async () => {
+            // Left there, the page would check the saved answer again and,
+            // once the original is 7 hours old, rebuild it without need.
+            const release = jest.spyOn(authInstance, 'getReleaseVersion').mockReturnValue('27.3.0.cl');
+            const createdAt = () => new URLSearchParams(
+                chart().embed.iFrame.src.split('#')[1].split('?')[1],
+            ).get(Param.TsmcpCreatedAt);
+            await renderAnswer(undefined, ANSWER_SRC.replace('#', `&${Param.TsmcpCreatedAt}=1000#`));
+            expect(createdAt()).toBe('1000');
+
+            await clickEdit();
+            await fromEditor(EmbedEvent.MCPAnswerEditSaved, { sessionId: 's1', genNo: 5 });
+            expect(createdAt()).toBeNull();
+            release.mockRestore();
+        });
+
         test('shows the saved answer and removes the editor when the edit is saved', async () => {
             const onEditEnd = jest.fn();
             await renderAnswer({ answerEditContainer: panel, onEditEnd });
