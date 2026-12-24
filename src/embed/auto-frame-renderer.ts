@@ -1,3 +1,4 @@
+import { getReleaseVersion } from '../auth';
 import {
     Action,
     AnswerEditIds,
@@ -14,7 +15,9 @@ import { logger } from "../utils/logger";
 import {
     AnswerSessionParams,
     buildAnswerHash,
+    doesAnswerPageResolve,
     parseAnswerSource,
+    readCreatedAt,
     readMcpParam,
     stripParams,
     stripSdkOnlyParams,
@@ -112,6 +115,10 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * answer is 7 hours old, the renderer regenerates it: the answer is re-run
  * against current data, and the frame gets the stale-data notice described in
  * `suppressStaleAnswerNotice`.
+ *
+ * From ThoughtSpot 27.3.0.cl on, the answer page finds the edit and regenerates
+ * the answer itself, once the renderer knows the release. The page then also
+ * shows its own error, not `unresolvedAnswerNoticeText`.
  *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
@@ -353,6 +360,8 @@ class AutoFrameRenderer extends TsEmbed {
         const kept = new URLSearchParams(query || '');
         kept.delete('acSessionId');
         kept.delete('acGenNo');
+        // The answer shown now needs no check for edits by the answer page.
+        kept.delete(Param.TsmcpCreatedAt);
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
     /**
@@ -409,9 +418,11 @@ class AutoFrameRenderer extends TsEmbed {
      * @param sourceSrc - The original iframe's `src` URL string.
      * @param resolved - Session params resolved for a replayed or regenerated
      *   answer, written into the hash route.
+     * @param createdAt - When the answer was made. Set only to have the answer
+     *   page resolve the answer; the page does nothing without it.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
-    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer) {
+    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer, createdAt?: string) {
         const sourceURL = new URL(sourceSrc);
         stripSdkOnlyParams(sourceURL);
         const convId = resolved ? resolved.convId : readMcpParam(sourceURL, Param.TsmcpConvId);
@@ -465,6 +476,7 @@ class AutoFrameRenderer extends TsEmbed {
         const hash = resolved || convId
             ? buildAnswerHash(sourceURL.hash, {
                 ...answerIds,
+                ...(createdAt && { [Param.TsmcpCreatedAt]: createdAt }),
                 ...(isEditedInFrame && toArtifactParams(resolved?.rebuiltFrom)),
                 ...resolved?.params,
             })
@@ -525,7 +537,11 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         let resolved: ResolvedAnswer | undefined;
-        if (source.kind !== 'direct') {
+        const createdAt = source.kind === 'spotter3' || source.kind === 'spotterx'
+            ? readCreatedAt(new URL(iframe.src))
+            : undefined;
+        const isLeftToApp = !!createdAt && doesAnswerPageResolve(getReleaseVersion());
+        if (source.kind !== 'direct' && !isLeftToApp) {
             try {
                 resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
             } catch (e) {
@@ -543,7 +559,9 @@ class AutoFrameRenderer extends TsEmbed {
         }
 
         this.rebuiltFrom = resolved?.rebuiltFrom;
-        await this.renderIFrame(this.getMCPIframeSrc(iframe.src, resolved));
+        await this.renderIFrame(
+            this.getMCPIframeSrc(iframe.src, resolved, isLeftToApp ? createdAt : undefined),
+        );
 
         // Mark only answers re-run for an old chat: their numbers were computed
         // now, not when the conversation happened. A recent answer has its own

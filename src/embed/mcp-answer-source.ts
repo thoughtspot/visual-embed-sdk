@@ -151,6 +151,26 @@ function answerIndexFromParam(raw: string | null): number {
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
+/** The first release whose answer page resolves answers itself: 27.3 */
+const PAGE_RESOLVES_FROM = { major: 27, minor: 3 };
+
+/**
+ * Whether the answer page of a ThoughtSpot release finds an answer's latest
+ * edit and regenerates an expired answer itself. `false` for a release that is
+ * unknown, as resolving the answer here works on every release.
+ */
+export function doesAnswerPageResolve(releaseVersion: string): boolean {
+    const [, major, minor] = /^(\d+)\.(\d+)\./.exec(releaseVersion ?? '') ?? [];
+    return Number(major) > PAGE_RESOLVES_FROM.major
+        || (Number(major) === PAGE_RESOLVES_FROM.major && Number(minor) >= PAGE_RESOLVES_FROM.minor);
+}
+
+/** {@link Param.TsmcpCreatedAt} of an answer URL, if it is a valid time */
+export function readCreatedAt(url: URL): string | undefined {
+    const createdAt = readMcpParam(url, Param.TsmcpCreatedAt);
+    return /^[1-9]\d*$/.test(createdAt ?? '') ? createdAt : undefined;
+}
+
 /**
  * Whether an answer is old enough to regenerate, from
  * {@link Param.TsmcpCreatedAt}. A missing or malformed time counts as not old,
