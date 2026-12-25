@@ -68,6 +68,17 @@ export interface SpotterRefreshUsageLimitRequest {
 }
 
 /**
+ * Request payload for {@link HostEvent.StartImpersonation} and
+ * {@link HostEvent.StopImpersonation}.
+ */
+export interface ImpersonationRequest {
+    /**
+     * ID or name of the user. Required to start.
+     */
+    userIdentifier?: string;
+}
+
+/**
  * Request payload for {@link HostEvent.OpenFilter}. Field requirements
  * vary by context (Search requires columnId/type/dataType/name); the
  * contract is the cross-context superset — the app validates per context
@@ -456,6 +467,10 @@ export interface HostEventRequestMap {
     [HostEvent.UpdateCrossFilter]: UpdateCrossFilterRequest;
     [HostEvent.OpenFilter]: OpenFilterRequest;
     [HostEvent.OpenParameter]: OpenParameterRequest;
+
+    // ==================== IMPERSONATION ====================
+    [HostEvent.StartImpersonation]: ImpersonationRequest;
+    [HostEvent.StopImpersonation]: ImpersonationRequest;
 
     // ==================== TABS AND VIZS ====================
     [HostEvent.SetVisibleVizs]: string[];

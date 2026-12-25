@@ -1,3 +1,4 @@
+import { resetImpersonation } from '../impersonation';
 import { resetCachedAuthToken, storeSSOAccessTokenInCache } from '../authToken';
 import { resetCachedPreauthInfo, resetCachedSessionInfo } from './sessionInfoService';
 
@@ -12,4 +13,5 @@ export function resetAllCachedServices(): void {
     storeSSOAccessTokenInCache(null);
     resetCachedSessionInfo();
     resetCachedPreauthInfo();
+    resetImpersonation();
 }

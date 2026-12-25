@@ -126,6 +126,9 @@ const TYPED_HOST_EVENTS: HostEvent[] = [
     // Apps
     HostEvent.UpdateDataAppControls,
     HostEvent.UpdateDataAppName,
+    // Impersonation
+    HostEvent.StartImpersonation,
+    HostEvent.StopImpersonation,
 ];
 
 // Type-level assertions: compile failures here mean contract resolution
@@ -167,6 +170,8 @@ describe('event contracts (drift guardrails)', () => {
             'ShareSpotterConversation',
             'SpotterSearch',
             'SpotterVizSendUserMessage',
+            'StartImpersonation',
+            'StopImpersonation',
             'UnpinSpotterConversation',
             'UpdateCrossFilter',
             'UpdateDataAppControls',

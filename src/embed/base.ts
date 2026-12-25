@@ -33,6 +33,7 @@ import { uploadMixpanelEvent, MIXPANEL_EVENT } from '../mixpanel-service';
 import { getEmbedConfig, setEmbedConfig } from './embedConfig';
 import { setProvidedInitConfig } from '../utils/providedConfig';
 import { getQueryParamString, getValueFromWindow, isWindowUndefined, storeValueInWindow } from '../utils';
+import { resetImpersonation } from '../impersonation';
 import { resetAllCachedServices } from '../utils/resetServices';
 import { reload } from '../utils/processTrigger';
 
@@ -316,6 +317,7 @@ export const logout = (doNotDisableAutoLogin = false): Promise<boolean> => {
         disableAutoLogin();
     }
     return _logout(getEmbedConfig()).then((isLoggedIn) => {
+        resetImpersonation();
         notifyLogout();
         return isLoggedIn;
     });

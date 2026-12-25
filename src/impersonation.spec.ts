@@ -1,0 +1,201 @@
+import { getAuthenticationToken } from './authToken';
+import { LiveboardEmbed } from './embed/liveboard';
+import { init } from './index';
+import { getActiveImpersonation, resetImpersonation } from './impersonation';
+import { AuthType, EmbedEvent, HostEvent } from './types';
+import { ERROR_MESSAGE } from './errors';
+import { logger } from './utils/logger';
+import * as authService from './utils/authService/authService';
+import * as processTrigger from './utils/processTrigger';
+import {
+    getDocumentBody, getIFrameEl, getRootEl, postMessageToParent,
+} from './test/test-utils';
+
+const HOST = 'tshost';
+const HOUR_MS = 3600000;
+
+const flush = async () => {
+    for (let i = 0; i < 20; i += 1) {
+        await Promise.resolve();
+    }
+};
+
+const startReply = (endMs = Date.now() + HOUR_MS) => ({
+    data: {
+        impersonationToken: 'act-as-token',
+        targetUserIdentifier: 'user-guid',
+        targetUserName: 'jane',
+        sessionStartTimeInMillis: endMs - HOUR_MS,
+        sessionEndTimeInMillis: endMs,
+    },
+});
+
+describe('Impersonation for cookieless embeds', () => {
+    let reload: jest.SpyInstance;
+    let embed: LiveboardEmbed;
+    let send: jest.SpyInstance;
+    const started = jest.fn();
+    const ended = jest.fn();
+
+    const setup = async (authType = AuthType.TrustedAuthTokenCookieless) => {
+        embed?.destroy();
+        init({
+            thoughtSpotHost: HOST,
+            authType,
+            getAuthToken: () => Promise.resolve('admin-token'),
+        } as any);
+        embed = new LiveboardEmbed(getRootEl(), { liveboardId: 'lb' });
+        embed.on(EmbedEvent.ImpersonationStarted, started);
+        embed.on(EmbedEvent.ImpersonationEnded, ended);
+        await embed.render();
+        send = jest.spyOn((embed as any).hostEventClient, 'triggerHostEvent');
+        send.mockResolvedValue(startReply());
+    };
+    const adminConfig: any = {
+        thoughtSpotHost: HOST,
+        getAuthToken: () => Promise.resolve('admin-token'),
+    };
+    const start = () => embed.trigger(HostEvent.StartImpersonation, { userIdentifier: 'jane' });
+
+    beforeEach(() => {
+        jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+        document.body.innerHTML = getDocumentBody();
+        jest.spyOn(authService, 'verifyTokenService').mockResolvedValue(true);
+        jest.spyOn(window, 'alert').mockImplementation(() => undefined);
+        reload = jest.spyOn(processTrigger, 'reload').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        embed?.destroy();
+        resetImpersonation();
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+        started.mockClear();
+        ended.mockClear();
+    });
+
+    test('start switches every token request to the impersonation token', async () => {
+        await setup();
+        const details = await start();
+
+        expect(send).toHaveBeenCalledWith(HostEvent.StartImpersonation, {
+            userIdentifier: 'jane',
+        });
+        expect(await getAuthenticationToken(adminConfig)).toBe('act-as-token');
+        expect(await getAuthenticationToken(adminConfig, true)).toBe('act-as-token');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(started.mock.calls[0][0].data.targetUserName).toBe('jane');
+        // The host never receives the token.
+        expect(JSON.stringify([details, started.mock.calls[0][0]])).not.toContain('act-as-token');
+        await expect(start()).rejects.toThrow(ERROR_MESSAGE.IMPERSONATION_ALREADY_ACTIVE);
+    });
+
+    test('a refused, unanswered or token-less start changes nothing', async () => {
+        await setup();
+        send.mockRejectedValueOnce({ code: 10114 });
+        await expect(start()).rejects.toEqual({ code: 10114 });
+        send.mockResolvedValueOnce(new Error(ERROR_MESSAGE.TRIGGER_TIMED_OUT));
+        await expect(start()).rejects.toThrow(ERROR_MESSAGE.TRIGGER_TIMED_OUT);
+        send.mockResolvedValueOnce({ data: {} });
+        await expect(start()).rejects.toThrow(ERROR_MESSAGE.IMPERSONATION_NO_TOKEN);
+
+        expect(getActiveImpersonation()).toBeNull();
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    test('start needs the cookieless auth type and a user', async () => {
+        await setup();
+        await expect(embed.trigger(HostEvent.StartImpersonation, {})).rejects.toThrow(
+            ERROR_MESSAGE.IMPERSONATION_USER_REQUIRED,
+        );
+        await setup(AuthType.None);
+        await expect(start()).rejects.toThrow(ERROR_MESSAGE.IMPERSONATION_AUTH_TYPE);
+    });
+
+    test('stop returns to the admin, also when the call fails', async () => {
+        await setup();
+        await start();
+        send.mockRejectedValueOnce(new Error('network'));
+
+        await expect(embed.trigger(HostEvent.StopImpersonation)).rejects.toThrow('network');
+
+        expect(send).toHaveBeenLastCalledWith(HostEvent.StopImpersonation, {
+            userIdentifier: 'user-guid',
+        });
+        expect(await getAuthenticationToken(adminConfig)).toBe('admin-token');
+        expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['stopped']);
+    });
+
+    test('an admin can stop an impersonation this page lost', async () => {
+        await setup();
+        await expect(embed.trigger(HostEvent.StopImpersonation)).rejects.toThrow(
+            ERROR_MESSAGE.IMPERSONATION_USER_REQUIRED,
+        );
+        await embed.trigger(HostEvent.StopImpersonation, { userIdentifier: 'jane' });
+        expect(send).toHaveBeenLastCalledWith(HostEvent.StopImpersonation, {
+            userIdentifier: 'jane',
+        });
+        expect(ended).not.toHaveBeenCalled();
+    });
+
+    test('the time limit ends it, with the timer or without it', async () => {
+        await setup();
+        jest.useFakeTimers();
+        send.mockResolvedValue(startReply(Date.now() + 1000));
+        await start();
+        jest.advanceTimersByTime(1001);
+        expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['expired']);
+
+        send.mockResolvedValue(startReply(Date.now() + 1000));
+        await start();
+        // The computer slept: the clock moved, the timer did not run.
+        jest.setSystemTime(Date.now() + 5000);
+        expect(getActiveImpersonation()).toBeNull();
+        expect(ended).toHaveBeenCalledTimes(2);
+    });
+
+    test('AuthExpire keeps a valid token and ends a revoked one', async () => {
+        await setup();
+        await start();
+        const port: any = { postMessage: jest.fn() };
+        const expire = () => (embed as any).updateAuthToken({}, port.postMessage);
+
+        await expire();
+        expect(port.postMessage).toHaveBeenCalledWith({
+            type: EmbedEvent.AuthExpire,
+            data: { authToken: 'act-as-token' },
+        });
+
+        (authService.verifyTokenService as jest.Mock).mockResolvedValue(false);
+        await expire();
+        expect(port.postMessage).toHaveBeenCalledTimes(1);
+        expect(ended.mock.calls[0][0].data.reason).toBe('revoked');
+    });
+
+    test('the exit button in the app stops it', async () => {
+        await setup();
+        await start();
+        postMessageToParent(getIFrameEl().contentWindow, {
+            type: EmbedEvent.ExitImpersonation,
+            data: {},
+        });
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        await flush();
+        expect(send).toHaveBeenLastCalledWith(HostEvent.StopImpersonation, {
+            userIdentifier: 'user-guid',
+        });
+        expect(ended).toHaveBeenCalledTimes(1);
+    });
+
+    test('a destroyed embed is not reloaded, and init drops the impersonation', async () => {
+        await setup();
+        embed.destroy();
+        reload.mockClear();
+        const { beginImpersonation } = await import('./impersonation');
+        beginImpersonation({ token: 't', ...startReply().data } as any);
+        expect(reload).not.toHaveBeenCalled();
+
+        await setup();
+        expect(getActiveImpersonation()).toBeNull();
+    });
+});
