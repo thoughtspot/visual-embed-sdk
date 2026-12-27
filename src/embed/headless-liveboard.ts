@@ -29,7 +29,7 @@ const DEFAULT_VIZ_PRELOAD_MARGIN = '200px';
 
 /**
  * Options for {@link HeadlessLiveboardEmbed.observeVizElements}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface ObserveVizElementsOptions {
     /** Element to watch, with everything inside it. Defaults to `document.body`. */
@@ -40,7 +40,7 @@ export interface ObserveVizElementsOptions {
 
 /**
  * Configuration for {@link HeadlessLiveboardEmbed}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  * @group Embed components
  */
 export interface HeadlessLiveboardViewConfig
@@ -85,7 +85,7 @@ export interface HeadlessLiveboardViewConfig
 
 /**
  * Options for {@link HeadlessLiveboardEmbed.drillDown}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessDrillDownOptions {
     /** The point clicked, as a Chart SDK chart reports it. */
@@ -114,7 +114,7 @@ const columnsKey = (payload: HeadlessVizDataPayload): string => (
  * charts). Filters, parameters and drill-downs work as in a
  * {@link LiveboardEmbed}: the host calls the methods below, and the new data
  * arrives as {@link EmbedEvent.HeadlessVizData}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  * @group Embed components
  * @example
  * ```js

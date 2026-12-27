@@ -5049,7 +5049,7 @@ export enum EmbedEvent {
      * Payload: {@link HeadlessVizDataPayload}.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
-     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example
      * ```js
      * headlessLiveboard.on(EmbedEvent.HeadlessVizData, ({ data }) => {
@@ -5066,7 +5066,7 @@ export enum EmbedEvent {
      * Payload: {@link VizesImpactedPayload}.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
-     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @example
      * ```js
      * headlessLiveboard.on(EmbedEvent.VizesImpacted, ({ data }) => {
@@ -8090,7 +8090,7 @@ export enum HostEvent {
      * shown. `HeadlessLiveboardEmbed.observeViz` sends this for you.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
-     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @param - `vizIds`: IDs of the visualizations on the host screen.
      * @example
      * ```js
@@ -8105,7 +8105,7 @@ export enum HostEvent {
      * drilled into.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
-     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @param - `vizId`: ID of the visualization.
      * @example
      * ```js
@@ -8122,7 +8122,7 @@ export enum HostEvent {
      * as {@link EmbedEvent.HeadlessVizData}.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
-     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
      * @param - Object parameter. Includes the following keys:
      * - `vizId`: ID of the visualization.
      * - `clickedPoint`: the point clicked, as `{ tuple: [{ columnId, value }] }`.

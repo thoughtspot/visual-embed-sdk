@@ -431,7 +431,7 @@ export interface UpdateDataAppNameRequest {
 
 /**
  * A point a Chart SDK chart reports, one value per column.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessChartPoint {
     tuple: Array<{ columnId: string; value: unknown }>;
@@ -439,7 +439,7 @@ export interface HeadlessChartPoint {
 
 /**
  * Request payload for {@link HostEvent.SetVizesOnHostScreen}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface SetVizesOnHostScreenRequest {
     /** IDs of the visualizations the host page is showing. */
@@ -448,7 +448,7 @@ export interface SetVizesOnHostScreenRequest {
 
 /**
  * A column a headless visualization can be drilled into.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessDrillColumn {
     id: string;
@@ -457,7 +457,7 @@ export interface HeadlessDrillColumn {
 
 /**
  * Response payload for {@link HostEvent.GetHeadlessDrillColumns}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface GetHeadlessDrillColumnsResponse {
     vizId: string;
@@ -466,7 +466,7 @@ export interface GetHeadlessDrillColumnsResponse {
 
 /**
  * Request payload for {@link HostEvent.HeadlessDrilldown}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessDrilldownRequest extends RequiredVizRequest {
     /** The point clicked. */

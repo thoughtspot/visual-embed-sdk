@@ -515,7 +515,7 @@ export interface DataAppTileErrorPayload extends DataAppTilePayload {
 
 /**
  * One column of a headless visualization.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessVizColumn {
     id: string;
@@ -528,7 +528,7 @@ export interface HeadlessVizColumn {
 /**
  * {@link EmbedEvent.HeadlessVizData}: a visualization's data, in the Chart
  * SDK `QueryData` shape.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessVizDataPayload extends EmbedEventPayloadBase {
     liveboardId?: string;
@@ -547,7 +547,7 @@ export interface HeadlessVizDataPayload extends EmbedEventPayloadBase {
 /**
  * {@link EmbedEvent.VizesImpacted}: visualizations whose data is about to
  * change.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface VizesImpactedPayload extends EmbedEventPayloadBase {
     liveboardId?: string;
