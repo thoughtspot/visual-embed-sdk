@@ -1,5 +1,6 @@
 import { HeadlessLiveboardEmbed } from './headless-liveboard';
 import * as authInstance from '../auth';
+import { ERROR_MESSAGE } from '../errors';
 import { init } from '../index';
 import {
     AuthType,
@@ -77,6 +78,10 @@ const tagged = (vizId: string, top = 0) => {
     return element;
 };
 
+const sendImpacted = (embed: HeadlessLiveboardEmbed, vizIds: string[]) => {
+    (embed as any).executeCallbacks(EmbedEvent.VizesImpacted, { data: { vizIds } });
+};
+
 const sendVizData = (embed: HeadlessLiveboardEmbed, vizId: string, columnIds: string[]) => {
     (embed as any).executeCallbacks(EmbedEvent.HeadlessVizData, vizData(vizId, columnIds));
 };
@@ -88,9 +93,9 @@ describe('HeadlessLiveboardEmbed', () => {
         expect(src).toContain('#/embed/headless-liveboard/lb-1?vizesOnHostScreen=viz-a%2Cviz-b');
     });
 
-    it('loads every viz when no vizIds are given', async () => {
+    it('loads no viz up front when no vizIds are given', async () => {
         await renderEmbed();
-        expect(getIFrameEl().src).not.toContain('vizesOnHostScreen');
+        expect(getIFrameEl().src).toMatch(/headless-liveboard\/lb-1\?vizesOnHostScreen=$/);
     });
 
     it('URL-encodes the liveboard id', async () => {
@@ -229,9 +234,11 @@ describe('HeadlessLiveboardEmbed', () => {
             expect(observe).toHaveBeenCalledTimes(3);
         });
 
-        it('keeps the configured first load when no element is tagged yet', async () => {
-            await renderEmbed({ observeVizElements: true });
-            expect(getIFrameEl().src).not.toContain('vizesOnHostScreen');
+        it('keeps the preloaded vizzes along with those on screen', async () => {
+            const root = getRootEl2();
+            root.append(tagged('viz-a'), tagged('viz-b', 5000));
+            await renderEmbed({ vizIds: ['kpi'], observeVizElements: { root } });
+            expect(getIFrameEl().src).toContain('vizesOnHostScreen=kpi%2Cviz-a');
         });
 
         it('follows tagged elements added, removed and retagged later', async () => {
@@ -342,9 +349,12 @@ describe('HeadlessLiveboardEmbed', () => {
         });
 
         it('drills down from the clicked point', async () => {
-            const { embed, trigger } = await renderEmbed();
+            const { embed, trigger } = await renderEmbed({ vizIds: ['viz-a'] });
             const clickedPoint = { tuple: [{ columnId: 'color', value: 'almond' }] };
-            await embed.drillDown('viz-a', { clickedPoint, columnId: 'ship-mode' });
+            const drill = embed.drillDown('ship-mode', { vizId: 'viz-a', clickedPoint });
+            await flushMicrotasks();
+            sendVizData(embed, 'viz-a', ['ship-mode', 'revenue']);
+            await drill;
             expect(trigger).toHaveBeenCalledWith(HostEvent.HeadlessDrilldown, {
                 vizId: 'viz-a',
                 clickedPoint,
@@ -358,7 +368,10 @@ describe('HeadlessLiveboardEmbed', () => {
         it('filters with UpdateFilters', async () => {
             const { embed, trigger } = await renderEmbed();
             const filters = [{ columnName: 'Color', operator: 'IN', values: ['almond'] }];
-            await embed.filter(filters as any);
+            const filtered = embed.filter(filters as any);
+            await flushMicrotasks();
+            sendImpacted(embed, []);
+            await filtered;
             expect(trigger).toHaveBeenCalledWith(HostEvent.UpdateFilters, { filters });
         });
 
@@ -367,8 +380,14 @@ describe('HeadlessLiveboardEmbed', () => {
             const runtimeFilters = [{ columnName: 'Color', operator: RuntimeFilterOp.EQ, values: ['almond'] }];
             const parameters = [{ name: 'Date List Param', value: '07/04/2022' }];
 
-            await embed.updateRuntimeFilters(runtimeFilters);
-            await embed.updateParameters(parameters);
+            const filtered = embed.updateRuntimeFilters(runtimeFilters);
+            await flushMicrotasks();
+            sendImpacted(embed, []);
+            await filtered;
+            const updated = embed.updateParameters(parameters);
+            await flushMicrotasks();
+            sendImpacted(embed, []);
+            await updated;
             await embed.getFilters();
             await embed.getParameters();
 
@@ -376,6 +395,352 @@ describe('HeadlessLiveboardEmbed', () => {
             expect(trigger).toHaveBeenCalledWith(HostEvent.UpdateParameters, parameters);
             expect(trigger).toHaveBeenCalledWith(HostEvent.GetFilters);
             expect(trigger).toHaveBeenCalledWith(HostEvent.GetParameters);
+        });
+    });
+
+    describe('renderChart', () => {
+        const onScreen = (element: Element) => intersect([{ target: element, isIntersecting: true }]);
+        const draw = (embed: HeadlessLiveboardEmbed, options: any = {}, vizId = 'viz-a') => {
+            const element = document.createElement('div');
+            document.body.append(element);
+            const onStatusChange = jest.fn();
+            const onError = jest.fn();
+            const chart = embed.renderChart(vizId, element, { onStatusChange, onError, ...options });
+            const statuses = () => onStatusChange.mock.calls.map(([status]) => status);
+            return {
+                element, chart, statuses, onError,
+            };
+        };
+
+        it('loads the viz once on screen and hands its rows over in column order', async () => {
+            const { embed, trigger } = await renderEmbed();
+            const onData = jest.fn();
+            const { element, statuses } = draw(embed, { onData });
+            expect(element.getAttribute('data-ts-viz-id')).toBe('viz-a');
+            expect(element.getAttribute('data-ts-status')).toBe('loading');
+
+            onScreen(element);
+            await flushMicrotasks();
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-a'] });
+
+            const payload = {
+                ...vizData('viz-a', ['color', 'revenue']).data,
+                name: 'Revenue',
+                queryData: [{ data: { columns: ['revenue', 'color'], dataValue: [[10, 'red']] } }],
+            };
+            (embed as any).executeCallbacks(EmbedEvent.HeadlessVizData, { data: payload });
+            expect(onData).toHaveBeenCalledWith(expect.objectContaining({
+                vizId: 'viz-a', name: 'Revenue', rows: [['red', 10]], raw: payload,
+            }));
+            sendImpacted(embed, ['viz-a']);
+            sendVizData(embed, 'viz-a', ['color']);
+            await flushMicrotasks();
+            expect(statuses()).toEqual(['loading', 'ready', 'updating', 'ready']);
+            expect(element.getAttribute('data-ts-status')).toBe('ready');
+        });
+
+        it('replaces the chart in an element, and cleans the element on destroy', async () => {
+            const { embed } = await renderEmbed();
+            const first = jest.fn();
+            const second = jest.fn();
+            const { element, chart } = draw(embed, { onData: first });
+            const replacement = embed.renderChart('viz-b', element, { onData: second });
+            chart.destroy();
+            expect(element.getAttribute('data-ts-viz-id')).toBe('viz-b');
+            sendVizData(embed, 'viz-a', ['c1']);
+            sendVizData(embed, 'viz-b', ['c1']);
+            expect(first).not.toHaveBeenCalled();
+            expect(second).toHaveBeenCalledTimes(1);
+
+            replacement.destroy();
+            expect(element.hasAttribute('data-ts-viz-id')).toBe(false);
+            expect(element.hasAttribute('data-ts-status')).toBe(false);
+            sendVizData(embed, 'viz-b', ['c1']);
+            expect(second).toHaveBeenCalledTimes(1);
+        });
+
+        it('draws data that arrived before the chart was added', async () => {
+            const { embed } = await renderEmbed();
+            sendVizData(embed, 'viz-a', ['c1']);
+            const onData = jest.fn();
+            const { element } = draw(embed, { onData });
+            await flushMicrotasks();
+            expect(onData).toHaveBeenCalledTimes(1);
+            expect(element.getAttribute('data-ts-status')).toBe('ready');
+        });
+
+        it('reports what cannot be shown as an error', async () => {
+            const { embed } = await renderEmbed({}, { rendered: false });
+            expect(() => embed.renderChart('viz-a', '#missing')).toThrow(
+                ERROR_MESSAGE.HEADLESS_CHART_ELEMENT_NOT_FOUND,
+            );
+            const missing = draw(embed, { onData: jest.fn() }, 'deleted-viz');
+            const undrawable = draw(embed);
+            const refused = draw(embed, { onData: jest.fn() }, 'viz-b');
+            (embed as any).executeCallbacks(EmbedEvent.LiveboardRendered, {
+                data: { visualizations: [{ vizId: 'viz-a' }, { vizId: 'viz-b' }] },
+            });
+            sendVizData(embed, 'viz-a', ['c1']);
+            (embed as any).executeCallbacks(EmbedEvent.Error, { data: { vizId: 'viz-b', error: 'No access' } });
+            await flushMicrotasks();
+
+            const message = ({ onError }: typeof missing) => onError.mock.calls[0][0].message;
+            expect(message(missing)).toBe(ERROR_MESSAGE.HEADLESS_VIZ_NOT_FOUND);
+            expect(message(undrawable)).toBe(ERROR_MESSAGE.HEADLESS_CHART_NOT_DRAWABLE);
+            expect(message(refused)).toBe('No access');
+            expect(refused.element.getAttribute('data-ts-status')).toBe('error');
+        });
+
+        describe('timeouts', () => {
+            afterEach(() => jest.useRealTimers());
+
+            it('fails every chart when the Liveboard does not load', async () => {
+                jest.useFakeTimers();
+                const { embed } = await renderEmbed({}, { rendered: false });
+                const { onError } = draw(embed, { onData: jest.fn() });
+                const filtered = expect(embed.filter([])).rejects.toThrow(
+                    ERROR_MESSAGE.HEADLESS_LIVEBOARD_NOT_LOADED,
+                );
+                jest.advanceTimersByTime(60000);
+                await filtered;
+                expect(onError.mock.calls[0][0].message).toBe(ERROR_MESSAGE.HEADLESS_LIVEBOARD_NOT_LOADED);
+            });
+
+            it('fails only charts on screen whose data does not come', async () => {
+                jest.useFakeTimers();
+                const { embed } = await renderEmbed();
+                const visible = draw(embed, { onData: jest.fn() });
+                const below = draw(embed, { onData: jest.fn() }, 'viz-b');
+                onScreen(visible.element);
+                jest.advanceTimersByTime(60000);
+                expect(visible.onError.mock.calls[0][0].message).toBe(
+                    ERROR_MESSAGE.HEADLESS_VIZ_DATA_TIMED_OUT,
+                );
+                expect(below.statuses()).toEqual(['loading']);
+            });
+        });
+    });
+
+    describe('changes', () => {
+        const filterOn = (columnName: string, value: string) => (
+            [{ columnName, operator: 'IN', values: [value] }] as any
+        );
+        const sentFilters = (trigger: jest.SpyInstance) => trigger.mock.calls
+            .filter(([event]) => event === HostEvent.UpdateFilters)
+            .map(([, { filters }]) => filters[0].values[0]);
+
+        it('runs one at a time, and replaces a waiting change to the same column', async () => {
+            const { embed, trigger } = await renderEmbed({ vizIds: ['viz-a'] });
+            const done: string[] = [];
+            const all = [
+                embed.filter(filterOn('Color', 'red')).then(() => done.push('red')),
+                embed.filter(filterOn('Color', 'blue')).then(() => done.push('blue')),
+                embed.filter(filterOn('Color', 'green')).then(() => done.push('green')),
+            ];
+            await flushMicrotasks();
+            expect(sentFilters(trigger)).toEqual(['red']);
+
+            sendImpacted(embed, ['viz-a', 'off-screen']);
+            await flushMicrotasks();
+            expect(done).toEqual([]);
+            sendVizData(embed, 'viz-a', ['c1']);
+            await flushMicrotasks();
+            expect(done).toEqual(['red']);
+            expect(sentFilters(trigger)).toEqual(['red', 'green']);
+
+            sendImpacted(embed, []);
+            await Promise.all(all);
+            expect(done).toHaveLength(3);
+        });
+
+        it('rejects a refused change and still runs the next one', async () => {
+            const { embed, trigger } = await renderEmbed();
+            const refused = embed.filter(filterOn('Missing', 'x'));
+            const next = embed.filter(filterOn('Color', 'red'));
+            await flushMicrotasks();
+            (embed as any).executeCallbacks(EmbedEvent.Error, { data: { error: 'No such filter' } });
+            await expect(refused).rejects.toThrow('No such filter');
+            await flushMicrotasks();
+            sendImpacted(embed, []);
+            await next;
+            expect(sentFilters(trigger)).toEqual(['x', 'red']);
+        });
+
+        it('finishes a change that affects nothing, and gives up on missing data', async () => {
+            jest.useFakeTimers();
+            try {
+                const { embed } = await renderEmbed({ vizIds: ['viz-a'] });
+                const unaffecting = embed.filter(filterOn('Color', 'red'));
+                await Promise.resolve();
+                await Promise.resolve();
+                jest.advanceTimersByTime(5000);
+                await unaffecting;
+
+                const stuck = embed.updateParameters([{ name: 'P', value: 1 }]);
+                await Promise.resolve();
+                await Promise.resolve();
+                sendImpacted(embed, ['viz-a']);
+                jest.advanceTimersByTime(60000);
+                await expect(stuck).rejects.toThrow(ERROR_MESSAGE.HEADLESS_CHANGE_TIMED_OUT);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        it('applies filters again after a reload, and sends an interrupted one again', async () => {
+            const embed = new HeadlessLiveboardEmbed({ liveboardId: 'lb-1', container: getRootEl() });
+            await embed.render();
+            const send = jest.spyOn((embed as any).hostEventClient, 'triggerHostEvent')
+                .mockResolvedValue(undefined);
+            markRendered(embed);
+            const applied = embed.filter(filterOn('Color', 'red'));
+            await flushMicrotasks();
+            sendImpacted(embed, []);
+            await applied;
+            const interrupted = embed.filter(filterOn('Size', 'xl'));
+            const drill = embed.drillDown('c1', { vizId: 'viz-a' });
+            const drillRefused = expect(drill).rejects.toThrow(ERROR_MESSAGE.HEADLESS_VIZ_NOT_ON_SCREEN);
+            await flushMicrotasks();
+            send.mockClear();
+
+            embed.trigger(HostEvent.Reload);
+            markRendered(embed);
+            await flushMicrotasks();
+            expect(send.mock.calls.map(([event, data]: any) => [event, data?.filters?.[0].columnName])).toEqual([
+                [HostEvent.Reload, undefined],
+                [HostEvent.UpdateFilters, 'Color'],
+                [HostEvent.UpdateFilters, 'Size'],
+            ]);
+            sendImpacted(embed, []);
+            await interrupted;
+            await drillRefused;
+        });
+
+        it('rejects unfinished and later changes once destroyed', async () => {
+            const { embed } = await renderEmbed();
+            const running = embed.filter(filterOn('Color', 'red'));
+            const waiting = embed.filter(filterOn('Size', 'xl'));
+            await flushMicrotasks();
+            embed.destroy();
+            await expect(running).rejects.toThrow(ERROR_MESSAGE.HEADLESS_LIVEBOARD_DESTROYED);
+            await expect(waiting).rejects.toThrow(ERROR_MESSAGE.HEADLESS_LIVEBOARD_DESTROYED);
+            await expect(embed.filter([])).rejects.toThrow(ERROR_MESSAGE.HEADLESS_LIVEBOARD_DESTROYED);
+        });
+
+        it('rejects a change made before render', async () => {
+            const embed = new HeadlessLiveboardEmbed({ liveboardId: 'lb-1', container: getRootEl() });
+            await expect(embed.filter([])).rejects.toThrow(ERROR_MESSAGE.RENDER_BEFORE_EVENTS_REQUIRED);
+        });
+    });
+
+    describe('point actions', () => {
+        const DAY_BUCKET = 1;
+        const clickedPoint = {
+            tuple: [
+                { columnId: 'color', value: 'red' },
+                { columnId: 'day', value: 1700000000 },
+                { columnId: 'revenue', value: 10 },
+            ],
+        };
+        const point = { vizId: 'viz-a', clickedPoint };
+        const renderWithData = async () => {
+            const rendered = await renderEmbed({ vizIds: ['viz-a', 'viz-b'] });
+            ['viz-a', 'viz-b'].forEach((vizId) => {
+                (rendered.embed as any).executeCallbacks(EmbedEvent.HeadlessVizData, {
+                    data: {
+                        vizId,
+                        columns: [
+                            { id: 'color', name: 'Color', type: 'ATTRIBUTE' },
+                            { id: 'day', name: 'Day', type: 'ATTRIBUTE' },
+                            { id: 'revenue', name: 'Revenue', type: 'MEASURE' },
+                        ],
+                        chartModel: { columns: [{ id: 'day', timeBucket: DAY_BUCKET }] },
+                    },
+                });
+            });
+            return rendered;
+        };
+        const finish = async (embed: HeadlessLiveboardEmbed, change: Promise<unknown>, times = 1) => {
+            for (let i = 0; i < times; i += 1) {
+                await flushMicrotasks();
+                sendImpacted(embed, []);
+            }
+            await change;
+        };
+
+        it('needs a target until a point is selected', async () => {
+            const { embed, trigger } = await renderWithData();
+            await expect(embed.crossFilter()).rejects.toThrow(ERROR_MESSAGE.HEADLESS_NO_POINT_SELECTED);
+            embed.selectPoint(point);
+            expect(embed.getSelectedPoint()).toEqual(point);
+            await finish(embed, embed.crossFilter());
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.UpdateCrossFilter, {
+                vizId: 'viz-a', conditions: [{ columnName: 'Color', values: ['red'] }],
+            });
+
+            sendVizData(embed, 'viz-a', ['other']);
+            expect(embed.getSelectedPoint()).toBeNull();
+        });
+
+        it('replaces a cross-filter on the same column, and removes only its own', async () => {
+            const { embed, trigger } = await renderWithData();
+            await finish(embed, embed.crossFilter(point));
+            await finish(embed, embed.crossFilter({ ...point, vizId: 'viz-b' }), 2);
+            await embed.removeCrossFilter({ vizId: 'viz-a' });
+            await finish(embed, embed.removeCrossFilter({ vizId: 'viz-b' }));
+            const conditions = [{ columnName: 'Color', values: ['red'] }];
+            expect(trigger.mock.calls.map(([, data]) => data)).toEqual([
+                { vizId: 'viz-a', conditions },
+                { vizId: 'viz-a', conditions: [] },
+                { vizId: 'viz-b', conditions },
+                { vizId: 'viz-b', conditions: [] },
+            ]);
+        });
+
+        it('filters by every selected point, and refuses a point with only measures', async () => {
+            const { embed, trigger } = await renderWithData();
+            const other = { tuple: [{ columnId: 'color', value: 'blue' }] };
+            await finish(embed, embed.filterOnPoint({ ...point, selectedPoints: [other] }));
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.UpdateFilters, {
+                filters: [{ columnName: 'Color', operator: RuntimeFilterOp.IN, values: ['red', 'blue'] }],
+            });
+            const measure = { tuple: [{ columnId: 'revenue', value: 10 }] };
+            await expect(embed.filterOnPoint({ vizId: 'viz-a', clickedPoint: measure })).rejects.toThrow(
+                ERROR_MESSAGE.HEADLESS_POINT_NOT_FILTERABLE,
+            );
+        });
+
+        it('gets underlying data and filter values', async () => {
+            const { embed, trigger } = await renderWithData();
+            const rows = { vizId: 'viz-a', columns: [] as any[], queryData: [] as any[] };
+            trigger.mockResolvedValueOnce(rows as any);
+            expect(await embed.getUnderlyingData({ ...point, maxRows: 5 })).toBe(rows);
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.GetHeadlessUnderlyingData, {
+                ...point, maxRows: 5,
+            });
+            await expect(embed.getUnderlyingData({ vizId: 'off-screen' })).rejects.toThrow(
+                ERROR_MESSAGE.HEADLESS_VIZ_NOT_ON_SCREEN,
+            );
+            trigger.mockResolvedValueOnce({ columnName: 'Color', values: ['red'] } as any);
+            expect(await embed.getFilterValues('Color', 're')).toEqual(['red']);
+            trigger.mockResolvedValueOnce(new Error('timed out') as any);
+            await expect(embed.getFilterValues('Color')).rejects.toThrow('timed out');
+        });
+
+        it('resets a viz, and goes back to ready when a drill is refused', async () => {
+            const { embed, trigger } = await renderWithData();
+            const element = document.createElement('div');
+            embed.renderChart('viz-a', element, { onData: jest.fn() });
+            const reset = embed.resetViz('viz-a');
+            await flushMicrotasks();
+            expect(trigger).toHaveBeenLastCalledWith(HostEvent.ResetHeadlessDrill, { vizId: 'viz-a' });
+            expect(element.getAttribute('data-ts-status')).toBe('updating');
+            sendVizData(embed, 'viz-a', ['color']);
+            await reset;
+
+            trigger.mockRejectedValueOnce({ error: 'Cannot drill here' });
+            await expect(embed.drillDown('size', point)).rejects.toThrow('Cannot drill here');
+            expect(element.getAttribute('data-ts-status')).toBe('ready');
         });
     });
 });

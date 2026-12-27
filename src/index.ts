@@ -32,9 +32,17 @@ import { PinboardEmbed, LiveboardViewConfig, LiveboardEmbed } from './embed/live
 import {
     HeadlessLiveboardEmbed,
     HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessUnderlyingDataTarget,
     ObserveVizElementsOptions,
 } from './embed/headless-liveboard';
+import type {
+    HeadlessChart,
+    HeadlessChartOptions,
+    HeadlessContextMenuEvent,
+    HeadlessPointTarget,
+    HeadlessVizStatus,
+    RenderedHeadlessChart,
+} from './embed/headless-chart';
 import { SearchEmbed, SearchViewConfig } from './embed/search';
 import { SearchBarEmbed, SearchBarViewConfig } from './embed/search-bar';
 import { SpotterAgentEmbed, SpotterAgentEmbedViewConfig, BodylessConversation, BodylessConversationViewConfig} from './embed/bodyless-conversation';
@@ -186,6 +194,10 @@ import {
     HeadlessDrillColumn,
     GetHeadlessDrillColumnsResponse,
     HeadlessDrilldownRequest,
+    GetHeadlessUnderlyingDataRequest,
+    GetHeadlessUnderlyingDataResponse,
+    GetHeadlessFilterValuesRequest,
+    GetHeadlessFilterValuesResponse,
 } from './contracts/host-event-contracts';
 import type {
     LiveboardRenderedData,
@@ -274,7 +286,13 @@ export {
     LiveboardEmbed,
     HeadlessLiveboardEmbed,
     HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessUnderlyingDataTarget,
+    HeadlessChart,
+    HeadlessChartOptions,
+    HeadlessContextMenuEvent,
+    HeadlessPointTarget,
+    HeadlessVizStatus,
+    RenderedHeadlessChart,
     ObserveVizElementsOptions,
     AppEmbed,
     DataAppEmbed,
@@ -409,6 +427,10 @@ export {
     HeadlessDrillColumn,
     GetHeadlessDrillColumnsResponse,
     HeadlessDrilldownRequest,
+    GetHeadlessUnderlyingDataRequest,
+    GetHeadlessUnderlyingDataResponse,
+    GetHeadlessFilterValuesRequest,
+    GetHeadlessFilterValuesResponse,
     LiveboardTab,
     LiveboardGroup,
     ApplicabilityLevel,

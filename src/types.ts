@@ -8138,6 +8138,62 @@ export enum HostEvent {
      * ```
      */
     HeadlessDrilldown = 'HeadlessDrilldown',
+    /**
+     * Undoes every drill-down on a visualization of a
+     * `HeadlessLiveboardEmbed`. The original data arrives as
+     * {@link EmbedEvent.HeadlessVizData}.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - `vizId`: ID of the visualization.
+     * @example
+     * ```js
+     * headlessLiveboard.trigger(HostEvent.ResetHeadlessDrill, { vizId: 'viz-1' });
+     * ```
+     */
+    ResetHeadlessDrill = 'ResetHeadlessDrill',
+    /**
+     * Gets the rows behind a point of a `HeadlessLiveboardEmbed`
+     * visualization, or behind the whole visualization. The visualization
+     * must be on the host screen.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `vizId`: ID of the visualization.
+     * - `clickedPoint`: the point, as `{ tuple: [{ columnId, value }] }`. Omit for
+     *   the rows behind the whole visualization.
+     * - `maxRows`: the most rows to get. Defaults to 100.
+     * Payload: {@link GetHeadlessUnderlyingDataRequest}.
+     * @example
+     * ```js
+     * const { columns, queryData } = await headlessLiveboard.trigger(
+     *     HostEvent.GetHeadlessUnderlyingData,
+     *     { vizId: 'viz-1', maxRows: 50 },
+     * );
+     * ```
+     */
+    GetHeadlessUnderlyingData = 'GetHeadlessUnderlyingData',
+    /**
+     * Gets the values a filter on a `HeadlessLiveboardEmbed` can take, for the
+     * host's own filter picker. At most 500 values are returned; use `search`
+     * to narrow them.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `columnName`: the column of a filter that is on the Liveboard.
+     * - `search`: only values that contain this text.
+     * Payload: {@link GetHeadlessFilterValuesRequest}.
+     * @example
+     * ```js
+     * const { values } = await headlessLiveboard.trigger(
+     *     HostEvent.GetHeadlessFilterValues,
+     *     { columnName: 'Color', search: 'al' },
+     * );
+     * ```
+     */
+    GetHeadlessFilterValues = 'GetHeadlessFilterValues',
 }
 
 /**
