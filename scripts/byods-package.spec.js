@@ -37,7 +37,8 @@ describe('byods subpath', () => {
 
     test('declared contract version matches the runtime value', () => {
         const dts = fs.readFileSync(path.join(ROOT, 'byods/index.d.ts'), 'utf8');
-        const declared = Number(/BYODS_CONTRACT_VERSION: (\d+);/.exec(dts)[1]);
-        expect(declared).toBe(cjsValues.BYODS_CONTRACT_VERSION);
+        const match = /BYODS_CONTRACT_VERSION:\s*(\d+)/.exec(dts);
+        expect(match).not.toBeNull();
+        expect(Number(match[1])).toBe(cjsValues.BYODS_CONTRACT_VERSION);
     });
 });

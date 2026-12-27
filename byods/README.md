@@ -1,7 +1,8 @@
 # `@thoughtspot/visual-embed-sdk/byods` (beta)
 
 Types and values for building a design-system bundle: your own components
-that ThoughtSpot renders in place of its own when it runs embedded.
+that ThoughtSpot renders in place of its own, in the ThoughtSpot app and in
+embedded ThoughtSpot.
 
 ```ts
 import {
@@ -10,8 +11,12 @@ import {
 } from '@thoughtspot/visual-embed-sdk/byods';
 ```
 
-Set the bundle's `contractVersion` to `BYODS_CONTRACT_VERSION`. ThoughtSpot
-loads a bundle only when the two match.
+Set the bundle's `contractVersion` to `BYODS_CONTRACT_VERSION`.
+`BYODS_CONTRACT_VERSION` is the contract version this SDK release was built
+with. ThoughtSpot loads a bundle only when its `contractVersion` equals the
+version the cluster expects, so after an SDK upgrade check that it still
+matches your cluster before you rebuild. Today every SDK release and every
+cluster use version 1.
 
 This subpath is in beta and may change between SDK releases.
 
