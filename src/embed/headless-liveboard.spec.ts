@@ -148,6 +148,28 @@ describe('HeadlessLiveboardEmbed', () => {
             expect(trigger).toHaveBeenCalledWith(HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-a'] });
         });
 
+        it('sends the set again after a reload, which goes back to the first one', async () => {
+            const embed = new HeadlessLiveboardEmbed({
+                liveboardId: 'lb-1', container: getRootEl(), vizIds: ['viz-a'],
+            });
+            await embed.render();
+            const send = jest.spyOn((embed as any).hostEventClient, 'triggerHostEvent')
+                .mockResolvedValue(undefined);
+            markRendered(embed);
+            await embed.setVizesOnHostScreen(['viz-a', 'viz-b']);
+            send.mockClear();
+
+            window.dispatchEvent(new Event('online'));
+            await flushMicrotasks();
+            expect(send.mock.calls.map(([type]) => type)).toEqual([HostEvent.Reload]);
+
+            markRendered(embed);
+            await flushMicrotasks();
+            expect(send).toHaveBeenLastCalledWith(
+                HostEvent.SetVizesOnHostScreen, { vizIds: ['viz-a', 'viz-b'] }, undefined,
+            );
+        });
+
         it('starts loading 200px before a viz scrolls into view, or as configured', async () => {
             const { embed } = await renderEmbed();
             embed.observeViz(document.createElement('div'), 'viz-a');

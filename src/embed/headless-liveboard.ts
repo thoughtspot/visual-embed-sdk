@@ -1,5 +1,6 @@
 import {
     BaseViewConfig,
+    ContextType,
     EmbedErrorCodes,
     EmbedErrorSeverity,
     EmbedEvent,
@@ -12,7 +13,10 @@ import {
 import type {
     HeadlessChartPoint,
     HeadlessDrillColumn,
+    HostEventRequest,
     HostFilterUpdate,
+    TriggerData,
+    TriggerResponse,
 } from '../contracts/host-event-contracts';
 import type {
     HeadlessVizDataPayload,
@@ -151,6 +155,9 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     private sentVizesOnHostScreen: string | null = null;
 
+    /** The set in the frame's URL, which a reload goes back to. */
+    private initialVizesOnHostScreen: string | null = null;
+
     private flushScheduled = false;
 
     private intersectionObserver?: IntersectionObserver;
@@ -220,6 +227,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         }
         const vizes = this.vizesOnHostScreenKey();
         this.sentVizesOnHostScreen = vizes;
+        this.initialVizesOnHostScreen = vizes;
         const postHashParams = this.getThoughtSpotPostUrlParams(
             vizes === null ? {} : { [VIZES_ON_HOST_SCREEN_PARAM]: vizes },
         );
@@ -236,6 +244,29 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         await super.render();
         await this.renderV1Embed(this.getIFrameSrc());
         return this;
+    }
+
+    /**
+     * Triggers an event on the hidden Liveboard. A {@link HostEvent.Reload}
+     * loads it again, and it then gets the visualizations on screen again.
+     * @param messageType The event to trigger.
+     * @param data The event's payload.
+     * @param context The context to trigger the event in.
+     */
+    public async trigger<
+        HostEventT extends HostEvent,
+        PayloadT = HostEventRequest<HostEventT>,
+        ContextT extends ContextType = ContextType,
+    >(
+        messageType: HostEventT,
+        data?: TriggerData<HostEventT>,
+        context?: ContextT,
+    ): Promise<TriggerResponse<PayloadT, HostEventT, ContextT>> {
+        if (messageType === HostEvent.Reload) {
+            this.isAppReady = false;
+            this.sentVizesOnHostScreen = this.initialVizesOnHostScreen;
+        }
+        return super.trigger<HostEventT, PayloadT, ContextT>(messageType, data, context);
     }
 
     /**
