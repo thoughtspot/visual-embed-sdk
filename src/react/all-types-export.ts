@@ -15,6 +15,13 @@ export {
     useSpotterAgent,
     useEmbedRef,
     useInit,
+    useHeadlessLiveboard,
+    HeadlessLiveboardProvider,
+    HeadlessViz,
+    HeadlessLiveboardProviderProps,
+    HeadlessVizProps,
+    HeadlessVizChart,
+    HeadlessContextMenu,
 } from './index';
 
 export {

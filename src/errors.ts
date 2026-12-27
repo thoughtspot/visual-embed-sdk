@@ -44,6 +44,7 @@ export const ERROR_MESSAGE = {
     HEADLESS_VIZ_NOT_FOUND: 'This visualization is not on the Liveboard.',
     HEADLESS_VIZ_NOT_ON_SCREEN: 'This visualization is not on the host screen, so it is not loaded.',
     HEADLESS_VIZ_DATA_TIMED_OUT: 'The data for this visualization did not arrive in time.',
+    HEADLESS_PROVIDER_MISSING: 'Put HeadlessViz inside a HeadlessLiveboardProvider, or pass it a liveboard.',
     HEADLESS_CHART_ELEMENT_NOT_FOUND: 'No element was found to draw the visualization in.',
     HEADLESS_CHART_NOT_DRAWABLE: 'Pass onData or chartUrl to draw this visualization.',
     HEADLESS_CHART_URL_INVALID: 'chartUrl must be an http or https URL.',
