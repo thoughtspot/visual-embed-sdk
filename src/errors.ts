@@ -34,6 +34,23 @@ export const ERROR_MESSAGE = {
     DRILLDOWN_INVALID_PAYLOAD: 'DrillDown requires a valid points object. Expected: { points: { clickedPoint?, selectedPoints? }, autoDrillDown?, vizId? }',
     UPDATEPARAMETERS_INVALID_PAYLOAD: 'UpdateParameters received an invalid applicability. Expected: { level: LIVEBOARD | TAB | GROUP, targetId } where targetId is required for TAB and GROUP levels',
     VIZ_ID_NOT_IN_EMBED: 'The vizId does not match the visualization this embed shows. Omit vizId, or pass the vizId the embed was created with.',
+    HEADLESS_LIVEBOARD_NOT_LOADED: 'The Liveboard did not load. Check that the user is signed in and can open it.',
+    HEADLESS_LIVEBOARD_RELOADED: 'The Liveboard reloaded before the change finished.',
+    HEADLESS_LIVEBOARD_DESTROYED: 'The Liveboard was removed from the page.',
+    HEADLESS_CHANGE_TIMED_OUT: 'The new data for this change did not arrive in time.',
+    HEADLESS_REQUEST_FAILED: 'ThoughtSpot could not complete the request.',
+    HEADLESS_NO_POINT_SELECTED: 'No point is selected. Pass a target.',
+    HEADLESS_POINT_NOT_FILTERABLE: 'This point has no attribute value to filter by.',
+    HEADLESS_VIZ_NOT_FOUND: 'This visualization is not on the Liveboard.',
+    HEADLESS_VIZ_NOT_ON_SCREEN: 'This visualization is not on the host screen, so it is not loaded.',
+    HEADLESS_VIZ_DATA_TIMED_OUT: 'The data for this visualization did not arrive in time.',
+    HEADLESS_PROVIDER_MISSING: 'Put HeadlessViz inside a HeadlessLiveboardProvider.',
+    HEADLESS_CHART_ELEMENT_NOT_FOUND: 'No element was found to draw the visualization in.',
+    HEADLESS_CHART_NOT_DRAWABLE: 'Pass onData or chartUrl to draw this visualization.',
+    HEADLESS_CHART_URL_INVALID: 'chartUrl must be an http or https URL.',
+    HEADLESS_CHART_NOT_STARTED: 'The chart did not start. Check that chartUrl serves a Chart SDK chart.',
+    HEADLESS_CHART_NOT_ANSWERING: 'The chart did not answer in time.',
+    HEADLESS_CHART_ROWS_MISSING: 'The chart asked for columns that the visualization does not have.',
 };
 
 export const CUSTOM_ACTIONS_ERROR_MESSAGE = {

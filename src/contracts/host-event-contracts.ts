@@ -21,6 +21,7 @@ import type {
     RuntimeFilter,
     RuntimeParameter,
 } from '../types';
+import type { HeadlessVizColumn } from './embed-event-payloads';
 import type {
     Applicability,
     EmbedApiHostEventMapping,
@@ -431,7 +432,7 @@ export interface UpdateDataAppNameRequest {
 
 /**
  * A point a Chart SDK chart reports, one value per column.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessChartPoint {
     tuple: Array<{ columnId: string; value: unknown }>;
@@ -439,7 +440,7 @@ export interface HeadlessChartPoint {
 
 /**
  * Request payload for {@link HostEvent.SetVizesOnHostScreen}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface SetVizesOnHostScreenRequest {
     /** IDs of the visualizations the host page is showing. */
@@ -448,7 +449,7 @@ export interface SetVizesOnHostScreenRequest {
 
 /**
  * A column a headless visualization can be drilled into.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessDrillColumn {
     id: string;
@@ -457,7 +458,7 @@ export interface HeadlessDrillColumn {
 
 /**
  * Response payload for {@link HostEvent.GetHeadlessDrillColumns}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface GetHeadlessDrillColumnsResponse {
     vizId: string;
@@ -466,7 +467,7 @@ export interface GetHeadlessDrillColumnsResponse {
 
 /**
  * Request payload for {@link HostEvent.HeadlessDrilldown}.
- * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface HeadlessDrilldownRequest extends RequiredVizRequest {
     /** The point clicked. */
@@ -477,6 +478,48 @@ export interface HeadlessDrilldownRequest extends RequiredVizRequest {
     columnGuid: string;
     /** Let ThoughtSpot pick the column instead of `columnGuid`. */
     autoDrillDown?: boolean;
+}
+
+/**
+ * Request payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessUnderlyingDataRequest extends RequiredVizRequest {
+    /** The point. Omit for the rows behind the whole visualization. */
+    clickedPoint?: HeadlessChartPoint;
+    /** The most rows to get. Defaults to 100. */
+    maxRows?: number;
+}
+
+/**
+ * Response payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessUnderlyingDataResponse {
+    vizId: string;
+    columns: HeadlessVizColumn[];
+    /** Chart SDK `QueryData[]`. */
+    queryData: unknown[];
+}
+
+/**
+ * Request payload for {@link HostEvent.GetHeadlessFilterValues}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessFilterValuesRequest {
+    /** The column of a filter that is on the Liveboard. */
+    columnName: string;
+    /** Only values that contain this text. */
+    search?: string;
+}
+
+/**
+ * Response payload for {@link HostEvent.GetHeadlessFilterValues}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessFilterValuesResponse {
+    columnName: string;
+    values: string[];
 }
 
 /**
@@ -591,6 +634,9 @@ export interface HostEventRequestMap {
     [HostEvent.SetVizesOnHostScreen]: SetVizesOnHostScreenRequest;
     [HostEvent.GetHeadlessDrillColumns]: RequiredVizRequest;
     [HostEvent.HeadlessDrilldown]: HeadlessDrilldownRequest;
+    [HostEvent.ResetHeadlessDrill]: RequiredVizRequest;
+    [HostEvent.GetHeadlessUnderlyingData]: GetHeadlessUnderlyingDataRequest;
+    [HostEvent.GetHeadlessFilterValues]: GetHeadlessFilterValuesRequest;
 
     // ==================== APPEARANCE ====================
     [HostEvent.UpdateTheme]: UpdateThemeRequest;
@@ -628,6 +674,8 @@ export type HostEventRequest<HostEventT extends HostEvent> =
 export interface HostEventResponseMap {
     [HostEvent.CreateShareableLink]: CreateShareableLinkResponse;
     [HostEvent.GetHeadlessDrillColumns]: GetHeadlessDrillColumnsResponse;
+    [HostEvent.GetHeadlessUnderlyingData]: GetHeadlessUnderlyingDataResponse;
+    [HostEvent.GetHeadlessFilterValues]: GetHeadlessFilterValuesResponse;
 }
 
 /**

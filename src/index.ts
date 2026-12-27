@@ -32,8 +32,19 @@ import { PinboardEmbed, LiveboardViewConfig, LiveboardEmbed } from './embed/live
 import {
     HeadlessLiveboardEmbed,
     HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessUnderlyingData,
+    HeadlessUnderlyingDataTarget,
+    ObserveVizElementsOptions,
 } from './embed/headless-liveboard';
+import type {
+    HeadlessChart,
+    HeadlessChartOptions,
+    HeadlessPointEvent,
+    HeadlessPointHandlers,
+    HeadlessPointTarget,
+    HeadlessVizStatus,
+    RenderedHeadlessChart,
+} from './embed/headless-chart';
 import { SearchEmbed, SearchViewConfig } from './embed/search';
 import { SearchBarEmbed, SearchBarViewConfig } from './embed/search-bar';
 import { SpotterAgentEmbed, SpotterAgentEmbedViewConfig, BodylessConversation, BodylessConversationViewConfig} from './embed/bodyless-conversation';
@@ -180,6 +191,15 @@ import {
     DataAppControl,
     DataAppControlValue,
     UpdateDataAppNameRequest,
+    SetVizesOnHostScreenRequest,
+    HeadlessChartPoint,
+    HeadlessDrillColumn,
+    GetHeadlessDrillColumnsResponse,
+    HeadlessDrilldownRequest,
+    GetHeadlessUnderlyingDataRequest,
+    GetHeadlessUnderlyingDataResponse,
+    GetHeadlessFilterValuesRequest,
+    GetHeadlessFilterValuesResponse,
 } from './contracts/host-event-contracts';
 import type {
     LiveboardRenderedData,
@@ -237,6 +257,9 @@ import type {
     CustomActionEventPayload,
     EmbedEventData,
     EmbedEventPayload,
+    HeadlessVizDataPayload,
+    HeadlessVizColumn,
+    VizesImpactedPayload,
 } from './contracts/embed-event-payloads';
 import {
     convertFilterChangedToUpdateFiltersPayload,
@@ -265,7 +288,16 @@ export {
     LiveboardEmbed,
     HeadlessLiveboardEmbed,
     HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessUnderlyingData,
+    HeadlessUnderlyingDataTarget,
+    HeadlessChart,
+    HeadlessChartOptions,
+    HeadlessPointEvent,
+    HeadlessPointHandlers,
+    HeadlessPointTarget,
+    HeadlessVizStatus,
+    RenderedHeadlessChart,
+    ObserveVizElementsOptions,
     AppEmbed,
     DataAppEmbed,
     DataAppEmbedViewConfig,
@@ -394,6 +426,15 @@ export {
     DataAppControl,
     DataAppControlValue,
     UpdateDataAppNameRequest,
+    SetVizesOnHostScreenRequest,
+    HeadlessChartPoint,
+    HeadlessDrillColumn,
+    GetHeadlessDrillColumnsResponse,
+    HeadlessDrilldownRequest,
+    GetHeadlessUnderlyingDataRequest,
+    GetHeadlessUnderlyingDataResponse,
+    GetHeadlessFilterValuesRequest,
+    GetHeadlessFilterValuesResponse,
     LiveboardTab,
     LiveboardGroup,
     ApplicabilityLevel,
@@ -498,6 +539,9 @@ export {
     DataAppTileErrorPayload,
     DataAppTileSource,
     CustomActionEventPayload,
+    HeadlessVizDataPayload,
+    HeadlessVizColumn,
+    VizesImpactedPayload,
     EmbedEventData,
     EmbedEventPayload,
 };

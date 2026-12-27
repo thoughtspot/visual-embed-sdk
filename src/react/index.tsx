@@ -614,6 +614,19 @@ export function useSpotterAgent(config: SpotterAgentEmbedViewConfig) {
 }
 
 export {
+    useHeadlessLiveboard,
+    HeadlessLiveboardProvider,
+    HeadlessViz,
+} from './headless-liveboard';
+export type {
+    HeadlessLiveboardProviderProps,
+    HeadlessVizProps,
+    HeadlessVizChart,
+    HeadlessContextMenu,
+    HeadlessPointContextMenuEvent,
+} from './headless-liveboard';
+
+export {
     LiveboardViewConfig,
     SearchViewConfig,
     AppViewConfig,
