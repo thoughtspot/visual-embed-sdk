@@ -22,6 +22,7 @@ export {
     HeadlessVizProps,
     HeadlessVizChart,
     HeadlessContextMenu,
+    HeadlessPointContextMenuEvent,
 } from './index';
 
 export {
@@ -55,10 +56,12 @@ export {
     LiveboardViewConfig,
     DataAppEmbedViewConfig,
     HeadlessLiveboardViewConfig,
+    HeadlessUnderlyingData,
     HeadlessUnderlyingDataTarget,
     HeadlessChart,
     HeadlessChartOptions,
-    HeadlessContextMenuEvent,
+    HeadlessPointEvent,
+    HeadlessPointHandlers,
     HeadlessPointTarget,
     HeadlessVizStatus,
     RenderedHeadlessChart,

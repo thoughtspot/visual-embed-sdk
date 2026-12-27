@@ -623,6 +623,7 @@ export type {
     HeadlessVizProps,
     HeadlessVizChart,
     HeadlessContextMenu,
+    HeadlessPointContextMenuEvent,
 } from './headless-liveboard';
 
 export {

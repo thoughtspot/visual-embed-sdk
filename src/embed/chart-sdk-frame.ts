@@ -22,7 +22,16 @@ enum FromChart {
     InitStart = 'InitStart',
     GetDataForQuery = 'GetDataForQuery',
     OpenContextMenu = 'OpenContextMenu',
+    DispatchChartInteraction = 'DispatchChartInteraction',
 }
+
+type PointHandler = 'onPointClick' | 'onPointDoubleClick' | 'onPointContextMenu';
+
+/** Right-clicks come as `OpenContextMenu`, which also has the selected points. */
+const INTERACTION_HANDLERS: Record<string, PointHandler> = {
+    VizPointClick: 'onPointClick',
+    VizPointDoubleClick: 'onPointDoubleClick',
+};
 
 interface QueryData {
     data: { columns: string[]; dataValue: unknown[][] };
@@ -48,13 +57,14 @@ interface ChartReply {
     queries?: ChartQuery[];
 }
 
-interface OpenContextMenuDetail {
+interface PointDetail {
     clickedPoint?: HeadlessChartPoint;
     selectedPoints?: HeadlessChartPoint[];
     event?: { clientX?: number; clientY?: number };
 }
 
-export interface ChartSdkFrameMenuEvent {
+export interface ChartSdkFrameEvent {
+    handler: PointHandler;
     clickedPoint?: HeadlessChartPoint;
     selectedPoints?: HeadlessChartPoint[];
     clientX: number;
@@ -131,7 +141,7 @@ export class ChartSdkFrame {
         root: Element,
         chartUrl: string,
         private readonly vizId: string,
-        private readonly onContextMenu: (event: ChartSdkFrameMenuEvent) => void,
+        private readonly onPointEvent: (event: ChartSdkFrameEvent) => void,
     ) {
         this.url = toChartUrl(chartUrl);
         this.started = new Promise((resolve, reject) => {
@@ -234,7 +244,10 @@ export class ChartSdkFrame {
             clearTimeout(this.startTimer);
             this.markStarted();
         } else if (eventType === FromChart.OpenContextMenu) {
-            this.openContextMenu(payload);
+            this.sendPointEvent('onPointContextMenu', payload);
+        } else if (eventType === FromChart.DispatchChartInteraction) {
+            const handler = INTERACTION_HANDLERS[payload?.type];
+            if (handler) this.sendPointEvent(handler, payload.eventPayload);
         }
     };
 
@@ -249,9 +262,10 @@ export class ChartSdkFrame {
         }
     }
 
-    private openContextMenu(detail: OpenContextMenuDetail = {}): void {
+    private sendPointEvent(handler: PointHandler, detail: PointDetail = {}): void {
         const { left, top } = this.iFrame.getBoundingClientRect();
-        this.onContextMenu({
+        this.onPointEvent({
+            handler,
             clickedPoint: detail.clickedPoint,
             selectedPoints: detail.selectedPoints,
             clientX: left + (detail.event?.clientX ?? 0),

@@ -36,12 +36,12 @@ describe('ChartSdkFrame', () => {
     let frame: ChartSdkFrame;
     let sent: Array<{ eventType: string; payload: any }>;
     let answers: Record<string, unknown>;
-    const onContextMenu = jest.fn();
+    const onPointEvent = jest.fn();
 
     const iFrame = () => root.querySelector('iframe');
 
     const createFrame = () => {
-        frame = new ChartSdkFrame(root, CHART_URL, 'viz-a', onContextMenu);
+        frame = new ChartSdkFrame(root, CHART_URL, 'viz-a', onPointEvent);
         iFrame().contentWindow.postMessage = ((message: any, origin: string, [port]: any[]) => {
             expect(origin).toBe(CHART_ORIGIN);
             sent.push(message);
@@ -73,7 +73,7 @@ describe('ChartSdkFrame', () => {
             Initialize: { isConfigValid: true },
             GetDataQuery: { queries: [{ queryColumns: [{ id: 'revenue' }, { id: 'color' }] }] },
         };
-        onContextMenu.mockClear();
+        onPointEvent.mockClear();
     });
 
     afterEach(() => {
@@ -168,13 +168,23 @@ describe('ChartSdkFrame', () => {
         });
     });
 
-    it('reports a right-click in page coordinates', () => {
+    it.each([
+        ['onPointContextMenu', 'OpenContextMenu', (point: object) => point],
+        ['onPointClick', 'DispatchChartInteraction', (eventPayload: object) => ({
+            type: 'VizPointClick', eventPayload,
+        })],
+        ['onPointDoubleClick', 'DispatchChartInteraction', (eventPayload: object) => ({
+            type: 'VizPointDoubleClick', eventPayload,
+        })],
+    ])('reports %s in page coordinates', (handler, eventType, toPayload) => {
         createFrame();
         iFrame().getBoundingClientRect = () => ({ left: 100, top: 50 } as DOMRect);
         const clickedPoint = { tuple: [{ columnId: 'color', value: 'red' }] };
-        fromChart('OpenContextMenu', { clickedPoint, event: { clientX: 5, clientY: 6 } });
-        expect(onContextMenu).toHaveBeenCalledWith({
-            clickedPoint, selectedPoints: undefined, clientX: 105, clientY: 56,
+        fromChart(eventType, toPayload({ clickedPoint, event: { clientX: 5, clientY: 6 } }));
+        fromChart('DispatchChartInteraction', { type: 'PointerDown' });
+        expect(onPointEvent).toHaveBeenCalledTimes(1);
+        expect(onPointEvent).toHaveBeenCalledWith({
+            handler, clickedPoint, selectedPoints: undefined, clientX: 105, clientY: 56,
         });
     });
 
@@ -190,11 +200,11 @@ describe('ChartSdkFrame', () => {
             origin: CHART_ORIGIN,
             source: chartWindow,
         }));
-        expect(onContextMenu).not.toHaveBeenCalled();
+        expect(onPointEvent).not.toHaveBeenCalled();
     });
 
     it('refuses a URL that is not http or https', () => {
-        expect(() => new ChartSdkFrame(root, 'javascript:alert(1)', 'viz-a', onContextMenu)).toThrow(
+        expect(() => new ChartSdkFrame(root, 'javascript:alert(1)', 'viz-a', onPointEvent)).toThrow(
             ERROR_MESSAGE.HEADLESS_CHART_URL_INVALID,
         );
         expect(iFrame()).toBeNull();

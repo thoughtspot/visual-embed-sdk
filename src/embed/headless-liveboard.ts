@@ -7,13 +7,11 @@ import {
     ErrorDetailsTypes,
     HostEvent,
     RuntimeFilter,
-    RuntimeFilterOp,
     RuntimeParameter,
     SearchLiveboardCommonViewConfig,
 } from '../types';
 import type {
     CrossFilterCondition,
-    GetHeadlessUnderlyingDataResponse,
     HeadlessDrillColumn,
     HostEventRequest,
     HostFilterUpdate,
@@ -21,16 +19,20 @@ import type {
     TriggerResponse,
 } from '../contracts/host-event-contracts';
 import type {
+    HeadlessVizColumn,
     HeadlessVizDataPayload,
     VizesImpactedPayload,
 } from '../contracts/embed-event-payloads';
 import { ERROR_MESSAGE } from '../errors';
 import {
+    HeadlessChart,
     HeadlessChartOptions,
     HeadlessChartSlot,
     HeadlessPointTarget,
     HeadlessVizStatus,
     RenderedHeadlessChart,
+    toHeadlessChart,
+    toRows,
     VIZ_ID_ATTRIBUTE,
 } from './headless-chart';
 import { ChangeQueue } from './headless-change-queue';
@@ -116,6 +118,17 @@ export interface HeadlessLiveboardViewConfig
 export interface HeadlessUnderlyingDataTarget extends HeadlessPointTarget {
     /** The most rows to get. Defaults to 100. */
     maxRows?: number;
+}
+
+/**
+ * The rows behind a point, from {@link HeadlessLiveboardEmbed.getUnderlyingData}.
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessUnderlyingData {
+    /** The columns, in row order. */
+    columns: HeadlessVizColumn[];
+    /** One array of values per row, in the order of `columns`. */
+    rows: unknown[][];
 }
 
 /** What a running change still waits for. */
@@ -265,7 +278,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     private runningChange: RunningChange | null = null;
 
-    private selectedPoint: HeadlessPointTarget | null = null;
+    private selectedPoint?: HeadlessPointTarget;
 
     private readonly crossFilters = new Map<string, CrossFilterCondition[]>();
 
@@ -343,13 +356,15 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     private onReload(): void {
         this.isAppReady = false;
+        this.loadError = null;
         this.isReapplyNeeded = true;
         this.sentVizesOnHostScreen = this.initialVizesOnHostScreen;
         this.crossFilters.clear();
         this.drillColumns.clear();
         clearTimeout(this.loadTimer);
         this.loadTimer = setTimeout(this.onLoadTimeout, LOAD_TIMEOUT_MS);
-        this.latestVizData.forEach((_, vizId) => this.setVizState(vizId, 'updating'));
+        new Set([...this.vizStates.keys(), ...this.vizesOnHostScreen])
+            .forEach((vizId) => this.showReloading(vizId));
         this.runningChange?.reject(RELOADED);
     }
 
@@ -360,6 +375,10 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     private setVizState(vizId: string, status: HeadlessVizStatus, error?: Error): void {
         this.vizStates.set(vizId, { status, error });
         this.chartsOf(vizId).forEach((chart) => chart.setStatus(status, error));
+    }
+
+    private showReloading(vizId: string): void {
+        this.setVizState(vizId, this.latestVizData.has(vizId) ? 'updating' : 'loading');
     }
 
     private chartsOf(vizId: string): HeadlessChartSlot[] {
@@ -390,7 +409,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     private finishWaitingFor(vizId: string): void {
         const change = this.runningChange;
-        if (change?.waitingFor.delete(vizId) && !change.waitingFor.size) {
+        if (change?.waitingFor.delete(vizId) && change.isAffectedKnown && !change.waitingFor.size) {
             change.resolve();
         }
     }
@@ -411,7 +430,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
             this.selectedPoint?.vizId === vizId
             && previous && columnsKey(previous) !== columnsKey(vizData)
         ) {
-            this.selectedPoint = null;
+            this.selectedPoint = undefined;
         }
         this.vizStates.set(vizId, { status: 'ready' });
         this.chartsOf(vizId).forEach((chart) => chart.draw(vizData));
@@ -421,9 +440,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     private onVizesImpacted = (payload: { data: VizesImpactedPayload }) => {
         const vizIds = payload?.data?.vizIds ?? [];
         const onScreen = vizIds.filter((vizId) => this.vizesOnHostScreen.has(vizId));
-        vizIds.forEach((vizId) => {
-            this.setVizState(vizId, this.latestVizData.has(vizId) ? 'updating' : 'loading');
-        });
+        vizIds.forEach((vizId) => this.showReloading(vizId));
         onScreen.forEach((vizId) => this.expectVizData(vizId));
         const change = this.runningChange;
         if (change && !change.vizId) {
@@ -440,6 +457,7 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         const error = toError(details);
         if (details?.vizId) {
             this.setVizState(details.vizId, 'error', error);
+            if (this.runningChange?.vizId === details.vizId) this.runningChange.reject(error);
             this.stopExpectingVizData(details.vizId);
         } else if (!this.runningChange?.isAffectedKnown) {
             this.runningChange?.reject(error);
@@ -692,7 +710,8 @@ export class HeadlessLiveboardEmbed extends V1Embed {
      * @param target The element to draw in, or a selector for it.
      * @param options How to draw it: `onData` for the host's own chart, or
      * `chartUrl` for a Chart SDK chart.
-     * @returns The chart, to remove it with `destroy()`.
+     * @returns The chart, to load it again with `retry()` or remove it with
+     * `destroy()`.
      * @example
      * ```js
      * const chart = headlessLiveboard.renderChart('<viz-id>', '#revenue', {
@@ -715,15 +734,15 @@ export class HeadlessLiveboardEmbed extends V1Embed {
         const chart = new HeadlessChartSlot(vizId, element, {
             ...options,
             chartUrl: options.chartUrl ?? this.chartUrl,
-            onContextMenu: (event) => {
-                this.selectPoint(event);
-                options.onContextMenu?.(event);
-            },
+        }, {
+            retry: this.retry,
+            selectPoint: this.selectPoint,
         });
         this.charts.set(element, chart);
         this.observeViz(element, vizId);
         this.showLatest(chart);
         return {
+            retry: () => this.retry(vizId),
             destroy: () => {
                 if (this.charts.get(element) !== chart) return;
                 this.charts.delete(element);
@@ -748,12 +767,54 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     }
 
     /**
-     * The latest data sent for a visualization, or `undefined` if none has
-     * arrived yet. Lets a chart mounted late draw without waiting.
+     * The latest data of a visualization, or `undefined` if none has arrived
+     * yet. {@link EmbedEvent.HeadlessVizData} has it as ThoughtSpot sent it.
      * @param vizId ID of the visualization.
      */
-    public getVizData(vizId: string): HeadlessVizDataPayload | undefined {
-        return this.latestVizData.get(vizId);
+    public getVizData(vizId: string): HeadlessChart | undefined {
+        const vizData = this.latestVizData.get(vizId);
+        return vizData && toHeadlessChart(vizData, this.retry);
+    }
+
+    /**
+     * Loads one visualization again, for example after an error. It keeps its
+     * filters and drill-downs, and must be on screen. If the Liveboard itself
+     * did not load, this reloads the Liveboard.
+     * @param vizId ID of the visualization.
+     */
+    public retry = async (vizId: string): Promise<void> => {
+        if (this.loadError) {
+            await this.reload();
+            return;
+        }
+        await this.changes.add(() => this.apply(() => this.loadVizAgain(vizId), vizId));
+    };
+
+    /** ThoughtSpot loads what comes on screen, so take it off and put it back. */
+    private async loadVizAgain(vizId: string): Promise<void> {
+        const others = [...this.vizesOnHostScreen].filter((id) => id !== vizId);
+        await getAnswer(this.trigger(HostEvent.SetVizesOnHostScreen, { vizIds: others }));
+        this.sentVizesOnHostScreen = null;
+        await this.scheduleVizesFlush();
+    }
+
+    /**
+     * Loads the Liveboard again, and applies the filters and parameters again.
+     * Cross-filters and drill-downs are lost. Resolves once the visualizations
+     * on screen have loaded.
+     */
+    public reload(): Promise<void> {
+        return this.changes.add(async () => {
+            this.trigger(HostEvent.Reload);
+            await this.whenReady();
+            const isLoading = (vizId: string) => (
+                ['loading', 'updating'].includes(this.getVizState(vizId).status)
+            );
+            await this.waitForChange({
+                isAffectedKnown: !this.appliedChanges.size,
+                waitingFor: new Set([...this.vizesOnHostScreen].filter(isLoading)),
+            });
+        });
     }
 
     /**
@@ -786,37 +847,52 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     }
 
     private async sendAndWait(send: () => Promise<unknown>, vizId?: string): Promise<void> {
+        if (!vizId) {
+            // Some events are never answered: only a refusal counts.
+            await this.waitForChange({ isAffectedKnown: false, waitingFor: new Set() }, send);
+            return;
+        }
+        const before = this.getVizState(vizId);
+        this.showReloading(vizId);
+        try {
+            await this.waitForChange(
+                { vizId, isAffectedKnown: true, waitingFor: new Set([vizId]) },
+                () => getAnswer(send()),
+            );
+        } catch (error) {
+            // Its own error, or a reload, has already changed its state.
+            if (error !== RELOADED && this.getVizState(vizId).status !== 'error') {
+                this.setVizState(vizId, before.status, before.error);
+            }
+            throw error;
+        }
+    }
+
+    private async waitForChange(
+        expected: Omit<RunningChange, 'resolve' | 'reject'>,
+        send?: () => Promise<unknown>,
+    ): Promise<void> {
         const timers: Array<ReturnType<typeof setTimeout>> = [];
         try {
             await new Promise<void>((resolve, reject) => {
-                const change: RunningChange = {
-                    vizId,
-                    isAffectedKnown: !!vizId,
-                    waitingFor: new Set(vizId ? [vizId] : []),
-                    resolve,
-                    reject,
+                const change: RunningChange = { ...expected, resolve, reject };
+                const resolveIfDone = () => {
+                    if (change.isAffectedKnown && !change.waitingFor.size) resolve();
                 };
                 this.runningChange = change;
-                timers.push(setTimeout(
-                    () => reject(new Error(ERROR_MESSAGE.HEADLESS_CHANGE_TIMED_OUT)),
-                    CHANGE_TIMEOUT_MS,
-                ));
-                if (vizId) {
-                    this.setVizState(vizId, 'updating');
-                    getAnswer(send()).catch(reject);
-                    return;
-                }
-                timers.push(setTimeout(() => {
-                    if (!change.isAffectedKnown) resolve();
-                }, NO_IMPACT_MS));
-                // Some events are never answered: only a refusal counts.
-                send().catch((error) => reject(toError(error)));
+                timers.push(
+                    setTimeout(
+                        () => reject(new Error(ERROR_MESSAGE.HEADLESS_CHANGE_TIMED_OUT)),
+                        CHANGE_TIMEOUT_MS,
+                    ),
+                    setTimeout(() => {
+                        change.isAffectedKnown = true;
+                        resolveIfDone();
+                    }, NO_IMPACT_MS),
+                );
+                resolveIfDone();
+                send?.().catch((error) => reject(toError(error)));
             });
-        } catch (error) {
-            if (vizId && this.getVizState(vizId).status === 'updating' && error !== RELOADED) {
-                this.setVizState(vizId, 'ready');
-            }
-            throw error;
         } finally {
             timers.forEach(clearTimeout);
             this.runningChange = null;
@@ -887,29 +963,34 @@ export class HeadlessLiveboardEmbed extends V1Embed {
     }
 
     /**
-     * Sets the selected point, which point actions use when they get no
-     * target. A right-click in a chart drawn from `chartUrl` sets it too. It is
+     * The point clicked last, in a chart drawn from `chartUrl` or in a React
+     * `HeadlessViz`. Point actions use it when they get no target. It is
      * forgotten when the visualization's columns change.
-     * @param target The visualization and the point on it.
      */
-    public selectPoint(target: HeadlessPointTarget): void {
-        const { vizId, clickedPoint, selectedPoints } = target;
-        this.selectedPoint = { vizId, clickedPoint, selectedPoints };
-    }
-
-    /**
-     * Gets the selected point, or `null` if none is selected.
-     */
-    public getSelectedPoint(): HeadlessPointTarget | null {
+    public getSelectedPoint(): HeadlessPointTarget | undefined {
         return this.selectedPoint;
     }
 
-    private getTarget<T extends HeadlessPointTarget>(target?: T): T | HeadlessPointTarget {
+    /** @hidden */
+    public selectPoint = (target: HeadlessPointTarget): void => {
+        const { vizId, clickedPoint, selectedPoints } = this.toChartPoint(target);
+        this.selectedPoint = { vizId, clickedPoint, selectedPoints };
+    };
+
+    /** Turns a `row` into the point that ThoughtSpot takes. */
+    private toChartPoint({ row, ...target }: HeadlessPointTarget): HeadlessPointTarget {
+        const columns = this.latestVizData.get(target.vizId)?.columns ?? [];
+        return row
+            ? { ...target, clickedPoint: { tuple: columns.map(({ id }, i) => ({ columnId: id, value: row[i] })) } }
+            : target;
+    }
+
+    private getTarget(target?: HeadlessPointTarget): HeadlessPointTarget {
         const point = target ?? this.selectedPoint;
         if (!point) {
             throw new Error(ERROR_MESSAGE.HEADLESS_NO_POINT_SELECTED);
         }
-        return point;
+        return this.toChartPoint(point);
     }
 
     /**
@@ -937,19 +1018,6 @@ export class HeadlessLiveboardEmbed extends V1Embed {
             throw new Error(ERROR_MESSAGE.HEADLESS_POINT_NOT_FILTERABLE);
         }
         return conditions;
-    }
-
-    /**
-     * Filters the Liveboard by a point's attribute values, including the
-     * visualization the point is on. The Liveboard must have a filter on each
-     * of those columns.
-     * @param target The point. Defaults to the selected point.
-     */
-    public async filterOnPoint(target?: HeadlessPointTarget): Promise<void> {
-        const conditions = this.getFilterConditions(this.getTarget(target));
-        await this.filter(conditions.map(({ columnName, values }) => ({
-            columnName, operator: RuntimeFilterOp.IN, values,
-        })));
     }
 
     /**
@@ -993,22 +1061,23 @@ export class HeadlessLiveboardEmbed extends V1Embed {
 
     /**
      * Gets the rows behind a point, or behind the whole visualization when the
-     * target has no `clickedPoint`. The visualization must be on screen.
+     * target has only a `vizId`. The visualization must be on screen.
      * @param target The point. Defaults to the selected point.
      */
     public async getUnderlyingData(
         target?: HeadlessUnderlyingDataTarget,
-    ): Promise<GetHeadlessUnderlyingDataResponse> {
-        const { vizId, clickedPoint, maxRows }: HeadlessUnderlyingDataTarget = this.getTarget(target);
+    ): Promise<HeadlessUnderlyingData> {
+        const { vizId, clickedPoint } = this.getTarget(target);
         await this.whenReady();
         if (!this.vizesOnHostScreen.has(vizId)) {
             throw new Error(ERROR_MESSAGE.HEADLESS_VIZ_NOT_ON_SCREEN);
         }
-        return getAnswer(this.trigger(HostEvent.GetHeadlessUnderlyingData, {
+        const answer = await getAnswer(this.trigger(HostEvent.GetHeadlessUnderlyingData, {
             vizId,
             ...(clickedPoint && { clickedPoint }),
-            ...(maxRows && { maxRows }),
+            ...(target?.maxRows && { maxRows: target.maxRows }),
         }));
+        return { columns: answer.columns, rows: toRows(answer) };
     }
 
     /**

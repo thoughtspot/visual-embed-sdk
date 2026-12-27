@@ -41,19 +41,22 @@ const sendData = (vizId: string, value = 'red') => send(EmbedEvent.HeadlessVizDa
 });
 
 type PageProps = {
+    liveboardId?: string;
     provider?: Partial<HeadlessLiveboardProviderProps>;
     viz?: Partial<HeadlessVizProps>;
     config?: Parameters<typeof useHeadlessLiveboard>[1];
 };
 
 const OpenMenuButton = ({ rows, openMenu }: HeadlessVizChart) => (
-    <button onClick={(e) => openMenu({ clickedPoint, clientX: e.clientX, clientY: e.clientY })}>
+    <button onClick={(e) => openMenu({ row: rows[0], clientX: e.clientX, clientY: e.clientY })}>
         {`chart ${rows[0][0]}`}
     </button>
 );
 
-function Page({ provider, viz, config }: PageProps) {
-    liveboard = useHeadlessLiveboard('lb-1', config);
+function Page({
+    liveboardId = 'lb-1', provider, viz, config,
+}: PageProps) {
+    liveboard = useHeadlessLiveboard(liveboardId, config);
     return (
         <HeadlessLiveboardProvider liveboard={liveboard} {...provider}>
             <section>
@@ -91,15 +94,15 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe('useHeadlessLiveboard', () => {
-    it('keeps one Liveboard while the options are equal, and removes it on unmount', async () => {
+    it('reads its options once, loads another Liveboard, and removes it on unmount', async () => {
         const page = await renderPage({ config: { vizIds: ['viz-a'] } });
         const first = liveboard;
         expect(hiddenFrames()).toHaveLength(1);
 
-        await act(async () => page.rerender(<Page config={{ vizIds: ['viz-a'] }} />));
+        await act(async () => page.rerender(<Page config={{ vizIds: ['viz-b'] }} />));
         expect(liveboard).toBe(first);
 
-        await act(async () => page.rerender(<Page config={{ vizIds: ['viz-b'] }} />));
+        await act(async () => page.rerender(<Page liveboardId="lb-2" />));
         expect(liveboard).not.toBe(first);
         expect(hiddenFrames()).toHaveLength(1);
 
@@ -112,7 +115,9 @@ describe('HeadlessViz', () => {
     const ui = {
         renderLoading: () => <p>loading</p>,
         renderUpdating: () => <p>updating</p>,
-        renderError: ({ error }: { error: Error }) => <p>{error.message}</p>,
+        renderError: ({ error, retry }: { error: Error; retry: () => void }) => (
+            <button onClick={retry}>{error.message}</button>
+        ),
     };
 
     it('shows the provider\'s UI for each status, over the last data', async () => {
@@ -129,6 +134,9 @@ describe('HeadlessViz', () => {
 
         await send(EmbedEvent.Error, { vizId: 'viz-a', error: 'No access' });
         expect(vizElement()).toHaveTextContent('chart redNo access');
+        const retry = jest.spyOn(liveboard, 'retry').mockResolvedValue(undefined);
+        fireEvent.click(screen.getByText('No access'));
+        expect(retry).toHaveBeenCalledWith('viz-a');
 
         await sendData('viz-a', 'blue');
         expect(vizElement()).toHaveTextContent(/^chart blue$/);
@@ -155,13 +163,29 @@ describe('HeadlessViz', () => {
         expect(vizElement().querySelector('iframe').src).toBe('https://charts.example.com/');
     });
 
-    it('needs a provider or its own Liveboard', () => {
+    it('draws from chartUrl only what the provider\'s renderChart leaves out', async () => {
+        const renderChart = ({ rows }: HeadlessVizChart) => (
+            rows[0][0] === 'red' ? undefined : <p>{`own ${rows[0][0]}`}</p>
+        );
+        await renderPage({
+            provider: { renderChart },
+            viz: { renderChart: undefined, chartUrl: 'https://charts.example.com/' },
+        });
+        await sendData('viz-a', 'blue');
+        expect(vizElement()).toHaveTextContent(/^own blue$/);
+        expect(vizElement().querySelector('iframe')).toBeNull();
+
+        await sendData('viz-a', 'red');
+        expect(vizElement().querySelector('iframe')).not.toBeNull();
+        expect(vizElement()).toHaveTextContent('');
+    });
+
+    it('needs a provider', () => {
         jest.spyOn(console, 'error').mockImplementationOnce(() => undefined)
             .mockImplementationOnce(() => undefined);
         expect(() => render(<HeadlessViz vizId="viz-a" />)).toThrow(
             ERROR_MESSAGE.HEADLESS_PROVIDER_MISSING,
         );
-        expect(() => render(<HeadlessViz vizId="viz-a" liveboard={null} />)).not.toThrow();
     });
 });
 
@@ -173,12 +197,12 @@ describe('right-click menu', () => {
             <button onClick={() => menu.getDrillColumns()}>Columns</button>
             <button onClick={() => menu.getUnderlyingData({ maxRows: 5 })}>Rows</button>
             <button onClick={() => menu.removeCrossFilter()}>Unfilter</button>
-            <button onClick={() => menu.reset()}>Reset</button>
+            <button onClick={() => menu.resetViz()}>Reset</button>
         </div>
     );
     const renderContextMenu = (menu: HeadlessContextMenu) => <Menu menu={menu} />;
     const target = {
-        vizId: 'viz-a', clickedPoint, clientX: 30, clientY: 40,
+        vizId: 'viz-a', row: ['red'], clientX: 30, clientY: 40,
     };
     const rightClick = (at = { clientX: 30, clientY: 40 }) => {
         fireEvent.click(screen.getByText('chart red'), at);
@@ -244,21 +268,38 @@ describe('right-click menu', () => {
         expect(screen.getByTestId('menu')).toBeInTheDocument();
     });
 
-    it('gives way to the visualization\'s own menu or handler', async () => {
-        const page = await renderWithMenu({
+    it('gives way to the visualization\'s own menu', async () => {
+        await renderWithMenu({
             viz: { renderContextMenu: () => <p>own menu</p> },
         });
         rightClick();
         expect(screen.getByText('own menu')).toBeInTheDocument();
         expect(screen.queryByTestId('menu')).toBeNull();
-        fireEvent.keyDown(document, { key: 'Escape' });
+    });
 
-        const onContextMenu = jest.fn();
-        await act(async () => page.rerender(
-            <Page provider={{ renderContextMenu }} viz={{ onContextMenu }} />,
-        ));
-        rightClick();
-        expect(onContextMenu).toHaveBeenCalledWith(target);
+    it('passes on clicks in a chart from chartUrl, and opens unless prevented', async () => {
+        const draw = jest.spyOn(HeadlessLiveboardEmbed.prototype, 'renderChart');
+        const shared = { onPointClick: jest.fn(), onPointDoubleClick: jest.fn() };
+        const onPointClick = jest.fn();
+        const onPointContextMenu = jest.fn();
+        await renderPage({
+            provider: { renderContextMenu, ...shared },
+            viz: { renderChart: undefined, onPointClick, onPointContextMenu },
+        });
+        const [, , chart] = draw.mock.calls[draw.mock.calls.length - 1];
+        const point = { vizId: 'viz-a', clickedPoint, clientX: 30, clientY: 40 };
+
+        chart.onPointClick(point);
+        chart.onPointDoubleClick(point);
+        expect(onPointClick).toHaveBeenCalledWith(point);
+        expect(shared.onPointClick).not.toHaveBeenCalled();
+        expect(shared.onPointDoubleClick).toHaveBeenCalledWith(point);
+
+        onPointContextMenu.mockImplementationOnce((event) => event.preventDefault());
+        act(() => chart.onPointContextMenu(point));
         expect(screen.queryByTestId('menu')).toBeNull();
+        act(() => chart.onPointContextMenu(point));
+        expect(screen.getByTestId('menu')).toBeInTheDocument();
+        draw.mockRestore();
     });
 });
