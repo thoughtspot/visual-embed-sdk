@@ -24,9 +24,11 @@ Generated — never hand-edit: `static/typedoc/typedoc.json` (`npm run docgen`) 
 `package.json` and `src` (where it resolves `@version SDK: %NEXT_SDK_VERSION%`
 placeholders).
 
-`byods/index.{d.ts,mjs,cjs}` are byte-identical copies of the BYODS contract
-generated in the ThoughtSpot app repo. Never hand-edit them; a contract change
-lands there first and is copied here unchanged.
+The `.ts` files in `src/contracts/design-system/` are byte-identical copies of
+the design-system contract in the ThoughtSpot app repo. Never hand-edit them; a
+contract change lands there first and is copied here unchanged. They have their
+own version (`DESIGN_SYSTEM_CONTRACT_VERSION`) and their own subpath, so do not
+re-export them from `src/contracts/index.ts`.
 
 `CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
 far behind `package.json`. It is excluded from review by choice, not because a
