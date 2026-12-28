@@ -47,6 +47,7 @@ import {
     AuthFailureType, AuthStatus, AuthEvent, AuthEventEmitter,
 } from './auth';
 import { getSessionInfo } from './utils/sessionInfoService';
+import { installEarlyErrorBuffer } from './debug/bus';
 import {
     AuthType,
     RuntimeFilter,
@@ -496,3 +497,6 @@ export {
 
 export { resetCachedAuthToken } from './authToken';
 export { startAutoMCPFrameRenderer } from './embed/auto-frame-renderer';
+
+// Local-only error buffer; nothing leaves the page without consent.
+installEarlyErrorBuffer();
