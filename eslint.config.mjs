@@ -5,8 +5,6 @@ import importPlugin from 'eslint-plugin-import';
 import eslintPluginCommentLength from "eslint-plugin-comment-length";
 
 export default defineConfig([
-    // Copied from the ThoughtSpot app repo, which lints them with its own rules.
-    { ignores: ['src/contracts/design-system/**'] },
     tseslint.configs.recommended,
     pluginReact.configs.flat.recommended,
     eslintPluginCommentLength.configs["flat/recommended"],

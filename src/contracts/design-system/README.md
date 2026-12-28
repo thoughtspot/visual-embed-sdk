@@ -20,5 +20,5 @@ cluster use version 1.
 
 This subpath is in beta and may change between SDK releases.
 
-The `.ts` files in this folder are copied from ThoughtSpot. Do not edit them by
-hand; changes are overwritten on the next update.
+`index.d.ts`, `index.mjs` and `index.cjs` are built by ThoughtSpot and copied
+here. Do not edit them by hand; changes are overwritten on the next update.

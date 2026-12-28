@@ -28,9 +28,9 @@
             "types": "./lib/src/contracts/index.d.ts"
         },
         "./design-system": {
-            "types": "./lib/src/contracts/design-system/index.d.ts",
-            "import": "./lib/src/contracts/design-system/index.js",
-            "require": "./cjs/src/contracts/design-system/index.js"
+            "types": "./src/contracts/design-system/index.d.ts",
+            "import": "./src/contracts/design-system/index.mjs",
+            "require": "./src/contracts/design-system/index.cjs"
         },
         "./lib/src/react": {
             "import": "./lib/src/react/all-types-export.js",
@@ -47,7 +47,7 @@
                 "./lib/src/contracts/index.d.ts"
             ],
             "design-system": [
-                "./lib/src/contracts/design-system/index.d.ts"
+                "./src/contracts/design-system/index.d.ts"
             ]
         }
     },
