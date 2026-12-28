@@ -10,6 +10,7 @@ jest.mock('./authToken');
 const mockGetEmbedConfig = embedConfigModule.getEmbedConfig as jest.Mock;
 const mockGetAuthenticationToken = authTokenModule.getAuthenticationToken as jest.Mock;
 const mockGetCacheAuthToken = authTokenModule.getCacheAuthToken as jest.Mock;
+const mockGetCacheSSOAccessToken = authTokenModule.getCacheSSOAccessToken as jest.Mock;
 
 describe('tokenizedFetch', () => {
     beforeEach(() => {
@@ -22,8 +23,8 @@ describe('tokenizedFetch', () => {
             mockGetEmbedConfig.mockReturnValue({ authType: AuthType.TrustedAuthToken });
         });
 
-        it('should add Authorization Bearer header when cachedAuthToken exists', async () => {
-            mockGetCacheAuthToken.mockReturnValue('my-cached-token');
+        it('should add Authorization Bearer header when an SSO access token is cached', async () => {
+            mockGetCacheSSOAccessToken.mockReturnValue('sso-access-token');
             fetchMock.mockResponseOnce(JSON.stringify({}));
 
             await tokenizedFetch('https://example.com/api', { method: 'GET' });
@@ -31,11 +32,12 @@ describe('tokenizedFetch', () => {
             expect(fetchMock).toHaveBeenCalledTimes(1);
             const request = fetchMock.mock.calls[0][0] as Request;
             expect(request).toBeInstanceOf(Request);
-            expect(request.headers.get('Authorization')).toBe('Bearer my-cached-token');
+            expect(request.headers.get('Authorization')).toBe('Bearer sso-access-token');
         });
 
-        it('should fetch with credentials include when no cachedAuthToken', async () => {
-            mockGetCacheAuthToken.mockReturnValue(null);
+        it('should send cookies only, not the cached trusted auth login token', async () => {
+            mockGetCacheAuthToken.mockReturnValue('login-token');
+            mockGetCacheSSOAccessToken.mockReturnValue(null);
             fetchMock.mockResponseOnce(JSON.stringify({}));
 
             await tokenizedFetch('https://example.com/api', { method: 'GET' });

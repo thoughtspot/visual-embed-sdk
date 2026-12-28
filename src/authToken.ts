@@ -5,10 +5,16 @@ import { fetchAuthTokenService, verifyTokenService } from './utils/authService/a
 import { logger } from './utils/logger';
 
 const cacheAuthTokenKey = 'cachedAuthToken';
+const cacheSSOAccessTokenKey = 'cachedSSOAccessToken';
 
 export const getCacheAuthToken = (): string | null => getValueFromWindow(cacheAuthTokenKey);
 export const storeAuthTokenInCache = (token: string): void => {
     storeValueInWindow(cacheAuthTokenKey, token);
+};
+
+export const getCacheSSOAccessToken = (): string | null => getValueFromWindow(cacheSSOAccessTokenKey);
+export const storeSSOAccessTokenInCache = (token: string | null): void => {
+    storeValueInWindow(cacheSSOAccessTokenKey, token);
 };
 
 // This method can be used to get the authToken using the embedConfig

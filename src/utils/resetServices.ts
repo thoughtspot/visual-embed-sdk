@@ -1,4 +1,4 @@
-import { resetCachedAuthToken } from '../authToken';
+import { resetCachedAuthToken, storeSSOAccessTokenInCache } from '../authToken';
 import { resetCachedPreauthInfo, resetCachedSessionInfo } from './sessionInfoService';
 
 /**
@@ -9,6 +9,7 @@ import { resetCachedPreauthInfo, resetCachedSessionInfo } from './sessionInfoSer
  */
 export function resetAllCachedServices(): void {
     resetCachedAuthToken();
+    storeSSOAccessTokenInCache(null);
     resetCachedSessionInfo();
     resetCachedPreauthInfo();
 }

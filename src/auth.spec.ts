@@ -1,3 +1,4 @@
+import EventEmitter from 'eventemitter3';
 import 'jest-fetch-mock';
 import * as authInstance from './auth';
 import * as authTokenService from './authToken';
@@ -124,6 +125,7 @@ describe('Unit test for auth', () => {
     });
     afterEach(() => {
         authTokenService.resetCachedAuthToken();
+        authTokenService.storeSSOAccessTokenInCache(null);
         SessionService.resetCachedSessionInfo();
         jest.resetAllMocks();
     });
@@ -404,7 +406,8 @@ describe('Unit test for auth', () => {
             const mockEventEmitter = { 
                 emit: emitSpy,
                 once: jest.fn(),
-                on: jest.fn()
+                on: jest.fn(),
+                off: jest.fn(),
             };
             authInstance.setAuthEE(mockEventEmitter as any);
             jest.spyOn(tokenAuthService, 'isActiveService')
@@ -462,7 +465,7 @@ describe('Unit test for auth', () => {
 
         it('should set loggedInStatus from cachedAuthToken without calling isLoggedIn again after popup flow', async () => {
             Object.defineProperty(window, 'location', { value: { href: '', hash: '' } });
-            checkReleaseVersionInBetaInstance.storeValueInWindow('cachedAuthToken', 'test-cached-token');
+            checkReleaseVersionInBetaInstance.storeValueInWindow('cachedSSOAccessToken', 'test-cached-token');
             (authInstance as any).samlCompletionPromise = Promise.resolve();
             global.window.open = jest.fn();
 
@@ -522,7 +525,7 @@ describe('Unit test for auth', () => {
             await authPromise;
 
             expect(
-                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedAuthToken'),
+                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedSSOAccessToken'),
             ).toBe(accessToken);
             expect(authInstance.loggedInStatus).toBe(true);
             expect(popup.close).toHaveBeenCalled();
@@ -540,7 +543,7 @@ describe('Unit test for auth', () => {
             ].forEach((event) => messageHandler!(event));
 
             expect(
-                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedAuthToken'),
+                checkReleaseVersionInBetaInstance.getValueFromWindow('cachedSSOAccessToken'),
             ).toBeFalsy();
             expect(popup.close).not.toHaveBeenCalled();
 
@@ -550,6 +553,145 @@ describe('Unit test for auth', () => {
             expect(popup.close).toHaveBeenCalled();
         });
 
+        describe('popup triggers', () => {
+            const clickButton = () => document.getElementById('ts-auth-btn').click();
+            const emitTrigger = () => authInstance.getAuthEE()
+                .emit(authInstance.AuthEvent.TRIGGER_SSO_POPUP);
+            const closePopup = (popup: { closed: boolean }) => {
+                popup.closed = true;
+                jest.advanceTimersByTime(500);
+                (window.open as jest.Mock).mockReset().mockImplementation(() => {
+                    popup.closed = false;
+                    return popup;
+                });
+            };
+
+            beforeEach(() => {
+                jest.useFakeTimers({ doNotFake: ['setTimeout'] });
+                authInstance.setAuthEE(new EventEmitter());
+            });
+
+            afterEach(() => {
+                jest.useRealTimers();
+                authInstance.setAuthEE(null);
+            });
+
+            it('should reopen the popup each time it is closed without authentication', async () => {
+                const { popup } = await startSamlPopupFlow();
+                [clickButton, emitTrigger, emitTrigger, clickButton].forEach((trigger) => {
+                    closePopup(popup);
+                    trigger();
+                    expect(window.open).toHaveBeenCalledTimes(1);
+                });
+            });
+
+            it('should not stack event listeners when only the button is used', async () => {
+                const { popup } = await startSamlPopupFlow();
+                closePopup(popup);
+                clickButton();
+                closePopup(popup);
+                expect(authInstance.getAuthEE()
+                    .listenerCount(authInstance.AuthEvent.TRIGGER_SSO_POPUP)).toBe(1);
+            });
+
+            it('should not reopen the popup from the button after a successful login', async () => {
+                const { popup, authPromise, messageHandler } = await startSamlPopupFlow();
+                messageHandler!({
+                    origin: new URL(thoughtSpotHost).origin,
+                    source: popup,
+                    data: { type: EmbedEvent.SAMLComplete, accessToken: 'token' },
+                });
+                await authPromise;
+                closePopup(popup);
+                clickButton();
+                expect(window.open).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['button', clickButton],
+                ['event', emitTrigger],
+            ])('should let the %s retry after the browser blocks the popup', async (_, trigger) => {
+                const { popup } = await startSamlPopupFlow();
+                closePopup(popup);
+                (window.open as jest.Mock).mockReturnValueOnce(null);
+                trigger();
+                trigger();
+                expect(window.open).toHaveBeenCalledTimes(2);
+            });
+
+            it('should track each login separately when the flow runs again', async () => {
+                const { popup, authPromise, messageHandler } = await startSamlPopupFlow();
+                const completeLogin = () => messageHandler!({
+                    origin: new URL(thoughtSpotHost).origin,
+                    source: popup,
+                    data: { type: EmbedEvent.SAMLComplete, accessToken: 'token' },
+                });
+                completeLogin();
+                await authPromise;
+                closePopup(popup);
+
+                const onClosedNoAuth = jest.fn();
+                authInstance.getAuthEE()
+                    .on(authInstance.AuthStatus.SAML_POPUP_CLOSED_NO_AUTH, onClosedNoAuth);
+                jest.spyOn(tokenAuthService, 'isActiveService')
+                    .mockReturnValueOnce(Promise.resolve(false));
+                await authInstance.doSamlAuth({ ...embedConfig.doSamlAuthNoRedirect });
+
+                clickButton();
+                closePopup(popup);
+                expect(onClosedNoAuth).toHaveBeenCalledTimes(1);
+
+                clickButton();
+                expect(window.open).toHaveBeenCalledTimes(1);
+                completeLogin();
+                closePopup(popup);
+                expect(onClosedNoAuth).toHaveBeenCalledTimes(1);
+                clickButton();
+                expect(window.open).not.toHaveBeenCalled();
+            });
+        });
+    });
+
+    describe('logout', () => {
+        const logoutUrl = `${thoughtSpotHost}${authService.EndPoints.LOGOUT}`;
+
+        beforeEach(() => {
+            fetchMock.resetMocks();
+            fetchMock.mockResponseOnce('', { status: 204 });
+        });
+
+        it('should not send the cached trusted auth login token as a Bearer on logout', async () => {
+            jest.spyOn(EmbedConfig, 'getEmbedConfig').mockReturnValue({
+                thoughtSpotHost,
+                authType: AuthType.TrustedAuthToken,
+            });
+            authTokenService.storeAuthTokenInCache('login-token');
+
+            await authInstance.logout({ thoughtSpotHost } as any);
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(url).toBe(logoutUrl);
+            expect(init).toEqual(expect.objectContaining({ method: 'POST', credentials: 'include' }));
+            expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+            expect(authTokenService.getCacheAuthToken()).toBeFalsy();
+        });
+
+        it('should clear the SSO access token before the logout call so it ends the cookie session', async () => {
+            jest.spyOn(EmbedConfig, 'getEmbedConfig').mockReturnValue({
+                thoughtSpotHost,
+                authType: AuthType.SAMLRedirect,
+            });
+            authTokenService.storeSSOAccessTokenInCache('sso-access-token');
+
+            await authInstance.logout({ thoughtSpotHost } as any);
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(url).toBe(logoutUrl);
+            expect(init).toEqual(expect.objectContaining({ method: 'POST', credentials: 'include' }));
+            expect(authTokenService.getCacheSSOAccessToken()).toBeFalsy();
+        });
     });
 
     describe('doOIDCAuth', () => {

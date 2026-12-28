@@ -307,6 +307,29 @@ describe('DataAppEmbed', () => {
             expect(onError).toHaveBeenCalledTimes(1);
         });
 
+        it('passes a failed App load on as Error, with the code in EmbedErrorCodes', () => {
+            const onError = jest.fn();
+            const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
+            embed.on(EmbedEvent.Error, onError);
+
+            // As ThoughtSpot sends it, so the code is a literal here.
+            (embed as any).executeCallbacks(EmbedEvent.Error, {
+                type: EmbedEvent.Error,
+                data: {
+                    dataAppId: 'app-1',
+                    errorType: 'API',
+                    code: 'DATA_APP_LOAD_FAILED',
+                    message: 'Apps are not enabled.',
+                },
+            });
+
+            expect(onError).toHaveBeenCalledTimes(1);
+            expect(onError.mock.calls[0][0].data).toMatchObject({
+                errorType: ErrorDetailsTypes.API,
+                code: EmbedErrorCodes.DATA_APP_LOAD_FAILED,
+            });
+        });
+
         it('sends UpdateDataAppName with the name only, and no App id', async () => {
             const embed = new DataAppEmbed(getRootEl(), { dataAppId: 'app-1' });
             await embed.render();
