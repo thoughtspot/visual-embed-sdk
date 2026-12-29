@@ -21,6 +21,15 @@ describe('design-system contract', () => {
         expect(pkg.exports['./design-system']).toBeUndefined();
     });
 
+    test('the changelog has an entry for the current contract version', () => {
+        const changelog = fs.readFileSync(
+            path.join(__dirname, 'design-system/CHANGELOG.md'),
+            'utf8',
+        );
+        const versions = [...changelog.matchAll(/^## Version (\d+)$/gm)].map((m) => Number(m[1]));
+        expect(versions).toContain(contracts.DESIGN_SYSTEM_CONTRACT_VERSION);
+    });
+
     test('a sample bundle type-checks and registers its Button', () => {
         const Button = (_props: ButtonSlotRenderProps): null => null;
         const bundle: DesignSystemBundle = {
