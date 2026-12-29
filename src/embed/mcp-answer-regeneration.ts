@@ -121,7 +121,7 @@ export interface ResolvedAnswer {
     rebuiltFrom?: AnswerArtifactRef;
 }
 
-/** An agent answer that may have an edit, as its session could not be read */
+/** Thrown when an agent session cannot be read, so its answer may have an unseen edit. */
 export class EditCheckError extends Error {}
 
 /** An agent answer at one of its versions */
@@ -133,8 +133,8 @@ interface SpotterXAnswer {
 /**
  * Finds the session that shows an answer with the user's latest edit:
  *
- * 1. An edited answer is shown as edited. A conversation answer is loaded again from
- *    its message. An agent answer already has a session, saved with the edit.
+ * 1. An edited conversation answer is loaded again from its message. An edited
+ *    agent answer already has a session, saved with the edit.
  * 2. An answer that was not edited is shown from the session in its URL.
  * 3. An expired answer, edited or not, is re-run against current data:
  *    from its message, or from its stored recipe.
@@ -164,6 +164,12 @@ export async function resolveAnswerSession(
         : resolveSpotterXAnswer(host, source);
 }
 
+/**
+ * Loads the latest version of a conversation answer in a new session.
+ *
+ * @param original - The session in the URL, whose AC ids are kept when the
+ *   response has none.
+ */
 async function resolveMessageAnswer(
     host: string,
     conversationId: string,
@@ -174,6 +180,10 @@ async function resolveMessageAnswer(
     return { params: toCompleteSession(session, original), convId: conversationId, messageId };
 }
 
+/**
+ * Resolves a conversation answer. A recent one that was not edited gives
+ * `undefined`, to use the session in the URL. Any other is loaded again.
+ */
 async function resolveSpotter3Answer(
     host: string,
     {
@@ -187,6 +197,14 @@ async function resolveSpotter3Answer(
     return resolveMessageAnswer(host, conversationId, messageId, original);
 }
 
+/**
+ * Resolves an agent answer. A recent one uses the session saved with its latest
+ * edit, or gives `undefined` when it has none. An expired one is rebuilt from
+ * the recipe of its latest version.
+ *
+ * @param knownSession - The agent session, when the caller already read it.
+ * @throws An {@link EditCheckError} when the agent session cannot be read.
+ */
 async function resolveSpotterXAnswer(
     host: string,
     { conversationId, expired, original }: Pick<
@@ -226,7 +244,10 @@ async function resolveSpotterXAnswer(
     };
 }
 
-/** As {@link resolveSpotterXAnswer}, for a URL that has no session of its own */
+/**
+ * Resolves an agent answer of a stored chat. Its URL has no session, so an
+ * answer that was not edited uses the one it was made with.
+ */
 async function resolveReplayedAgentAnswer(
     host: string,
     conversationId: string,
@@ -244,11 +265,11 @@ async function resolveReplayedAgentAnswer(
 }
 
 /**
- * Checks that a session has all its params.
+ * Checks that a session has all its params, and throws when it does not.
  *
- * When it carries no agent-context state, the `acSessionId` and `acGenNo` of
- * `previous` are kept, as the Spotter app does. Only those fall back: the
- * previous session itself may have expired.
+ * @param previous - Gives the AC ids when `session` has none, as in the Spotter
+ *   app. Its session id is never used, because that session may have expired.
+ * @param isAcOptional - Accept a session that has no AC ids at all.
  */
 function toCompleteSession(
     session: AnswerSessionFields,
@@ -267,9 +288,8 @@ function toCompleteSession(
 }
 
 /**
- * Whether a conversation answer was edited: each edit is saved as one more
- * version of its message. `true` when the conversation cannot be read or does
- * not have the message, as the answer may have been edited: loading it then
+ * Whether a conversation answer was edited. Each edit adds a version to its
+ * message. Also `true` when that cannot be checked, because loading the answer
  * gives the latest version either way.
  */
 async function isMessageEdited(
@@ -295,7 +315,7 @@ async function isMessageEdited(
     return true;
 }
 
-/** Reads an agent session, or `undefined` when it cannot be read */
+/** Reads an agent session. Gives `undefined` when it cannot be read. */
 async function readAgentSession(
     host: string,
     sessionId: string,
@@ -306,7 +326,7 @@ async function readAgentSession(
     return body?.session;
 }
 
-/** The name a session keeps an answer under, from the params it was made with */
+/** The id of an answer's artifact. It keeps the ids the answer was first made with. */
 function getArtifactId({ sessionId, genNo }: OriginalSession): string {
     return `answer-${sessionId}-${genNo}`;
 }
@@ -314,8 +334,10 @@ function getArtifactId({ sessionId, genNo }: OriginalSession): string {
 /**
  * The latest edit of an agent answer, or `undefined` when it has none.
  *
- * An edit keeps the artifact's name, raises its `version` above 1 and points
+ * An edit keeps the artifact's id, raises its `version` above 1 and points
  * `ref` and `assets` at the edited answer.
+ *
+ * @throws When the edit has no generation number, instead of hiding the edit.
  */
 function getEditedAnswer(
     artifact: AnswerArtifact | undefined,
@@ -324,6 +346,9 @@ function getEditedAnswer(
     const { version, ref, assets } = artifact ?? {};
     if (!(version > 1) || !ref?.session_id) {
         return undefined;
+    }
+    if (ref.gen_no === undefined) {
+        throw new Error('The edited answer has no generation number');
     }
     return {
         session: {
@@ -337,7 +362,7 @@ function getEditedAnswer(
     };
 }
 
-/** The name an agent answer's recipe is stored under */
+/** The name an agent answer's recipe is stored under. */
 function getRecipeName(sessionId: string, genNo: string | number): string {
     return `${RECIPE_PREFIX}${sessionId}-${genNo}-json`;
 }
@@ -351,8 +376,10 @@ const editReads = new Map<string, Promise<any>>();
 
 /**
  * Reads the conversation or agent session that records an answer's edits.
+ * Frames that ask for the same URL at once share one read.
  *
- * Never rejects: resolves to `null` when it cannot be read in time.
+ * @returns The response body, or `null` when it cannot be read in time. Never
+ *   rejects.
  */
 function readForEdits(url: string): Promise<any> {
     const inFlight = editReads.get(url);
@@ -462,7 +489,10 @@ async function readRecipeArtifact(response: Response): Promise<string> {
     return new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
 }
 
-/** A replayed answer, by its position among the conversation's answers */
+/**
+ * Finds an answer of a stored chat by its position. Reads the list once more
+ * when it is too short, as the answer may be newer than a shared read.
+ */
 async function findAnswer(
     host: string,
     conversationId: string,
@@ -579,7 +609,7 @@ function getAnswers(
     return request;
 }
 
-/** The session params of the answer an agent tool response made, if it made one */
+/** Reads the session of the answer that an agent tool made, if it made one. */
 function readAgentToolAnswer(functionResponse: any): OriginalSession | undefined {
     const content = functionResponse?.response?.content;
     const text = (Array.isArray(content) ? content : [])
@@ -630,12 +660,12 @@ function listAgentAnswers(session: AgentSession): AgentAnswer[] {
     return shown;
 }
 
-/** A conversation's base URL on the conversation service */
+/** A conversation's base URL on the conversation service. */
 function conversationUrl(host: string, conversationId: string): string {
     return `${host}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
 }
 
-/** POSTs a JSON body to a ThoughtSpot endpoint, authenticated as the SDK is */
+/** POSTs JSON to ThoughtSpot with the SDK's own authentication. */
 function postJson(url: string, body: string): Promise<Response> {
     return tokenizedFetch(url, {
         credentials: 'include',
@@ -650,7 +680,7 @@ function postJson(url: string, body: string): Promise<Response> {
     });
 }
 
-/** Aborts a request, and the read of its body, after {@link LOAD_TIMEOUT_MS} */
+/** A signal that stops a request, and the read of its body, after 2 minutes. */
 function getLoadDeadline(): AbortSignal {
     const deadline = new AbortController();
     setTimeout(() => deadline.abort(), LOAD_TIMEOUT_MS);
@@ -658,8 +688,10 @@ function getLoadDeadline(): AbortSignal {
 }
 
 /**
- * Throws unless the response succeeded, with its status and the start of its
+ * Throws when a request failed. The error has the status and the start of the
  * body, which often says why.
+ *
+ * @param what - Names the request in the error.
  */
 async function assertOk(response: Response, what: string): Promise<void> {
     if (!response.ok) {

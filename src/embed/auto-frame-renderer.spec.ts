@@ -1839,7 +1839,7 @@ describe('startAutoMCPFrameRenderer', () => {
 
                 if (isShown) {
                     expect(renderedSrc).toContain('sessionId=old-s');
-                    // Has the answer page check it, which runs in the frame's org
+                    // Left to the answer page, which runs in the frame's org
                     expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - HOUR_MS));
                 } else {
                     expectUnresolvedNotice(renderedSrc);
@@ -1915,17 +1915,18 @@ describe('startAutoMCPFrameRenderer', () => {
             });
 
             describe('on a release whose answer page resolves answers', () => {
-                let release: jest.SpyInstance;
+                let release: jest.SpyInstance | undefined;
                 const onRelease = (version: string) => {
                     release = jest.spyOn(authInstance, 'getReleaseVersion').mockReturnValue(version);
                 };
                 const hashParams = (src: string) => new URLSearchParams(src.split('#')[1].split('?')[1]);
 
-                afterEach(() => release.mockRestore());
+                afterEach(() => release?.mockRestore());
 
                 test.each([
                     ['a conversation answer', 'msg-1', '27.3.0.cl'],
                     ['an agent answer', '', '27.3.0.cl-104'],
+                    ['an answer on a version without a patch number', 'msg-1', '27.3'],
                     ['an answer on a later major release', 'msg-1', '28.0.0.cl'],
                 ])('leaves %s to the page, and still marks it stale', async (_label, messageId, version) => {
                     onRelease(version);

@@ -251,12 +251,9 @@ function parseHideActions(value: unknown): string[] {
 }
 
 /**
- * Whether the host has left Edit on, from the embed params it set: listed in a
- * `visibleActions` allowlist, or, without one, not hidden (through
- * `hiddenActions` or an `additionalFlags` override). Only then is the app told
- * where to edit ({@link Param.MCPAnswerEditSupported} or
- * {@link Param.MCPAnswerEditInFrame}), since an app that supports it takes the
- * default hide of Edit off.
+ * Whether the host left Edit on. With a `visibleActions` list, Edit has to be
+ * in it. Without one, Edit must not be hidden. When this is `false` the app is
+ * never told where to edit, so it keeps Edit hidden.
  */
 function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
     const visibleActions = queryParams[Param.VisibleActions];
@@ -332,8 +329,8 @@ class AutoFrameRenderer extends TsEmbed {
     }
 
     /**
-     * Opens the editor for this frame's answer. The frame fires both
-     * EditVisualization and Edit for one click; only Edit is handled.
+     * Opens the host's editor when the user clicks Edit in this frame. One click
+     * fires both EditVisualization and Edit, so only Edit is handled.
      */
     private handleEditEvent(payload: any): void {
         const session = this.editSession;
@@ -351,8 +348,8 @@ class AutoFrameRenderer extends TsEmbed {
     }
 
     /**
-     * Keeps the frame's URL on the answer after an edit made inside the frame,
-     * so that reloading the frame does not bring back the one before the edit.
+     * Moves the frame's URL to the answer the user just saved inside the frame.
+     * Otherwise a reload would bring back the answer from before the edit.
      */
     private handleInFrameSave(payload: any): void {
         const saved = readEditIds(payload?.data ?? payload);
@@ -364,9 +361,9 @@ class AutoFrameRenderer extends TsEmbed {
     }
 
     /**
-     * Points the answer frame at another session of its answer. Only the
-     * hash changes, so the app inside reloads the answer without reloading
-     * the page. Does nothing once the frame has left the page.
+     * Shows a saved edit in the answer frame. Only the hash changes, so the
+     * app loads the new session without reloading the page. Does nothing once
+     * the frame has left the page.
      */
     public showAnswerSession(ids: AnswerEditIds): void {
         // The save pointed the artifact at the session shown now.
@@ -565,7 +562,8 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         let resolved: ResolvedAnswer | undefined;
-        // A stored chat names an answer by its position, which the page cannot read.
+        // A stored chat names an answer by its position, which the page cannot
+        // read.
         const isLeftToApp = (source.kind === 'spotter3' || source.kind === 'spotterx')
             && !!readCreatedAt(new URL(iframe.src))
             && doesAnswerPageResolve(getReleaseVersion());
@@ -608,10 +606,10 @@ class AutoFrameRenderer extends TsEmbed {
     }
 
     /**
-     * Replaces the frame with the unresolved-answer notice, for an answer
-     * that cannot be regenerated.
+     * Replaces the frame with a short text notice when its answer cannot be
+     * loaded.
      *
-     * @param reason - Why, for the log.
+     * @param reason - Logged, not shown to the user.
      */
     private showUnresolvedAnswerNotice(reason: string): void {
         logger.warn(`[AutoFrameRenderer] Could not load the answer: ${reason}`);
@@ -637,10 +635,10 @@ class AutoFrameRenderer extends TsEmbed {
 }
 
 /**
- * Reads the answer ids off an Edit event payload. All but the AC ids are
- * needed to open the editor and save the edit.
+ * Reads the answer's ids from an Edit or saved-edit event. The message id and
+ * the AC ids are optional, because not every answer has them.
  *
- * @returns The ids, or `null` when any required one is missing.
+ * @returns The ids, or `null` when a required one is missing.
  */
 function readEditIds(data: any): AnswerEditIds | null {
     // Number(null) and Number('') are 0, so only numbers and digit strings
@@ -669,7 +667,10 @@ function readEditIds(data: any): AnswerEditIds | null {
     };
 }
 
-/** Reads the artifact an app-rebuilt answer is saved over off an Edit event. */
+/**
+ * Reads which artifact to save an edit over from an Edit event. Only sent when
+ * the app rebuilt the answer itself.
+ */
 function readArtifactRef(data: any): AnswerArtifactRef | undefined {
     const { artifactId, artifactVersion } = data ?? {};
     return typeof artifactId === 'string' && artifactId
@@ -678,14 +679,14 @@ function readArtifactRef(data: any): AnswerArtifactRef | undefined {
         : undefined;
 }
 
-/** The hash params that tell the editor which artifact to save an edit over. */
+/** Writes the artifact to save an edit over as hash params. */
 function toArtifactParams(artifact?: AnswerArtifactRef): Record<string, string> {
     return artifact
         ? { artifactId: artifact.id, artifactVersion: String(artifact.version) }
         : {};
 }
 
-/** The answer route's hash params for these ids; missing AC ids are left out. */
+/** Turns answer ids into the answer route's hash params. */
 function toEditedSessionParams(ids: AnswerEditIds): Partial<AnswerSessionParams> {
     return {
         sessionId: ids.sessionId,
@@ -700,6 +701,7 @@ function toEditedSessionParams(ids: AnswerEditIds): Partial<AnswerSessionParams>
  * renderer's embed and auth params.
  */
 class AnswerEditorFrame extends TsEmbed {
+    /** Fills the host's element, whatever frame size the renderer was given. */
     constructor(container: HTMLElement, viewConfig: AutoMCPFrameRendererViewConfig) {
         super(container, {
             ...viewConfig,
@@ -725,7 +727,7 @@ class AnswerEditorFrame extends TsEmbed {
 
     private destroyed = false;
 
-    /** True once the host has taken the loaded editor frame off the page. */
+    /** Whether the host took the editor off the page after it loaded. */
     public isRemovedByHost(): boolean {
         return this.isRendered && !this.iFrame?.isConnected;
     }
@@ -743,8 +745,10 @@ class AnswerEditorFrame extends TsEmbed {
     }
 
     /**
-     * Loads the editor on the given answer. No artifact points at a rebuilt
-     * answer's session, so the editor is told which one to save over.
+     * Loads the editor with an answer.
+     *
+     * @param rebuiltFrom - The artifact to save over. Needed for a rebuilt
+     *   answer, because no artifact points at its new session.
      */
     public async load(ids: AnswerEditIds, rebuiltFrom?: AnswerArtifactRef): Promise<void> {
         if (this.shouldWaitForRenderPromise) {

@@ -264,7 +264,7 @@ describe('resolveAnswerSession', () => {
         );
 
         await expect(resolveAnswerSession(HOST, recentSpotterX))
-            .rejects.toThrow('incomplete session state');
+            .rejects.toThrow('has no generation number');
     });
 
     describe('expired agent answer', () => {

@@ -75,9 +75,8 @@ function getHashParams(url: URL): URLSearchParams {
 }
 
 /**
- * Reads a `tsmcp*` param from an answer URL. The MCP server writes them after
- * the hash. Stored URLs from before it did carry them only before the hash,
- * and must keep working, so that is the fallback.
+ * Reads a `tsmcp*` param from an answer URL. Looks after the hash first, then
+ * before it, where older stored URLs have them.
  */
 export function readMcpParam(url: URL, param: Param): string | null {
     return getHashParams(url).get(param) || url.searchParams.get(param);
@@ -141,10 +140,8 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
 }
 
 /**
- * Reads {@link Param.TsmcpAnswerIndex} as a whole, non-negative array index.
- *
- * Anything else - absent, malformed, fractional, negative - falls back to the
- * first answer rather than indexing with a value that can never match.
+ * Reads {@link Param.TsmcpAnswerIndex}. Anything that is not a whole number
+ * from 0 up gives the first answer.
  */
 function answerIndexFromParam(raw: string | null): number {
     const parsed = Number(raw);
@@ -159,26 +156,25 @@ function answerIndexFromParam(raw: string | null): number {
 const PAGE_RESOLVES_FROM = { major: 27, minor: 3 };
 
 /**
- * Whether the answer page of a ThoughtSpot release finds an answer's latest
- * edit and regenerates an expired answer itself. `false` for a release that is
- * unknown, as resolving the answer here works on every release.
+ * Whether this release's answer page finds edits and regenerates expired
+ * answers itself. An unknown release gives `false`, because doing it here
+ * works on every release.
  */
 export function doesAnswerPageResolve(releaseVersion: string): boolean {
-    const [, major, minor] = /^(\d+)\.(\d+)\./.exec(releaseVersion ?? '') ?? [];
+    const [, major, minor] = /^(\d+)\.(\d+)/.exec(releaseVersion ?? '') ?? [];
     return Number(major) > PAGE_RESOLVES_FROM.major
         || (Number(major) === PAGE_RESOLVES_FROM.major && Number(minor) >= PAGE_RESOLVES_FROM.minor);
 }
 
-/** {@link Param.TsmcpCreatedAt} of an answer URL, if it is a valid time */
+/** Reads {@link Param.TsmcpCreatedAt}, or `undefined` when it is not a valid time. */
 export function readCreatedAt(url: URL): string | undefined {
     const createdAt = readMcpParam(url, Param.TsmcpCreatedAt);
     return /^[1-9]\d*$/.test(createdAt ?? '') ? createdAt : undefined;
 }
 
 /**
- * Whether an answer is old enough to regenerate, from
- * {@link Param.TsmcpCreatedAt}. A missing or malformed time counts as not old,
- * and so does a time in the future, which only a skewed clock gives.
+ * Whether an answer is at least 7 hours old. A missing, malformed or future
+ * time counts as not old.
  */
 function isOldEnoughToRegenerate(createdAt: string | null, now: number): boolean {
     // Digits only: Number() would read an empty or blank value as 0, the epoch
@@ -189,10 +185,9 @@ function isOldEnoughToRegenerate(createdAt: string | null, now: number): boolean
 }
 
 /**
- * A generation number as the hash route takes it, or `null` unless it is a
- * positive integer. Accepts a number (from an API response) or a numeric
- * string (from a URL). Stringifying a missing one would put a literal "null"
- * in the hash.
+ * Turns a generation number from an API response or a URL into text for the
+ * hash. Gives `null` unless it is a positive whole number, so "null" or
+ * "undefined" never ends up in the URL.
  */
 function toGenNo(value: unknown): string | null {
     const genNo = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
@@ -253,17 +248,16 @@ const EDIT_TARGET_PARAMS: string[] = [
 ];
 
 /**
- * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) and the
- * {@link EDIT_TARGET_PARAMS} from a frame's URL
+ * Removes the {@link SDK_ONLY_PARAMS} and {@link EDIT_TARGET_PARAMS} from a
+ * source URL, so the ThoughtSpot app never gets them from there.
  */
 export function stripSdkOnlyParams(url: URL): void {
     stripParams(url, [...SDK_ONLY_PARAMS, ...EDIT_TARGET_PARAMS]);
 }
 
 /**
- * Removes params from a frame's URL, before and after the hash, so they do not
- * reach the ThoughtSpot application. The other hash params keep their exact
- * encoding.
+ * Removes params from a URL, before and after the hash. The other hash params
+ * keep their exact encoding.
  */
 export function stripParams(url: URL, params: string[]): void {
     params.forEach((key) => url.searchParams.delete(key));
@@ -279,8 +273,7 @@ export function stripParams(url: URL, params: string[]): void {
 }
 
 /**
- * Writes resolved session parameters into the route's hash query string,
- * preserving the route and any other hash params the source URL carried.
+ * Writes session params into a URL hash. Keeps the route and the other params.
  *
  * @param sourceHash - The source URL's hash, with or without a leading `#`.
  *   Falls back to the conversational-answer route when empty, so a host app
