@@ -5,7 +5,6 @@ import { getActiveImpersonation, resetImpersonation } from './impersonation';
 import { AuthType, EmbedEvent, HostEvent } from './types';
 import { ERROR_MESSAGE } from './errors';
 import { logger } from './utils/logger';
-import * as authService from './utils/authService/authService';
 import * as processTrigger from './utils/processTrigger';
 import {
     getDocumentBody, getIFrameEl, getRootEl, postMessageToParent,
@@ -34,6 +33,8 @@ describe('Impersonation for cookieless embeds', () => {
     let reload: jest.SpyInstance;
     let embed: LiveboardEmbed;
     let send: jest.SpyInstance;
+    let fetchMock: jest.Mock;
+    const realFetch = global.fetch;
     const started = jest.fn();
     const ended = jest.fn();
 
@@ -60,7 +61,8 @@ describe('Impersonation for cookieless embeds', () => {
     beforeEach(() => {
         jest.spyOn(logger, 'error').mockImplementation(() => undefined);
         document.body.innerHTML = getDocumentBody();
-        jest.spyOn(authService, 'verifyTokenService').mockResolvedValue(true);
+        fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+        global.fetch = fetchMock as any;
         jest.spyOn(window, 'alert').mockImplementation(() => undefined);
         reload = jest.spyOn(processTrigger, 'reload').mockImplementation(() => undefined);
     });
@@ -70,6 +72,7 @@ describe('Impersonation for cookieless embeds', () => {
         resetImpersonation();
         jest.useRealTimers();
         jest.restoreAllMocks();
+        global.fetch = realFetch;
         started.mockClear();
         ended.mockClear();
     });
@@ -166,10 +169,30 @@ describe('Impersonation for cookieless embeds', () => {
             data: { authToken: 'act-as-token' },
         });
 
-        (authService.verifyTokenService as jest.Mock).mockResolvedValue(false);
+        fetchMock.mockResolvedValue({ ok: false, status: 401 });
         await expire();
         expect(port.postMessage).toHaveBeenCalledTimes(1);
         expect(ended.mock.calls[0][0].data.reason).toBe('revoked');
+    });
+
+    test.each([
+        ['a network error', () => Promise.reject(new Error('Failed to fetch'))],
+        ['a 502', () => Promise.resolve({ ok: false, status: 502 })],
+    ])('AuthExpire does not end it after %s', async (_name, reply) => {
+        await setup();
+        await start();
+        jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        fetchMock.mockImplementation(reply);
+        const responder = jest.fn();
+
+        await (embed as any).updateAuthToken({}, responder);
+
+        expect(responder).toHaveBeenCalledWith({
+            type: EmbedEvent.AuthExpire,
+            data: { authToken: 'act-as-token' },
+        });
+        expect(getActiveImpersonation()).not.toBeNull();
+        expect(ended).not.toHaveBeenCalled();
     });
 
     test('the exit button in the app stops it', async () => {

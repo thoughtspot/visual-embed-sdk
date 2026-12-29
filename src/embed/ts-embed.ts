@@ -40,7 +40,7 @@ import {
     ImpersonationEndReason,
     impersonationEmitter,
 } from '../impersonation';
-import { verifyTokenService } from '../utils/authService/authService';
+import { isTokenRefusedService } from '../utils/authService/authService';
 import { reload } from '../utils/processTrigger';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
 import {
@@ -931,9 +931,9 @@ export class TsEmbed {
 
         const impersonation = getActiveImpersonation();
         if (impersonation) {
-            // The app also asks after a 5xx, so check before ending. When it has
-            // ended, the iframe reloads with the admin's token.
-            if (await verifyTokenService(this.thoughtSpotHost, impersonation.token)) {
+            // The app also asks after a 5xx. End only when the token is refused, or
+            // the page returns to the admin while the server still impersonates.
+            if (!(await isTokenRefusedService(this.thoughtSpotHost, impersonation.token))) {
                 responder({
                     type: EmbedEvent.AuthExpire,
                     data: { authToken: impersonation.token },

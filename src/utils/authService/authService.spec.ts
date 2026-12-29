@@ -5,6 +5,7 @@ import {
     fetchBasicAuthService,
     fetchAuthPostService,
     verifyTokenService,
+    isTokenRefusedService,
     EndPoints,
 } from '.';
 import { logger } from '../logger';
@@ -144,5 +145,28 @@ describe('Unit test for authService', () => {
         const status = await verifyTokenService(thoughtSpotHost, authToken);
         expect(status).toBe(false);
         expect(logger.warn).toHaveBeenCalledWith('Token Verification Service failed : error');
+    });
+
+    test.each([
+        [401, true],
+        [200, false],
+        [502, false],
+    ])('isTokenRefusedService with status %s returns %s', async (status, expected) => {
+        global.fetch = jest.fn(() => Promise.resolve({ status } as any));
+        expect(await isTokenRefusedService(thoughtSpotHost, authToken)).toBe(expected);
+        expect(fetch).toHaveBeenCalledWith(`${thoughtSpotHost}${EndPoints.IS_ACTIVE}`, {
+            credentials: 'omit',
+            headers: {
+                Authorization: `Bearer ${authToken}`,
+                'x-requested-by': 'ThoughtSpot',
+            },
+        });
+    });
+
+    test('isTokenRefusedService returns false after a network error', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new Error('error')));
+        jest.spyOn(logger, 'warn');
+        expect(await isTokenRefusedService(thoughtSpotHost, authToken)).toBe(false);
+        expect(logger.warn).toHaveBeenCalledWith('Token check failed : error');
     });
 });

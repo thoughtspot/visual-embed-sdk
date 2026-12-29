@@ -5,6 +5,7 @@ export {
     fetchAuthTokenService,
     fetchBasicAuthService,
     verifyTokenService,
+    isTokenRefusedService,
 } from './authService';
 export {
     fetchLogoutService,
