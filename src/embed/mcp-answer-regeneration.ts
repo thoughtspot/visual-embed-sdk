@@ -3,14 +3,17 @@
  * the one its latest edit was saved with, or a new one made by re-running the
  * answer on the ThoughtSpot cluster. Used by `startAutoMCPFrameRenderer`.
  */
+import { getReleaseVersion } from '../auth';
 import { tokenizedFetch } from '../tokenizedFetch';
 import { logger } from '../utils/logger';
+import { getAuthPromise } from './base';
 import {
     ANSWER_REGENERATE_AFTER_MS,
     AnswerArtifactRef,
     AnswerSessionFields,
     AnswerSessionParams,
     AnswerSource,
+    doesAnswerPageResolve,
     toAnswerSessionParams,
 } from './mcp-answer-source';
 
@@ -30,7 +33,8 @@ const CONVERSATION_SERVICE_PATH = '/conversation/v2';
  *
  * Requests to it set no `credentials`: the gateway allows any origin with a
  * wildcard, which browsers refuse for a request that includes credentials.
- * {@link tokenizedFetch} adds them when it has no token to send.
+ * {@link tokenizedFetch} adds them when it has no token to send, so with
+ * cookie-based sign-in these requests fail.
  */
 const AGENTS_PATH = '/agents/v1';
 
@@ -119,7 +123,19 @@ export interface ResolvedAnswer {
     rebuiltFrom?: AnswerArtifactRef;
 }
 
-/** Thrown when an agent session cannot be read, so its answer may have an unseen edit. */
+/**
+ * How to show an answer:
+ * - `url`: from the session in its URL. With `createdAt`, the answer page is to
+ *   check the answer for edits and expiry itself.
+ * - `session`: from the session it was resolved to.
+ * - `failed`: not at all.
+ */
+export type AnswerOutcome =
+    | { kind: 'url'; createdAt?: string }
+    | { kind: 'session'; answer: ResolvedAnswer }
+    | { kind: 'failed'; reason: string };
+
+/** Thrown when an answer may have an edit that cannot be found or loaded. */
 export class EditCheckError extends Error {}
 
 /** Thrown on a 401: the user's login has expired. */
@@ -129,6 +145,63 @@ export class SignedOutError extends Error {}
 interface SpotterXAnswer {
     session: AnswerSessionFields;
     recipeName: string;
+}
+
+/**
+ * Decides how to show an answer. Waits for sign-in first, as the calls fail
+ * without it.
+ *
+ * The answer page gets what is not checked here. A ThoughtSpot release that
+ * cannot check it ignores `createdAt`.
+ */
+export async function resolveAnswer(host: string, source: AnswerSource): Promise<AnswerOutcome> {
+    if (source.kind === 'invalid') {
+        return { kind: 'failed', reason: source.reason };
+    }
+    const unchecked: AnswerOutcome = {
+        kind: 'url',
+        createdAt: source.kind === 'replay' ? undefined : source.createdAt,
+    };
+    // Without a sign-in, rendering the frame shows the login message
+    if (source.kind === 'direct' || !await isSignedIn() || isLeftToAnswerPage(source)) {
+        return unchecked;
+    }
+    try {
+        const answer = await resolveAnswerSession(host, source);
+        return answer ? { kind: 'session', answer } : { kind: 'url' };
+    } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        // A stored chat has no session in its URL. For any other answer, the
+        // app in the frame reports an expired login to the host.
+        const isUrlUsable = source.kind !== 'replay'
+            && (e instanceof SignedOutError || (e instanceof EditCheckError && !source.expired));
+        if (!isUrlUsable) {
+            return { kind: 'failed', reason };
+        }
+        logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
+        return unchecked;
+    }
+}
+
+/** Waits for the sign-in that `init` started, and says whether it worked. */
+async function isSignedIn(): Promise<boolean> {
+    try {
+        return await getAuthPromise() !== false;
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Whether the answer page resolves this answer. Not a recent one: the page
+ * checks it for edits only when the user can edit it. Not a stored chat: that
+ * names an answer by its position, which the page cannot read.
+ */
+function isLeftToAnswerPage(source: ResolvableAnswerSource): boolean {
+    return source.kind !== 'replay'
+        && source.expired
+        && !!source.createdAt
+        && doesAnswerPageResolve(getReleaseVersion());
 }
 
 /**
@@ -145,9 +218,8 @@ interface SpotterXAnswer {
  *
  * @param host - The ThoughtSpot host.
  * @returns The answer, or `undefined` to use the session in the URL.
- * @throws When the answer cannot be loaded, even if the session in the URL is
- *   still alive: that one may lack the user's edit. The error says why. An
- *   {@link EditCheckError} when an agent answer cannot be checked for edits.
+ * @throws When the answer cannot be loaded. The error says why. An
+ *   {@link EditCheckError} when it is also not known whether it was edited.
  */
 export async function resolveAnswerSession(
     host: string,
@@ -184,6 +256,9 @@ async function resolveMessageAnswer(
 /**
  * Resolves a conversation answer. A recent one that was not edited gives
  * `undefined`, to use the session in the URL. Any other is loaded again.
+ *
+ * @throws An {@link EditCheckError} when a recent answer can be neither checked
+ *   for edits nor loaded.
  */
 async function resolveSpotter3Answer(
     host: string,
@@ -192,10 +267,18 @@ async function resolveSpotter3Answer(
     }: Extract<AnswerSource, { kind: 'spotter3' }>,
 ): Promise<ResolvedAnswer | undefined> {
     // Loading gives the latest version, so an expired answer needs no check
-    if (!expired && !await isMessageEdited(host, conversationId, messageId)) {
+    const isEdited = expired || await isMessageEdited(host, conversationId, messageId);
+    if (isEdited === false) {
         return undefined;
     }
-    return resolveMessageAnswer(host, conversationId, messageId, original);
+    try {
+        return await resolveMessageAnswer(host, conversationId, messageId, original);
+    } catch (e) {
+        if (isEdited || e instanceof SignedOutError) {
+            throw e;
+        }
+        throw new EditCheckError(e instanceof Error ? e.message : String(e));
+    }
 }
 
 /**
@@ -294,18 +377,17 @@ function toCompleteSession(
 }
 
 /**
- * Whether a conversation answer was edited. Each edit adds a version to its
- * message. Also `true` when that cannot be checked, because loading the answer
- * gives the latest version either way.
+ * Whether a conversation answer was edited, or `undefined` when that cannot be
+ * checked. Each edit adds a version to its message.
  */
 async function isMessageEdited(
     host: string,
     conversationId: string,
     messageId: string,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
     const conversation = await readForEdits(conversationUrl(host, conversationId));
     if (!conversation) {
-        return true;
+        return undefined;
     }
     // Editing a question branches the conversation, so search the whole tree
     const pending: ConversationNode[] = conversation.nodes ? [conversation.nodes] : [];
@@ -318,7 +400,7 @@ async function isMessageEdited(
         pending.push(...(node.children ?? []));
     }
     logger.warn(`[AutoFrameRenderer] Conversation ${conversationId} does not have message ${messageId}; loading the answer again.`);
-    return true;
+    return undefined;
 }
 
 /** Reads an agent session. Gives `undefined` when it cannot be read. */
@@ -374,48 +456,30 @@ function getRecipeName(sessionId: string, genNo: string | number): string {
 }
 
 /**
- * In-flight reads of {@link readForEdits}, keyed by URL. A stored chat mounts
- * all its frames at once; sharing the read makes it one call per conversation.
- * The entry is dropped once the read settles, so a later frame reads again.
- */
-const editReads = new Map<string, Promise<any>>();
-
-/**
  * Reads the conversation or agent session that records an answer's edits.
- * Frames that ask for the same URL at once share one read.
  *
  * @returns The response body, or `null` when it cannot be read in time.
  * @throws A {@link SignedOutError} on a 401, as loading the answer would fail too.
  */
 function readForEdits(url: string): Promise<any> {
-    const inFlight = editReads.get(url);
-    if (inFlight) {
-        return inFlight;
-    }
-    const read = async () => {
-        const deadline = new AbortController();
-        const timer = setTimeout(() => deadline.abort(), EDIT_CHECK_TIMEOUT_MS);
+    return shareInFlight(url, async () => {
         try {
-            const response = await fetchWithRetry(url, {
-                headers: { Accept: 'application/json' },
-                signal: deadline.signal,
+            return await withDeadline(EDIT_CHECK_TIMEOUT_MS, async (signal) => {
+                const response = await fetchWithRetry(url, {
+                    headers: { Accept: 'application/json' },
+                    signal,
+                });
+                await assertOk(response, 'Edit check');
+                return response.json();
             });
-            await assertOk(response, 'Edit check');
-            return await response.json();
         } catch (e) {
             if (e instanceof SignedOutError) {
                 throw e;
             }
             logger.warn(`[AutoFrameRenderer] Could not check the answer for edits: ${e}`);
             return null;
-        } finally {
-            clearTimeout(timer);
-            editReads.delete(url);
         }
-    };
-    const request = read();
-    editReads.set(url, request);
-    return request;
+    });
 }
 
 /**
@@ -451,12 +515,11 @@ async function loadConversationAnswer(
 ): Promise<AnswerSessionFields> {
     // The load handler is a POST upstream; the public REST endpoint exposed
     // it as a GET and supplied this body on the caller's behalf.
-    const response = await postJson(
+    const body: LoadAnswerBody = await postJson(
         `${conversationUrl(host, conversationId)}/message/${encodeURIComponent(answerId)}/load/public`,
         JSON.stringify({ type: 'TS_ANSWER' }),
+        `Answer load for ${answerId}`,
     );
-    await assertOk(response, `Answer load for ${answerId}`);
-    const body: LoadAnswerBody = await response.json();
     return {
         sessionId: body?.answer?.session_identifier,
         genNo: body?.answer?.generation_number,
@@ -476,21 +539,22 @@ async function remintSpotterXAnswer(
     conversationId: string,
     recipeName: string,
 ): Promise<AnswerSessionFields> {
-    const recipeResponse = await tokenizedFetch(
-        `${host}${AGENTS_PATH}/sessions/${encodeURIComponent(conversationId)}`
-            + `/artifacts/${encodeURIComponent(recipeName)}?category=ASSETS`,
-        { headers: { Accept: 'application/json' }, signal: getLoadDeadline() },
-    );
-    await assertOk(recipeResponse, `Answer recipe fetch for ${recipeName}`);
-
-    const remintResponse = await postJson(
-        `${host}${CONVERSATION_SERVICE_PATH}/answer/remint`,
-        await readRecipeArtifact(recipeResponse),
-    );
+    const recipe = await withDeadline(LOAD_TIMEOUT_MS, async (signal) => {
+        const response = await tokenizedFetch(
+            `${host}${AGENTS_PATH}/sessions/${encodeURIComponent(conversationId)}`
+                + `/artifacts/${encodeURIComponent(recipeName)}?category=ASSETS`,
+            { headers: { Accept: 'application/json' }, signal },
+        );
+        await assertOk(response, `Answer recipe fetch for ${recipeName}`);
+        return readRecipeArtifact(response);
+    });
     // On failure the body's `error_code` says why, e.g. WORKSHEET_NOT_FOUND
     // when the user can no longer access the answer's data
-    await assertOk(remintResponse, `Answer remint for ${recipeName}`);
-    const body: RemintBody = await remintResponse.json();
+    const body: RemintBody = await postJson(
+        `${host}${CONVERSATION_SERVICE_PATH}/answer/remint`,
+        recipe,
+        `Answer remint for ${recipeName}`,
+    );
     return {
         sessionId: body?.session_id,
         genNo: body?.gen_no,
@@ -526,13 +590,12 @@ async function findAnswer(
     conversationId: string,
     answerIndex: number,
 ): Promise<ListedAnswer> {
-    const listRequest = getAnswers(host, conversationId);
-    let answers = await listRequest;
+    let answers = await getAnswers(host, conversationId);
     if (answers && !answers[answerIndex]) {
         // The list only grows, so a short one may predate this answer: a frame
         // that joined a request started before it was added. Read the list
         // once more before giving up.
-        answers = await getAnswers(host, conversationId, listRequest);
+        answers = await getAnswers(host, conversationId);
     }
     if (!answers) {
         throw new Error(`Could not list the answers of conversation ${conversationId}`);
@@ -544,21 +607,6 @@ async function findAnswer(
     }
     return answers[answerIndex];
 }
-
-/**
- * In-flight answer list requests, keyed by conversation-service URL.
- *
- * Replaying a stored chat mounts every one of its frames at once, and each
- * frame resolves on its own. Without this, N frames from one conversation make
- * N identical list calls. Sharing the in-flight request collapses them to one.
- *
- * Only the list is shared, and only while its request is in flight: the
- * entry is dropped once the request settles, whether it succeeded or not. A
- * failed response is therefore never reused, and a frame mounted later always
- * reads a fresh list. The per-answer load call is never shared - it returns
- * live session state with its own expiry.
- */
-const answerListRequests = new Map<string, Promise<ListedAnswer[] | null>>();
 
 /**
  * Lists a conversation's answers: its non-thinking `answer` items, in message
@@ -573,10 +621,16 @@ const answerListRequests = new Map<string, Promise<ListedAnswer[] | null>>();
  */
 async function fetchAnswers(host: string, conversationId: string): Promise<ListedAnswer[] | null> {
     try {
-        const messagesResponse = await tokenizedFetch(`${conversationUrl(host, conversationId)}/public`, {
-            credentials: 'include',
-            headers: { Accept: 'application/json' },
-            signal: getLoadDeadline(),
+        const { messagesResponse, messagesBody } = await withDeadline(LOAD_TIMEOUT_MS, async (signal) => {
+            const response = await tokenizedFetch(answerListUrl(host, conversationId), {
+                credentials: 'include',
+                headers: { Accept: 'application/json' },
+                signal,
+            });
+            return {
+                messagesResponse: response,
+                messagesBody: response.ok ? await response.json() : undefined,
+            };
         });
         if (!messagesResponse.ok) {
             logger.warn(
@@ -588,7 +642,6 @@ async function fetchAnswers(host: string, conversationId: string): Promise<Liste
             }
             return null;
         }
-        const messagesBody = await messagesResponse.json();
         const messages = messagesBody?.messages;
 
         const answerIds: string[] = [];
@@ -607,34 +660,17 @@ async function fetchAnswers(host: string, conversationId: string): Promise<Liste
 }
 
 /**
- * The answer list for a conversation, joining a request already in flight for
- * it.
+ * The answer list for a conversation. A stored chat mounts all its frames at
+ * once, so they share one list call. The load of each answer is never shared.
  *
- * @param stale - A request the caller already read and found too short. It is
- *   not reused; the first caller to pass it starts a new request, and the
- *   others join that one.
- * @returns The shared request: the answers, or `null` when the conversation cannot
- *   be read. Never rejects.
+ * @returns The answers, or `null` when the conversation cannot be read. Never
+ *   rejects.
  */
-function getAnswers(
-    host: string,
-    conversationId: string,
-    stale?: Promise<ListedAnswer[] | null>,
-): Promise<ListedAnswer[] | null> {
-    const url = conversationUrl(host, conversationId);
-    const inFlight = answerListRequests.get(url);
-    if (inFlight && inFlight !== stale) {
-        return inFlight;
-    }
-    const request = fetchAnswers(host, conversationId);
-    answerListRequests.set(url, request);
-    const release = () => {
-        if (answerListRequests.get(url) === request) {
-            answerListRequests.delete(url);
-        }
-    };
-    request.then(release, release);
-    return request;
+function getAnswers(host: string, conversationId: string): Promise<ListedAnswer[] | null> {
+    return shareInFlight(
+        answerListUrl(host, conversationId),
+        () => fetchAnswers(host, conversationId),
+    );
 }
 
 /** Reads the session of the answer that an agent tool made, if it made one. */
@@ -693,6 +729,48 @@ function conversationUrl(host: string, conversationId: string): string {
     return `${host}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
 }
 
+/** The URL that lists a conversation's messages. */
+function answerListUrl(host: string, conversationId: string): string {
+    return `${conversationUrl(host, conversationId)}/public`;
+}
+
+/** Reads that have not settled yet, by URL. */
+const readsInFlight = new Map<string, Promise<any>>();
+
+/**
+ * Joins a read of the same URL that is still in flight, or starts one. A read
+ * is dropped as soon as it settles, before its callers go on, so a caller that
+ * asks again always gets a new one.
+ */
+function shareInFlight<T>(url: string, read: () => Promise<T>): Promise<T> {
+    const inFlight = readsInFlight.get(url);
+    if (inFlight) {
+        return inFlight;
+    }
+    const request = read();
+    readsInFlight.set(url, request);
+    const release = () => readsInFlight.delete(url);
+    request.then(release, release);
+    return request;
+}
+
+/**
+ * Runs a request, and aborts it when it takes too long. Read the response body
+ * inside `request`, or the time limit does not cover it.
+ */
+async function withDeadline<T>(
+    timeoutMs: number,
+    request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), timeoutMs);
+    try {
+        return await request(deadline.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 let activeLoads = 0;
 const waitingLoads: (() => void)[] = [];
 
@@ -717,28 +795,28 @@ async function runLoad<T>(load: () => Promise<T>): Promise<T> {
 }
 
 /**
- * POSTs JSON to ThoughtSpot with the SDK's own authentication. Every POST here
- * loads an answer, so it waits its turn in {@link runLoad}.
+ * POSTs JSON to ThoughtSpot with the SDK's own authentication, and reads the
+ * JSON it answers with. Every POST here loads an answer, so it waits its turn
+ * in {@link runLoad}.
+ *
+ * @param what - Names the request in the error.
  */
-function postJson(url: string, body: string): Promise<Response> {
-    return runLoad(() => tokenizedFetch(url, {
-        credentials: 'include',
-        method: 'POST',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'x-requested-by': 'ThoughtSpot',
-        },
-        body,
-        signal: getLoadDeadline(),
+function postJson(url: string, body: string, what: string): Promise<any> {
+    return runLoad(() => withDeadline(LOAD_TIMEOUT_MS, async (signal) => {
+        const response = await tokenizedFetch(url, {
+            credentials: 'include',
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'x-requested-by': 'ThoughtSpot',
+            },
+            body,
+            signal,
+        });
+        await assertOk(response, what);
+        return response.json();
     }));
-}
-
-/** A signal that stops a request, and the read of its body, after 2 minutes. */
-function getLoadDeadline(): AbortSignal {
-    const deadline = new AbortController();
-    setTimeout(() => deadline.abort(), LOAD_TIMEOUT_MS);
-    return deadline.signal;
 }
 
 /**

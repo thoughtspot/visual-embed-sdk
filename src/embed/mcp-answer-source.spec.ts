@@ -35,6 +35,7 @@ describe('parseAnswerSource', () => {
             kind: 'spotter3',
             conversationId: 'conv-1',
             messageId: 'msg-1',
+            createdAt: String(createdAt),
             expired,
             original: {
                 sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',
@@ -54,6 +55,7 @@ describe('parseAnswerSource', () => {
         expect(source).toEqual({
             kind: 'spotterx',
             conversationId: 'conv-1',
+            createdAt: String(createdAt),
             expired,
             original: {
                 sessionId: 's1', genNo: '2', acSessionId: 'ac1', acGenNo: '3',

@@ -49,21 +49,24 @@ export type AnswerSessionFields = Partial<Record<keyof AnswerSessionParams, unkn
  *   lacks what the regeneration needs.
  *
  * `expired` says whether the session in the URL is too old to render.
- * `original` holds the session params from the URL's hash route.
+ * `original` holds the session params from the URL's hash route. `createdAt` is
+ * {@link Param.TsmcpCreatedAt}, unset when it is not a valid time.
  */
 export type AnswerSource =
-    | { kind: 'direct' }
+    | { kind: 'direct'; createdAt?: string }
     | { kind: 'replay'; conversationId: string; answerIndex: number }
     | {
         kind: 'spotter3';
         conversationId: string;
         messageId: string;
+        createdAt?: string;
         expired: boolean;
         original: AnswerSessionFields;
     }
     | {
         kind: 'spotterx';
         conversationId: string;
+        createdAt?: string;
         expired: boolean;
         original: AnswerSessionFields & { sessionId: string; genNo: string };
     }
@@ -105,12 +108,13 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
         };
     }
 
+    const createdAt = readCreatedAt(url);
     const conversationId = readMcpParam(url, Param.TsmcpConvId);
     if (!conversationId) {
-        return { kind: 'direct' };
+        return { kind: 'direct', createdAt };
     }
     const messageId = readMcpParam(url, Param.TsmcpMessageId);
-    const expired = isOldEnoughToRegenerate(readMcpParam(url, Param.TsmcpCreatedAt), now);
+    const expired = isOldEnoughToRegenerate(createdAt, now);
     const hashParams = getHashParams(url);
     const original = {
         sessionId: hashParams.get('sessionId'),
@@ -120,7 +124,7 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
     };
     if (messageId) {
         return {
-            kind: 'spotter3', conversationId, messageId, expired, original,
+            kind: 'spotter3', conversationId, messageId, createdAt, expired, original,
         };
     }
     if (!original.sessionId || !original.genNo) {
@@ -129,11 +133,12 @@ export function parseAnswerSource(src: string, now = Date.now()): AnswerSource {
                 kind: 'invalid',
                 reason: `Agent answer of session ${conversationId} has no sessionId and genNo to find it by`,
             }
-            : { kind: 'direct' };
+            : { kind: 'direct', createdAt };
     }
     return {
         kind: 'spotterx',
         conversationId,
+        createdAt,
         expired,
         original: { ...original, sessionId: original.sessionId, genNo: original.genNo },
     };
@@ -167,21 +172,14 @@ export function doesAnswerPageResolve(releaseVersion: string): boolean {
 }
 
 /** Reads {@link Param.TsmcpCreatedAt}, or `undefined` when it is not a valid time. */
-export function readCreatedAt(url: URL): string | undefined {
+function readCreatedAt(url: URL): string | undefined {
     const createdAt = readMcpParam(url, Param.TsmcpCreatedAt);
     return /^[1-9]\d*$/.test(createdAt ?? '') ? createdAt : undefined;
 }
 
-/**
- * Whether an answer is at least 7 hours old. A missing, malformed or future
- * time counts as not old.
- */
-function isOldEnoughToRegenerate(createdAt: string | null, now: number): boolean {
-    // Digits only: Number() would read an empty or blank value as 0, the epoch
-    if (!createdAt || !/^\d+$/.test(createdAt)) {
-        return false;
-    }
-    return now - Number(createdAt) >= ANSWER_REGENERATE_AFTER_MS;
+/** Whether an answer is at least 7 hours old. No time, or a future one, is not old. */
+function isOldEnoughToRegenerate(createdAt: string | undefined, now: number): boolean {
+    return !!createdAt && now - Number(createdAt) >= ANSWER_REGENERATE_AFTER_MS;
 }
 
 /**
@@ -316,4 +314,37 @@ export function buildAnswerHash(sourceHash: string, resolved: Record<string, str
         }
     });
     return `${route || CONV_ASSIST_ANSWER_ROUTE}?${params.toString()}`;
+}
+
+/**
+ * Normalizes a `hideAction` value into an array of action ids. The SDK-side value
+ * is already an `Action[]`; a value coming off the source iframe URL is a string
+ * that may be a JSON array (`["edit","save"]`) or a comma-separated list.
+ */
+export function parseHideActions(value: unknown): string[] {
+    if (Array.isArray(value)) {
+        return value as string[];
+    }
+    if (typeof value !== 'string' || value === '') {
+        return [];
+    }
+    try {
+        const parsed = JSON.parse(value);
+        if (Array.isArray(parsed)) {
+            return parsed.map(String);
+        }
+    } catch (e) {
+        // Not JSON — fall back to a comma-separated list.
+    }
+    return value.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
+ * de-duplicated array of action ids.
+ */
+export function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
+    return Array.from(
+        new Set([...parseHideActions(sdkValue), ...parseHideActions(sourceValue)]),
+    );
 }

@@ -1,60 +1,36 @@
-import { getReleaseVersion } from '../auth';
-import { getAuthPromise } from './base';
 import {
     Action,
     AnswerEditIds,
     AutoMCPFrameRendererViewConfig,
-    DOMSelector,
     EmbedEvent,
-    MCPAnswerEditDetail,
-    MCPAnswerEditEndDetail,
     Param,
 } from "../types";
 import { TsEmbed } from "./ts-embed";
-import { getDOMNode, getQueryParamString } from "../utils";
+import { getQueryParamString } from "../utils";
 import { logger } from "../utils/logger";
+import {
+    AnswerEditor,
+    EditSession,
+    readEditIds,
+    renderedFrames,
+    reportEditEnd,
+    toEditedSessionParams,
+} from "./mcp-answer-editor";
 import {
     ANSWER_ARTIFACT_PARAMS,
     AnswerArtifactRef,
-    AnswerSessionParams,
     buildAnswerHash,
-    doesAnswerPageResolve,
     getHashParams,
     parseAnswerSource,
+    parseHideActions,
     readArtifactRef,
-    readCreatedAt,
     readMcpParam,
     stripParams,
     stripSdkOnlyParams,
     toArtifactParams,
-    toGenNo,
+    unionHideActions,
 } from "./mcp-answer-source";
-import {
-    EditCheckError,
-    ResolvableAnswerSource,
-    ResolvedAnswer,
-    resolveAnswerSession,
-    SignedOutError,
-} from "./mcp-answer-regeneration";
-
-/**
- * Route of the full-page answer editor. It edits the answer session of the
- * frame Edit was clicked on, and has its own Done and Discard.
- */
-const ANSWER_EDITOR_ROUTE = '/embed/mcp-answer-edit';
-
-/**
- * Hidden in the editor so the user cannot save the answer anywhere else:
- * Done is the only way out with the edit.
- */
-const ANSWER_EDITOR_HIDDEN_ACTIONS = [
-    Action.Save,
-    Action.SaveAsView,
-    Action.Pin,
-    Action.Share,
-    Action.MakeACopy,
-    Action.EditACopy,
-];
+import { resolveAnswer, ResolvedAnswer } from "./mcp-answer-regeneration";
 
 const DEFAULT_STALE_ANSWER_NOTICE =
     'This data may have changed since the last time you had a chat.';
@@ -153,7 +129,13 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  *
  * If regenerating or resolving an answer fails, the frame is replaced with a
  * short text notice instead of an embed; set `unresolvedAnswerNoticeText` to
- * change it.
+ * change it. A recent answer that cannot be checked for edits is shown from its
+ * own session.
+ *
+ * With cookie-based sign-in, browsers block the calls that check and rebuild
+ * SpotterX answers. A recent one may then show without its latest edit. One that
+ * is 7 hours old shows the notice before ThoughtSpot 27.3.0.cl, and so does any
+ * in a stored chat. {@link AuthType.TrustedAuthTokenCookieless} avoids this.
  *
  * Until the embed is ready, each frame shows a loading placeholder, unless it
  * already has a `srcdoc` of its own; set `loadingPlaceholderHtml` to change it.
@@ -247,43 +229,6 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
 }
 
 /**
- * Edit options and state shared by the frames of one
- * {@link startAutoMCPFrameRenderer} call.
- */
-interface EditSession {
-    /**
-     * Set when the host gave an element to edit in. One for all frames of
-     * the call, so only one edit can be open.
-     */
-    editor?: AnswerEditor;
-    onEditStart?: AutoMCPFrameRendererViewConfig['onEditStart'];
-    onEditEnd?: AutoMCPFrameRendererViewConfig['onEditEnd'];
-}
-
-/**
- * Normalizes a `hideAction` value into an array of action ids. The SDK-side value
- * is already an `Action[]`; a value coming off the source iframe URL is a string
- * that may be a JSON array (`["edit","save"]`) or a comma-separated list.
- */
-function parseHideActions(value: unknown): string[] {
-    if (Array.isArray(value)) {
-        return value as string[];
-    }
-    if (typeof value !== 'string' || value === '') {
-        return [];
-    }
-    try {
-        const parsed = JSON.parse(value);
-        if (Array.isArray(parsed)) {
-            return parsed.map(String);
-        }
-    } catch (e) {
-        // Not JSON — fall back to a comma-separated list.
-    }
-    return value.split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-/**
  * Whether the host left Edit on. With a `visibleActions` list, Edit has to be
  * in it. Without one, Edit must not be hidden. When this is `false` the app is
  * never told where to edit, so it keeps Edit hidden.
@@ -296,23 +241,6 @@ function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
     return !parseHideActions(queryParams[Param.HideActions])
         .some((action) => EDIT_ACTIONS.includes(action));
 }
-
-/**
- * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
- * de-duplicated array of action ids.
- */
-function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
-    return Array.from(
-        new Set([...parseHideActions(sdkValue), ...parseHideActions(sourceValue)]),
-    );
-}
-
-/**
- * Nodes this renderer inserted itself, plus any iframes inside them. The
- * observer skips them so its own output can never be picked up as a new MCP
- * iframe, whatever the `src` carries.
- */
-const renderedFrames = new WeakSet<Node>();
 
 /** Source iframes a renderer is replacing now, so that none is replaced twice. */
 const framesInProgress = new WeakSet<HTMLIFrameElement>();
@@ -383,7 +311,12 @@ class AutoFrameRenderer extends TsEmbed {
         }
         // The app names the artifact when it rebuilt the answer itself.
         const rebuiltFrom = readArtifactRef(payload?.data ?? payload) ?? this.rebuiltFrom;
-        session.editor.open(this, this.iFrame, ids, rebuiltFrom);
+        session.editor.open(
+            this.iFrame,
+            ids,
+            (saved) => this.showAnswerSession(saved),
+            rebuiltFrom,
+        );
     }
 
     /**
@@ -413,7 +346,7 @@ class AutoFrameRenderer extends TsEmbed {
      * app loads the new session without reloading the page. Does nothing once
      * the frame has left the page.
      */
-    public showAnswerSession(ids: AnswerEditIds): void {
+    private showAnswerSession(ids: AnswerEditIds): void {
         // The save pointed the artifact at the session shown now.
         this.rebuiltFrom = undefined;
         if (!this.iFrame?.isConnected) {
@@ -435,6 +368,7 @@ class AutoFrameRenderer extends TsEmbed {
         ANSWER_ARTIFACT_PARAMS.forEach((param) => kept.delete(param));
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
+
     /**
      * Extends the base embed params with the curated MCP-answer denylist
      * ({@link HiddenActionItemByDefaultForMCPAnswers}) and a marker letting
@@ -605,81 +539,30 @@ class AutoFrameRenderer extends TsEmbed {
 
         const { src } = iframe;
         const source = parseAnswerSource(src);
-        if (source.kind === 'invalid') {
-            this.showUnresolvedAnswerNotice(source.reason);
-            return;
-        }
-        const { resolved, isChecked, failure } = source.kind === 'direct'
-            ? { isChecked: false } as SourceResolution
-            : await this.resolveSource(src, source);
+        const outcome = await resolveAnswer(this.thoughtSpotHost, source);
         if (iframe.src !== src) {
             // The host pointed the iframe at another answer meanwhile
             await this.replaceIframe(iframe);
             return;
         }
-        if (failure) {
-            this.showUnresolvedAnswerNotice(failure);
+        if (outcome.kind === 'failed') {
+            this.showUnresolvedAnswerNotice(outcome.reason);
             return;
         }
 
+        const resolved = outcome.kind === 'session' ? outcome.answer : undefined;
+        const createdAt = outcome.kind === 'url' ? outcome.createdAt : undefined;
         this.rebuiltFrom = resolved?.rebuiltFrom;
-        // An answer not checked here for edits is left to the answer page. A
-        // ThoughtSpot release that cannot check it ignores the param.
-        const createdAt = isChecked ? undefined : readCreatedAt(new URL(src));
         await this.renderIFrame(this.getMCPIframeSrc(src, resolved, createdAt));
 
         // Mark only answers re-run for an old chat: their numbers were computed
         // now, not when the conversation happened. A recent answer has its own
         // session, or was loaded only to pick up an edit.
-        const isOld = source.kind === 'replay' || (source.kind !== 'direct' && source.expired);
+        const isOld = source.kind === 'replay' || ('expired' in source && source.expired);
         if (isOld && !this.viewConfig.suppressStaleAnswerNotice) {
             this.markAsStaleAnswer();
         }
         this.isRendered = true;
-    }
-
-    /**
-     * Finds the session that shows an answer now. Waits for sign-in first, as
-     * the calls fail without it.
-     */
-    private async resolveSource(
-        src: string,
-        source: ResolvableAnswerSource,
-    ): Promise<SourceResolution> {
-        if (!await isSignedIn()) {
-            // Rendering the frame then shows the login message
-            return { isChecked: false };
-        }
-        // Not a recent answer: the page checks it for edits only when the user
-        // can edit it. Not a stored chat: that names an answer by its position,
-        // which the page cannot read.
-        const isLeftToApp = source.kind !== 'replay'
-            && source.expired
-            && !!readCreatedAt(new URL(src))
-            && doesAnswerPageResolve(getReleaseVersion());
-        if (isLeftToApp) {
-            return { isChecked: false };
-        }
-        try {
-            const resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
-            return { resolved, isChecked: true };
-        } catch (e) {
-            const reason = e instanceof Error ? e.message : String(e);
-            // The calls above run in the org of the user's session: no
-            // header sets another one from the host's page. In a frame of
-            // another org they fail, while the frame itself still works.
-            const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
-            // An agent answer has no message to load the latest version
-            // from, so a recent one is shown too.
-            const canShowRecent = mayBeOtherOrg || e instanceof EditCheckError;
-            // The app in the frame reports the expired login to the host
-            const isSignedOut = e instanceof SignedOutError;
-            if (source.kind === 'replay' || !(isSignedOut || (canShowRecent && !source.expired))) {
-                return { isChecked: false, failure: reason };
-            }
-            logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
-            return { isChecked: false };
-        }
     }
 
     /**
@@ -708,281 +591,5 @@ class AutoFrameRenderer extends TsEmbed {
         this.iFrame.title = this.viewConfig.staleAnswerNoticeText || DEFAULT_STALE_ANSWER_NOTICE;
         // Exposed so a host app can style or replace the native tooltip.
         this.iFrame.dataset.tsStaleAnswer = 'true';
-    }
-}
-
-/** What {@link AutoFrameRenderer} found out about the answer of a source URL. */
-interface SourceResolution {
-    /** Unset to use the session in the URL. */
-    resolved?: ResolvedAnswer;
-    /** Whether the answer was checked for edits here. */
-    isChecked: boolean;
-    /** Why the answer cannot be shown. */
-    failure?: string;
-}
-
-/** Waits for the sign-in that `init` started, and says whether it worked. */
-async function isSignedIn(): Promise<boolean> {
-    try {
-        return await getAuthPromise() !== false;
-    } catch (e) {
-        return false;
-    }
-}
-
-/**
- * Reads the answer's ids from an Edit or saved-edit event. The message id and
- * the AC ids are optional, because not every answer has them.
- *
- * @returns The ids, or `null` when a required one is missing.
- */
-function readEditIds(data: any): AnswerEditIds | null {
-    const genNo = toGenNo(data?.genNo);
-    if (
-        typeof data?.convId !== 'string' || !data.convId
-        || typeof data?.sessionId !== 'string' || !data.sessionId
-        || !genNo
-    ) {
-        return null;
-    }
-    const acGenNo = toGenNo(data.acGenNo);
-    return {
-        convId: data.convId,
-        // Not every answer has a conversation message.
-        messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
-        sessionId: data.sessionId,
-        genNo: Number(genNo),
-        acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,
-        acGenNo: acGenNo ? Number(acGenNo) : undefined,
-    };
-}
-
-/** Turns answer ids into the answer route's hash params. */
-function toEditedSessionParams(ids: AnswerEditIds): Partial<AnswerSessionParams> {
-    return {
-        sessionId: ids.sessionId,
-        genNo: String(ids.genNo),
-        acSessionId: ids.acSessionId,
-        acGenNo: ids.acGenNo === undefined ? undefined : String(ids.acGenNo),
-    };
-}
-
-/**
- * The answer editor's frame. A plain embed of the editor route, with the
- * renderer's embed and auth params.
- */
-class AnswerEditorFrame extends TsEmbed {
-    /** Fills the host's element, whatever frame size the renderer was given. */
-    constructor(container: HTMLElement, viewConfig: AutoMCPFrameRendererViewConfig) {
-        super(container, {
-            ...viewConfig,
-            embedComponentType: 'auto-frame-renderer',
-            frameParams: { ...viewConfig.frameParams, width: '100%', height: '100%' },
-        });
-    }
-
-    /**
-     * Hides the editor's own save, pin and share actions. An integrator's
-     * `visibleActions` allowlist is dropped here, since it could bring them
-     * back.
-     */
-    protected getEmbedParamsObject() {
-        const queryParams = super.getEmbedParamsObject();
-        delete queryParams[Param.VisibleActions];
-        queryParams[Param.HideActions] = unionHideActions(
-            queryParams[Param.HideActions],
-            ANSWER_EDITOR_HIDDEN_ACTIONS,
-        );
-        return queryParams;
-    }
-
-    private destroyed = false;
-
-    /** Whether the host took the editor off the page after it loaded. */
-    public isRemovedByHost(): boolean {
-        return this.isRendered && !this.iFrame?.isConnected;
-    }
-
-    /** Keeps the observer from ever treating the editor frame as new. */
-    protected handleInsertionIntoDOM(child: string | Node): void {
-        // Closed while it was still waiting to load: stay off the page.
-        if (this.destroyed) {
-            return;
-        }
-        super.handleInsertionIntoDOM(child);
-        if (this.insertedDomEl) {
-            renderedFrames.add(this.insertedDomEl);
-        }
-    }
-
-    /**
-     * Loads the editor with an answer.
-     *
-     * @param rebuiltFrom - The artifact to save over. Needed for a rebuilt
-     *   answer, because no artifact points at its new session.
-     */
-    public async load(ids: AnswerEditIds, rebuiltFrom?: AnswerArtifactRef): Promise<void> {
-        if (this.shouldWaitForRenderPromise) {
-            await this.isReadyForRenderPromise;
-        }
-        const params = new URLSearchParams();
-        Object.entries({
-            ...toEditedSessionParams(ids),
-            convId: ids.convId,
-            messageId: ids.messageId,
-            ...toArtifactParams(rebuiltFrom),
-        }).forEach(([key, value]) => {
-            if (value !== undefined) {
-                params.set(key, value);
-            }
-        });
-        // Serialized the way the answer frames are.
-        const query = getQueryParamString(this.getUrlQueryParamsObject(), true);
-        const basePath = this.getEmbedBasePath(query ? `?${query}` : '');
-        await this.renderIFrame(`${basePath}${ANSWER_EDITOR_ROUTE}?${params}`);
-        if (this.destroyed) {
-            return;
-        }
-        // The base class shows its login message here instead of failing
-        if (!this.iFrame) {
-            throw new Error('The user is not signed in, or the frame could not be created');
-        }
-        this.isRendered = true;
-    }
-
-    /**
-     * Also removes a frame that never finished loading, which the base class
-     * leaves in place. In a host's own element nothing else would remove it.
-     */
-    public destroy(): void {
-        if (this.isRemovedByHost()) {
-            // Nothing to tell a frame that is off the page.
-            this.isRendered = false;
-        }
-        const neverLoaded = !this.isRendered;
-        this.destroyed = true;
-        super.destroy();
-        if (neverLoaded && this.insertedDomEl instanceof Node) {
-            this.insertedDomEl.parentNode?.removeChild(this.insertedDomEl);
-        }
-    }
-}
-
-/** An answer editor that is open. */
-interface OpenAnswerEdit {
-    /** What onEditStart was given; onEditEnd gets it too. */
-    detail: MCPAnswerEditDetail;
-    editor: AnswerEditorFrame;
-}
-
-/**
- * Opens the answer editor in the host page's own element, for all frames of
- * one renderer. The editor brings its Done and Discard, saves the edit itself
- * and says how it ended. The answer frame stays on the page the whole time
- * and is pointed at the saved session afterwards. The element is the host's
- * and must be kept for the editor alone: opening the editor empties it.
- */
-class AnswerEditor {
-    private current: OpenAnswerEdit | null = null;
-
-    /**
-     * @param viewConfig - The renderer's embed config, without the edit
-     *   options, for the editor frame.
-     * @param session - The edit callbacks of the renderer.
-     * @param container - The host's element, looked up on every Edit.
-     */
-    constructor(
-        private viewConfig: AutoMCPFrameRendererViewConfig,
-        private session: EditSession,
-        private container: DOMSelector,
-    ) {}
-
-    /** Opens the editor on an answer. Ignored while another edit is open. */
-    public open(
-        renderer: AutoFrameRenderer,
-        iframe: HTMLIFrameElement,
-        answer: AnswerEditIds,
-        rebuiltFrom?: AnswerArtifactRef,
-    ): void {
-        if (this.current?.editor.isRemovedByHost()) {
-            // The host removed the editor frame, its way to cancel an editor
-            // that never reported back (a sign-in or error page, say).
-            this.close('discarded');
-        }
-        if (this.current) {
-            logger.warn('[AutoFrameRenderer] The answer editor is already open; ignoring Edit.');
-            return;
-        }
-        const container = getDOMNode(this.container);
-        if (!container) {
-            const error = 'answerEditContainer was not found; the answer editor was not opened.';
-            logger.warn(`[AutoFrameRenderer] ${error}`);
-            reportEditEnd(this.session, { iframe, answer, status: 'failed', error });
-            return;
-        }
-        const editor = new AnswerEditorFrame(container, this.viewConfig);
-        const edit: OpenAnswerEdit = {
-            detail: { iframe, answer },
-            editor,
-        };
-        this.current = edit;
-
-        editor.on(EmbedEvent.MCPAnswerEditSaved, (payload: any) => {
-            if (this.current !== edit) {
-                return;
-            }
-            const saved = readEditIds({
-                ...(payload?.data ?? payload),
-                convId: answer.convId,
-                messageId: answer.messageId,
-            });
-            this.close('saved', saved ? { editedAnswer: saved } : {});
-            if (saved) {
-                renderer.showAnswerSession(saved);
-            } else {
-                logger.warn('[AutoFrameRenderer] The saved edit came without its session; the answer frame was not refreshed.');
-            }
-        });
-        editor.on(EmbedEvent.MCPAnswerEditClose, (payload: any) => {
-            if (this.current === edit) {
-                const status = (payload?.data ?? payload)?.status;
-                this.close(status === 'unchanged' ? 'unchanged' : 'discarded');
-            }
-        });
-        editor.load(answer, rebuiltFrom).catch((e) => {
-            logger.warn(`[AutoFrameRenderer] The answer editor failed to load: ${e}`);
-            if (this.current === edit) {
-                this.close('failed', { error: e instanceof Error ? e.message : String(e) });
-            }
-        });
-
-        try {
-            this.session.onEditStart?.(edit.detail);
-        } catch (e) {
-            logger.error('[AutoFrameRenderer] onEditStart failed', e);
-        }
-    }
-
-    /** Removes the editor, if one is open, and reports how the edit ended. */
-    public close(
-        status: MCPAnswerEditEndDetail['status'],
-        result: Pick<MCPAnswerEditEndDetail, 'editedAnswer' | 'error'> = {},
-    ): void {
-        const edit = this.current;
-        if (!edit) {
-            return;
-        }
-        this.current = null;
-        edit.editor.destroy();
-        reportEditEnd(this.session, { ...edit.detail, status, ...result });
-    }
-}
-
-/** Calls the host's `onEditEnd`. An error in it must not break the renderer. */
-function reportEditEnd(session: EditSession | undefined, detail: MCPAnswerEditEndDetail): void {
-    try {
-        session?.onEditEnd?.(detail);
-    } catch (e) {
-        logger.error('[AutoFrameRenderer] onEditEnd failed', e);
     }
 }

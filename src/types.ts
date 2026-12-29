@@ -2035,9 +2035,10 @@ export interface MCPAnswerEditDetail {
     iframe: HTMLIFrameElement;
     /**
      * The answer as it was when the user clicked Edit. For an edit made inside
-     * the answer's own frame, the answer the frame's URL named before the save.
+     * the answer's own frame, the answer the frame's URL named before the save;
+     * missing when that URL did not name one.
      */
-    answer: AnswerEditIds;
+    answer?: AnswerEditIds;
 }
 
 /**

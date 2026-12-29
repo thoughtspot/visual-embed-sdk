@@ -161,16 +161,33 @@ describe('resolveAnswerSession', () => {
             expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
         });
 
+        test('fails when an edited answer does not load, instead of hiding the edit', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(FAILED());
+
+            const error = await resolveAnswerSession(HOST, recentSpotter3).catch((e) => e);
+            expect(error.message).toContain('Answer load for msg/1 failed: 500');
+            expect(error).not.toBeInstanceOf(EditCheckError);
+        });
+
         test.each([
-            ['an edited answer', () => response(conversation(2))],
-            ['an answer that cannot be checked', () => response('Forbidden', { status: 403, contentType: 'text/plain' })],
-        ])('fails when %s does not load, instead of hiding an edit', async (_label, read) => {
+            ['cannot be read', () => response('Forbidden', { status: 403, contentType: 'text/plain' })],
+            ['does not have the message', () => response({ nodes: null })],
+        ])('says an edit is not known when the conversation %s and the load fails', async (_label, read) => {
             fetchMock
                 .mockResolvedValueOnce(read())
                 .mockResolvedValueOnce(FAILED());
 
-            await expect(resolveAnswerSession(HOST, recentSpotter3))
-                .rejects.toThrow('Answer load for msg/1 failed: 500');
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).rejects.toThrow(EditCheckError);
+        });
+
+        test('says the user is signed out when only the load gets a 401', async () => {
+            fetchMock
+                .mockResolvedValueOnce(response('Forbidden', { status: 403, contentType: 'text/plain' }))
+                .mockResolvedValueOnce(response('Unauthorized', { status: 401, contentType: 'text/plain' }));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).rejects.toThrow(SignedOutError);
         });
 
         test.each([
@@ -384,6 +401,20 @@ describe('resolveAnswerSession', () => {
             await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('WORKSHEET_NOT_FOUND');
         });
+    });
+
+    test('leaves no timer behind once an answer has loaded', async () => {
+        jest.useFakeTimers();
+        try {
+            fetchMock
+                .mockResolvedValueOnce(response(conversation(2)))
+                .mockResolvedValueOnce(response(LOAD_BODY));
+            await resolveAnswerSession(HOST, recentSpotter3);
+
+            expect(jest.getTimerCount()).toBe(0);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     test('loads at most four answers at once, and all of them in the end', async () => {
