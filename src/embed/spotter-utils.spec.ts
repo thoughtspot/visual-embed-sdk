@@ -65,12 +65,14 @@ describe('buildSpotterSidebarAppInitData', () => {
                 enablePastConversationsSidebar: true,
                 spotterSidebarTitle: 'Chats',
                 enableSchedules: true,
+                enableSkills: true,
             },
         }, noopError);
         expect(result.spotterSidebarConfig).toEqual({
             enablePastConversationsSidebar: true,
             spotterSidebarTitle: 'Chats',
             enableSchedules: true,
+            enableSkills: true,
         });
     });
 
