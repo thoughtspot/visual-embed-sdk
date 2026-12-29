@@ -32,9 +32,16 @@ unchanged. `package.json` exports them directly from `src` as
 not produce them. Don't re-export them from `src/contracts/index.ts`: that entry
 also loads the SDK enums, which adds about 33 kB to a customer bundle that
 imports a contract value. They keep their own version
-(`DESIGN_SYSTEM_CONTRACT_VERSION`).
+(`DESIGN_SYSTEM_CONTRACT_VERSION`), separate from the SDK version.
 
-`CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
+`README.md` and `CHANGELOG.md` in that folder are written by hand. When a sync PR
+raises the contract version, `design-system.spec.ts` fails until the changelog has
+a `## Version N` entry. Add the entry and its table row in a separate PR to
+`main`, then re-run the sync PR's checks. Don't push to the sync branch: the next
+sync overwrites it. When a sync PR only adds to the contract, add a line under the
+current version the same way.
+
+The root `CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
 far behind `package.json`. It is excluded from review by choice, not because a
 tool owns it. The authoritative release notes live at
 developers.thoughtspot.com/docs/?pageid=whats-new.
