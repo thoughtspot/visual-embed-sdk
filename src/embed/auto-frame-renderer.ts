@@ -17,9 +17,12 @@ import {
     parseAnswerSource,
     readCreatedAt,
     readMcpParam,
+    stripParams,
     stripSdkOnlyParams,
 } from "./mcp-answer-source";
-import { ResolvedAnswer, resolveAnswerSession } from "./mcp-answer-regeneration";
+import {
+    AnswerArtifactRef, EditCheckError, ResolvedAnswer, resolveAnswerSession,
+} from "./mcp-answer-regeneration";
 
 /**
  * Route of the full-page answer editor. It edits the answer session of the
@@ -108,8 +111,7 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
  * for answers kept in a conversation, {@link Param.TsmcpMessageId} to every `iframe_url`,
  * so a host app can store the URL and render it again later without changes.
- * If the user has edited an answer kept in a conversation, the frame shows the
- * latest edit. Once an
+ * If the user has edited the answer, the frame shows the latest edit. Once an
  * answer is 7 hours old, the renderer regenerates it: the answer is re-run
  * against current data, and the frame gets the stale-data notice described in
  * `suppressStaleAnswerNotice`.
@@ -301,6 +303,9 @@ function isTSMCPIframe(iframe: HTMLIFrameElement) {
 class AutoFrameRenderer extends TsEmbed {
     private frameToReplace: HTMLIFrameElement;
 
+    /** Set while the frame shows a rebuilt answer that has not been saved since. */
+    private rebuiltFrom?: AnswerArtifactRef;
+
     constructor(
         protected viewConfig: AutoMCPFrameRendererViewConfig,
         private editSession?: EditSession,
@@ -334,7 +339,9 @@ class AutoFrameRenderer extends TsEmbed {
             logger.warn('[AutoFrameRenderer] Edit event has no conversation or session ids; not opening the editor.');
             return;
         }
-        session.editor.open(this, this.iFrame, ids);
+        // The app names the artifact when it rebuilt the answer itself.
+        const rebuiltFrom = readArtifactRef(payload?.data ?? payload) ?? this.rebuiltFrom;
+        session.editor.open(this, this.iFrame, ids, rebuiltFrom);
     }
 
     /**
@@ -356,6 +363,8 @@ class AutoFrameRenderer extends TsEmbed {
      * the page. Does nothing once the frame has left the page.
      */
     public showAnswerSession(ids: AnswerEditIds): void {
+        // The save pointed the artifact at the session shown now.
+        this.rebuiltFrom = undefined;
         if (!this.iFrame?.isConnected) {
             return;
         }
@@ -370,6 +379,10 @@ class AutoFrameRenderer extends TsEmbed {
         kept.delete('acGenNo');
         // The answer shown now needs no check for edits by the answer page.
         kept.delete(Param.TsmcpCreatedAt);
+        // The save raised the artifact's version; with the old one the app
+        // would refuse the next save.
+        kept.delete('artifactId');
+        kept.delete('artifactVersion');
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
     /**
@@ -433,6 +446,14 @@ class AutoFrameRenderer extends TsEmbed {
     private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer, createdAt?: string) {
         const sourceURL = new URL(sourceSrc);
         stripSdkOnlyParams(sourceURL);
+        const convId = resolved ? resolved.convId : readMcpParam(sourceURL, Param.TsmcpConvId);
+        const messageId = resolved
+            ? resolved.messageId
+            : readMcpParam(sourceURL, Param.TsmcpMessageId);
+        if (resolved && (resolved.rebuiltFrom || !convId)) {
+            // The app would offer Edit on these, and then fail to save it
+            stripParams(sourceURL, [Param.TsmcpConvId]);
+        }
         const queryParams = this.getUrlQueryParamsObject();
         const existingQueryParamsObject = Object.fromEntries(sourceURL.searchParams);
 
@@ -459,27 +480,25 @@ class AutoFrameRenderer extends TsEmbed {
         if (mergedHideActions.length) {
             mergedQueryParams[Param.HideActions] = mergedHideActions;
         }
-        // The app needs the answer's ids to save an edit. A replayed answer has
-        // none on its source URL. Older ThoughtSpot releases read them only
-        // before the hash, newer ones only after it.
-        const convId = resolved?.convId ?? readMcpParam(sourceURL, Param.TsmcpConvId);
-        const messageId = resolved?.messageId ?? readMcpParam(sourceURL, Param.TsmcpMessageId);
+        // The app needs the answer's ids to save an edit. Older ThoughtSpot
+        // releases read them only before the hash, newer ones only after it.
+        const convIdParam = resolved?.rebuiltFrom
+            ? Param.TsmcpRebuiltConvId
+            : Param.TsmcpConvId;
         const answerIds: Record<string, string> = {
-            ...(convId && { [Param.TsmcpConvId]: convId }),
+            ...(convId && { [convIdParam]: convId }),
             ...(messageId && { [Param.TsmcpMessageId]: messageId }),
         };
         Object.assign(mergedQueryParams, answerIds);
-        if (convId && !messageId) {
-            // An edit is saved to a message. An agent answer has none, so the
-            // editor would not open on it.
-            editParams.forEach((param) => delete mergedQueryParams[param]);
-        }
+        // The editor in the frame needs what the host's editor gets on its URL
+        const isEditedInFrame = !!mergedQueryParams[Param.MCPAnswerEditInFrame];
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
         const hash = resolved || convId
             ? buildAnswerHash(sourceURL.hash, {
                 ...answerIds,
                 ...(createdAt && { [Param.TsmcpCreatedAt]: createdAt }),
+                ...(isEditedInFrame && toArtifactParams(resolved?.rebuiltFrom)),
                 ...resolved?.params,
             })
             : sourceURL.hash.replace('#', '');
@@ -549,7 +568,10 @@ class AutoFrameRenderer extends TsEmbed {
                 // header sets another one from the host's page. In a frame of
                 // another org they fail, while the frame itself still works.
                 const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
-                if (!mayBeOtherOrg || source.kind === 'replay' || source.expired) {
+                // An agent answer has no message to load the latest version
+                // from, so a recent one is shown too.
+                const canShowUnchecked = mayBeOtherOrg || e instanceof EditCheckError;
+                if (!canShowUnchecked || source.kind === 'replay' || source.expired) {
                     this.showUnresolvedAnswerNotice(reason);
                     return;
                 }
@@ -558,6 +580,7 @@ class AutoFrameRenderer extends TsEmbed {
             }
         }
 
+        this.rebuiltFrom = resolved?.rebuiltFrom;
         // An answer not checked here for edits is left to the answer page. A
         // ThoughtSpot release that cannot check it ignores the param.
         const createdAt = isChecked ? undefined : readCreatedAt(new URL(iframe.src));
@@ -618,7 +641,6 @@ function readEditIds(data: any): AnswerEditIds | null {
     const genNo = toGenNo(data?.genNo);
     if (
         typeof data?.convId !== 'string' || !data.convId
-        || typeof data?.messageId !== 'string' || !data.messageId
         || typeof data?.sessionId !== 'string' || !data.sessionId
         || !Number.isInteger(genNo)
     ) {
@@ -627,12 +649,29 @@ function readEditIds(data: any): AnswerEditIds | null {
     const acGenNo = toGenNo(data.acGenNo);
     return {
         convId: data.convId,
-        messageId: data.messageId,
+        // Not every answer has a conversation message.
+        messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
         sessionId: data.sessionId,
         genNo,
         acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,
         acGenNo: Number.isInteger(acGenNo) ? acGenNo : undefined,
     };
+}
+
+/** Reads the artifact an app-rebuilt answer is saved over off an Edit event. */
+function readArtifactRef(data: any): AnswerArtifactRef | undefined {
+    const { artifactId, artifactVersion } = data ?? {};
+    return typeof artifactId === 'string' && artifactId
+        && Number.isInteger(artifactVersion) && artifactVersion > 0
+        ? { id: artifactId, version: artifactVersion }
+        : undefined;
+}
+
+/** The hash params that tell the editor which artifact to save an edit over. */
+function toArtifactParams(artifact?: AnswerArtifactRef): Record<string, string> {
+    return artifact
+        ? { artifactId: artifact.id, artifactVersion: String(artifact.version) }
+        : {};
 }
 
 /** The answer route's hash params for these ids; missing AC ids are left out. */
@@ -692,8 +731,11 @@ class AnswerEditorFrame extends TsEmbed {
         }
     }
 
-    /** Loads the editor on the given answer. */
-    public async load(ids: AnswerEditIds): Promise<void> {
+    /**
+     * Loads the editor on the given answer. No artifact points at a rebuilt
+     * answer's session, so the editor is told which one to save over.
+     */
+    public async load(ids: AnswerEditIds, rebuiltFrom?: AnswerArtifactRef): Promise<void> {
         if (this.shouldWaitForRenderPromise) {
             await this.isReadyForRenderPromise;
         }
@@ -702,6 +744,7 @@ class AnswerEditorFrame extends TsEmbed {
             ...toEditedSessionParams(ids),
             convId: ids.convId,
             messageId: ids.messageId,
+            ...toArtifactParams(rebuiltFrom),
         }).forEach(([key, value]) => {
             if (value !== undefined) {
                 params.set(key, value);
@@ -765,7 +808,12 @@ class AnswerEditor {
     ) {}
 
     /** Opens the editor on an answer. Ignored while another edit is open. */
-    public open(renderer: AutoFrameRenderer, iframe: HTMLIFrameElement, answer: AnswerEditIds): void {
+    public open(
+        renderer: AutoFrameRenderer,
+        iframe: HTMLIFrameElement,
+        answer: AnswerEditIds,
+        rebuiltFrom?: AnswerArtifactRef,
+    ): void {
         if (this.current?.editor.isRemovedByHost()) {
             // The host removed the editor frame, its way to cancel an editor
             // that never reported back (a sign-in or error page, say).
@@ -814,7 +862,7 @@ class AnswerEditor {
                 this.close(status === 'unchanged' ? 'unchanged' : 'discarded');
             }
         });
-        editor.load(answer).catch((e) => {
+        editor.load(answer, rebuiltFrom).catch((e) => {
             logger.warn(`[AutoFrameRenderer] The answer editor failed to load: ${e}`);
             if (this.current === edit) {
                 this.close('discarded');
