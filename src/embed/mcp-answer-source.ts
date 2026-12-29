@@ -70,7 +70,7 @@ export type AnswerSource =
     | { kind: 'invalid'; reason: string };
 
 /** The params in a URL's hash route, after its `?` */
-function getHashParams(url: URL): URLSearchParams {
+export function getHashParams(url: URL): URLSearchParams {
     return new URLSearchParams(url.hash.split('?')[1] || '');
 }
 
@@ -149,16 +149,16 @@ function answerIndexFromParam(raw: string | null): number {
 }
 
 /**
- * The first release whose answer page resolves answers itself in every build:
+ * The first release whose answer page does this in every build:
  * 27.3. Later builds of 26.12 and 27.1 do too, but the version does not tell
  * those builds apart, and 27.2 does not.
  */
 const PAGE_RESOLVES_FROM = { major: 27, minor: 3 };
 
 /**
- * Whether this release's answer page finds edits and regenerates expired
- * answers itself. An unknown release gives `false`, because doing it here
- * works on every release.
+ * Whether this release's answer page regenerates an expired answer itself, with
+ * its latest edit. An unknown release gives `false`, because doing it here works
+ * on every release.
  */
 export function doesAnswerPageResolve(releaseVersion: string): boolean {
     const [, major, minor] = /^(\d+)\.(\d+)/.exec(releaseVersion ?? '') ?? [];

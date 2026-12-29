@@ -16,6 +16,7 @@ import {
     AnswerSessionParams,
     buildAnswerHash,
     doesAnswerPageResolve,
+    getHashParams,
     parseAnswerSource,
     readCreatedAt,
     readMcpParam,
@@ -118,8 +119,8 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * against current data, and the frame gets the stale-data notice described in
  * `suppressStaleAnswerNotice`.
  *
- * From ThoughtSpot 27.3.0.cl on, the answer page finds the edit and regenerates
- * the answer itself, once the renderer knows the release. The page then also
+ * From ThoughtSpot 27.3.0.cl on, the answer page regenerates an answer that is 7
+ * hours old itself, once the renderer knows the release. The page then also
  * shows its own error, not `unresolvedAnswerNoticeText`.
  *
  * A frame that replays a stored chat (it carries
@@ -179,9 +180,17 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
         editSession.editor = new AnswerEditor(embedViewConfig, editSession, answerEditContainer);
     }
 
-    const replaceWithMCPIframe = (iframe: HTMLIFrameElement) => {
-        const autoMCPFrameRenderer = new AutoFrameRenderer(embedViewConfig, editSession);
-        autoMCPFrameRenderer.replaceIframe(iframe);
+    const replaceWithMCPIframe = async (iframe: HTMLIFrameElement) => {
+        // An iframe added right after its container is reported twice
+        if (framesInProgress.has(iframe)) {
+            return;
+        }
+        framesInProgress.add(iframe);
+        try {
+            await new AutoFrameRenderer(embedViewConfig, editSession).replaceIframe(iframe);
+        } finally {
+            framesInProgress.delete(iframe);
+        }
     };
 
     const observer = new MutationObserver((mutations) => {
@@ -281,6 +290,9 @@ function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
  */
 const renderedFrames = new WeakSet<Node>();
 
+/** Source iframes a renderer is replacing now, so that none is replaced twice. */
+const framesInProgress = new WeakSet<HTMLIFrameElement>();
+
 function isTSMCPIframe(iframe: HTMLIFrameElement) {
     if (renderedFrames.has(iframe)) {
         return false;
@@ -348,16 +360,25 @@ class AutoFrameRenderer extends TsEmbed {
     }
 
     /**
-     * Moves the frame's URL to the answer the user just saved inside the frame.
-     * Otherwise a reload would bring back the answer from before the edit.
+     * Moves the frame's URL to the answer the user just saved inside the frame,
+     * and tells the host. Without the move, a reload would bring back the answer
+     * from before the edit.
      */
     private handleInFrameSave(payload: any): void {
         const saved = readEditIds(payload?.data ?? payload);
-        if (saved) {
-            this.showAnswerSession(saved);
-        } else {
+        if (!saved || !this.iFrame) {
             logger.warn('[AutoFrameRenderer] The saved edit came without its ids; reloading the frame may show the answer before the edit.');
+            return;
         }
+        const answer = readEditIds({
+            ...Object.fromEntries(getHashParams(new URL(this.iFrame.src))),
+            convId: saved.convId,
+            messageId: saved.messageId,
+        });
+        this.showAnswerSession(saved);
+        reportEditEnd(this.editSession, {
+            iframe: this.iFrame, answer, status: 'saved', editedAnswer: saved,
+        });
     }
 
     /**
@@ -562,9 +583,11 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         let resolved: ResolvedAnswer | undefined;
-        // A stored chat names an answer by its position, which the page cannot
-        // read.
+        // Not a recent answer: the page checks it for edits only when the user
+        // can edit it. Not a stored chat: that names an answer by its position,
+        // which the page cannot read.
         const isLeftToApp = (source.kind === 'spotter3' || source.kind === 'spotterx')
+            && source.expired
             && !!readCreatedAt(new URL(iframe.src))
             && doesAnswerPageResolve(getReleaseVersion());
         let isChecked = source.kind !== 'direct' && !isLeftToApp;
@@ -772,6 +795,10 @@ class AnswerEditorFrame extends TsEmbed {
         if (this.destroyed) {
             return;
         }
+        // The base class shows its login message here instead of failing
+        if (!this.iFrame) {
+            throw new Error('The user is not signed in, or the frame could not be created');
+        }
         this.isRendered = true;
     }
 
@@ -840,17 +867,14 @@ class AnswerEditor {
         }
         const container = getDOMNode(this.container);
         if (!container) {
-            logger.warn('[AutoFrameRenderer] answerEditContainer was not found; the answer editor was not opened.');
+            const error = 'answerEditContainer was not found; the answer editor was not opened.';
+            logger.warn(`[AutoFrameRenderer] ${error}`);
+            reportEditEnd(this.session, { iframe, answer, status: 'failed', error });
             return;
         }
         const editor = new AnswerEditorFrame(container, this.viewConfig);
         const edit: OpenAnswerEdit = {
-            detail: {
-                iframe,
-                convId: answer.convId,
-                messageId: answer.messageId,
-                answer,
-            },
+            detail: { iframe, answer },
             editor,
         };
         this.current = edit;
@@ -864,7 +888,7 @@ class AnswerEditor {
                 convId: answer.convId,
                 messageId: answer.messageId,
             });
-            this.close('saved', saved ?? undefined);
+            this.close('saved', saved ? { editedAnswer: saved } : {});
             if (saved) {
                 renderer.showAnswerSession(saved);
             } else {
@@ -880,7 +904,7 @@ class AnswerEditor {
         editor.load(answer, rebuiltFrom).catch((e) => {
             logger.warn(`[AutoFrameRenderer] The answer editor failed to load: ${e}`);
             if (this.current === edit) {
-                this.close('discarded');
+                this.close('failed', { error: e instanceof Error ? e.message : String(e) });
             }
         });
 
@@ -892,21 +916,25 @@ class AnswerEditor {
     }
 
     /** Removes the editor, if one is open, and reports how the edit ended. */
-    public close(status: MCPAnswerEditEndDetail['status'], editedAnswer?: AnswerEditIds): void {
+    public close(
+        status: MCPAnswerEditEndDetail['status'],
+        result: Pick<MCPAnswerEditEndDetail, 'editedAnswer' | 'error'> = {},
+    ): void {
         const edit = this.current;
         if (!edit) {
             return;
         }
         this.current = null;
         edit.editor.destroy();
-        try {
-            this.session.onEditEnd?.({
-                ...edit.detail,
-                status,
-                ...(editedAnswer ? { editedAnswer } : {}),
-            });
-        } catch (e) {
-            logger.error('[AutoFrameRenderer] onEditEnd failed', e);
-        }
+        reportEditEnd(this.session, { ...edit.detail, status, ...result });
+    }
+}
+
+/** Calls the host's `onEditEnd`. An error in it must not break the renderer. */
+function reportEditEnd(session: EditSession | undefined, detail: MCPAnswerEditEndDetail): void {
+    try {
+        session?.onEditEnd?.(detail);
+    } catch (e) {
+        logger.error('[AutoFrameRenderer] onEditEnd failed', e);
     }
 }

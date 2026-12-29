@@ -148,7 +148,7 @@ describe('resolveAnswerSession', () => {
         });
 
         test.each([
-            ['the conversation cannot be read', FAILED],
+            ['the conversation cannot be read', () => response('Forbidden', { status: 403, contentType: 'text/plain' })],
             ['the conversation is empty', () => response({ nodes: null })],
             ['the conversation does not have the message', () => response({ nodes: { messages: [{ id: 'other', versions: [{}] }] } })],
         ])('loads the latest version when %s', async (_label, read) => {
@@ -163,7 +163,7 @@ describe('resolveAnswerSession', () => {
 
         test.each([
             ['an edited answer', () => response(conversation(2))],
-            ['an answer that cannot be checked', FAILED],
+            ['an answer that cannot be checked', () => response('Forbidden', { status: 403, contentType: 'text/plain' })],
         ])('fails when %s does not load, instead of hiding an edit', async (_label, read) => {
             fetchMock
                 .mockResolvedValueOnce(read())
@@ -171,6 +171,19 @@ describe('resolveAnswerSession', () => {
 
             await expect(resolveAnswerSession(HOST, recentSpotter3))
                 .rejects.toThrow('Answer load for msg/1 failed: 500');
+        });
+
+        test.each([
+            ['a server error', () => Promise.resolve(FAILED())],
+            ['a network error', () => Promise.reject(new Error('Failed to fetch'))],
+        ])('checks once more after %s, instead of loading the answer', async (_label, fail) => {
+            fetchMock
+                .mockImplementationOnce(fail)
+                .mockResolvedValueOnce(response(conversation(1)));
+
+            await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
+
+            expect(urls()).toEqual(['/conversation/v2/conv%2F1', '/conversation/v2/conv%2F1']);
         });
 
         test('answers of one conversation share the edit check', async () => {
@@ -251,11 +264,12 @@ describe('resolveAnswerSession', () => {
         ['a recent', recentSpotterX],
         ['an expired', expiredSpotterX],
     ])('fails when %s agent answer cannot be checked for edits, without a remint', async (_label, source) => {
-        fetchMock.mockResolvedValueOnce(FAILED());
+        fetchMock.mockResolvedValueOnce(FAILED()).mockResolvedValueOnce(FAILED());
 
         await expect(resolveAnswerSession(HOST, source)).rejects.toThrow(EditCheckError);
 
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        // The check and its one retry
+        expect(urls()).toEqual([SESSION_URL, SESSION_URL]);
     });
 
     test('fails when the edit of a recent agent answer is unusable, instead of hiding it', async () => {
@@ -355,6 +369,31 @@ describe('resolveAnswerSession', () => {
             await expect(resolveAnswerSession(HOST, expiredSpotterX))
                 .rejects.toThrow('WORKSHEET_NOT_FOUND');
         });
+    });
+
+    test('loads at most four answers at once, and all of them in the end', async () => {
+        const pending: (() => void)[] = [];
+        fetchMock.mockImplementation(() => new Promise((resolve, reject) => {
+            // A load that fails must free its place too
+            const isFailure = pending.length === 0;
+            pending.push(() => (isFailure ? reject(new Error('Failed')) : resolve(response(LOAD_BODY))));
+        }));
+        const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+        const loads = Promise.allSettled(Array.from({ length: 6 }, (_, i) => (
+            resolveAnswerSession(HOST, { ...expiredSpotter3, messageId: `msg-${i}` })
+        )));
+        await settle();
+        expect(pending).toHaveLength(4);
+
+        pending[0]();
+        await settle();
+        expect(pending).toHaveLength(5);
+
+        pending[1]();
+        await settle();
+        pending.slice(2).forEach((finish) => finish());
+        const results = await loads;
+        expect(results.map(({ status }) => status)).toEqual(['rejected', ...Array(5).fill('fulfilled')]);
     });
 
     test.each([

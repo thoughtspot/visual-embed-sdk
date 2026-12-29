@@ -1943,8 +1943,8 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * opens in when the user clicks Edit on a rendered answer. Place and size
      * it however you want the editor to appear: over the whole window, or as
      * a panel beside the chat. Without it, the editor opens inside the
-     * answer's own frame, and {@link onEditStart} and {@link onEditEnd} are
-     * not called.
+     * answer's own frame. {@link onEditStart} is then not called, and
+     * {@link onEditEnd} is called only when an edit is saved.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
      * the conversation (for a conversation answer, to its message; for an agent
@@ -1960,10 +1960,11 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * `discarded` and opens a new editor.
      *
      * The element is looked up when Edit is clicked, so it can be added to
-     * the page later. If it is not found then, a warning is logged and no
-     * editor opens.
+     * the page later. If it is not found then, no editor opens, and
+     * {@link onEditEnd} is called with the status `failed`.
      *
-     * Edit is offered only on ThoughtSpot releases that support it, and only
+     * Edit is offered only on ThoughtSpot releases that support it, once
+     * ThoughtSpot has turned it on for your cluster at your request, and only
      * on answers that carry their conversation id, as answers from the
      * ThoughtSpot MCP server do. Hide Edit with
      * `hiddenActions: [Action.Edit]` to turn editing off again.
@@ -1986,8 +1987,11 @@ export type AutoMCPFrameRendererViewConfig = Omit<
     onEditStart?: (detail: MCPAnswerEditDetail) => void;
     /**
      * Called when editing a rendered answer ends: the user clicked Done or
-     * Discard, the editor failed to load, or the renderer was stopped first.
-     * By the time it runs, the editor is gone from the element.
+     * Discard, the editor could not be opened, or the renderer was stopped
+     * first. By the time it runs, the editor is gone from the element.
+     *
+     * Without {@link answerEditContainer}, it is called only when an edit is
+     * saved.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     onEditEnd?: (detail: MCPAnswerEditEndDetail) => void;
@@ -2021,11 +2025,10 @@ export interface AnswerEditIds {
 export interface MCPAnswerEditDetail {
     /** The frame that shows the answer being edited. */
     iframe: HTMLIFrameElement;
-    /** Conversation the answer belongs to. */
-    convId: string;
-    /** Conversation message the answer belongs to. Missing when the answer has none. */
-    messageId?: string;
-    /** The answer as it was when the user clicked Edit. */
+    /**
+     * The answer as it was when the user clicked Edit. For an edit made inside
+     * the answer's own frame, the answer the frame's URL named before the save.
+     */
     answer: AnswerEditIds;
 }
 
@@ -2036,15 +2039,18 @@ export interface MCPAnswerEditDetail {
 export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
     /**
      * How the edit ended.
-     * - `saved`: the edit was saved to the conversation message.
+     * - `saved`: the edit was saved to the conversation.
      * - `unchanged`: the user clicked Done without changing anything, so
      *   nothing was saved.
-     * - `discarded`: the user discarded the edit, the editor failed to load,
-     *   or the renderer was stopped while the editor was open.
+     * - `discarded`: the user discarded the edit, or the renderer was stopped
+     *   while the editor was open.
+     * - `failed`: the editor could not be opened. See {@link error}.
      */
-    status: 'saved' | 'unchanged' | 'discarded';
+    status: 'saved' | 'unchanged' | 'discarded' | 'failed';
     /** The saved answer. Set only when `status` is `saved`. */
     editedAnswer?: AnswerEditIds;
+    /** Why the editor could not be opened. Set only when `status` is `failed`. */
+    error?: string;
 }
 
 /**

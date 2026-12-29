@@ -1780,6 +1780,26 @@ describe('startAutoMCPFrameRenderer', () => {
                 });
             }
 
+            test('loads an iframe once when it is added right after its container', async () => {
+                const observer = startAutoMCPFrameRenderer({});
+                // The observer reports both the container and the iframe
+                const container = document.createElement('div');
+                document.body.appendChild(container);
+                const iframe = document.createElement('iframe');
+                iframe.src = mcpAnswerSrc(8 * HOUR_MS);
+                container.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                expect(fetchedUrls()).toHaveLength(1);
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(1);
+
+                // The same element can be added again once it has been replaced
+                container.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 50); });
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(2);
+                observer.disconnect();
+            });
+
             test('shows the edit of a recent answer, without marking it stale', async () => {
                 mockEditableConversation(2);
 
@@ -1961,6 +1981,16 @@ describe('startAutoMCPFrameRenderer', () => {
                     expect(fetchMock).toHaveBeenCalled();
                     const params = hashParams(renderedSrc);
                     expect(params.get('sessionId')).not.toBe('old-s');
+                    expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
+                });
+
+                test('still checks a recent answer, which the page does not do for every user', async () => {
+                    onRelease('27.3.0.cl');
+                    mockEditableConversation(2);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).toBe('fresh-session');
                     expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
                 });
 
@@ -2182,7 +2212,8 @@ describe('startAutoMCPFrameRenderer', () => {
         });
 
         test('points the frame at the saved session after an edit made inside it', async () => {
-            await renderAnswer({});
+            const onEditEnd = jest.fn();
+            await renderAnswer({ onEditEnd });
             const before = chart().embed.iFrame.src;
             postMessageToParent(chart().embed.iFrame.contentWindow, {
                 type: EmbedEvent.MCPAnswerEditSaved,
@@ -2198,6 +2229,13 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(params.get('tsmcpMessageId')).toBe('msg-1');
             // Only the hash may change, or the frame would load again
             expect(src.split('#')[0]).toBe(before.split('#')[0]);
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith({
+                iframe: chart().embed.iFrame,
+                status: 'saved',
+                answer: expect.objectContaining({ convId: 'conv-1', sessionId: 's1', genNo: 2 }),
+                editedAnswer: expect.objectContaining({ convId: 'conv-1', sessionId: 's2', genNo: 5 }),
+            });
         });
 
         test('has the answer page check nothing once an edit is saved', async () => {
@@ -2278,8 +2316,6 @@ describe('startAutoMCPFrameRenderer', () => {
 
             expect(onEditStart).toHaveBeenCalledWith({
                 iframe: chart().embed.iFrame,
-                convId: 'conv-1',
-                messageId: 'msg-1',
                 answer: {
                     convId: 'conv-1',
                     messageId: 'msg-1',
@@ -2323,7 +2359,10 @@ describe('startAutoMCPFrameRenderer', () => {
             const query = new URLSearchParams(new URL(editor().src).hash.split('?')[1]);
             expect(query.get('convId')).toBe('conv-1');
             expect(query.has('messageId')).toBe(false);
-            expect(onEditStart).toHaveBeenCalledWith(expect.objectContaining({ convId: 'conv-1', messageId: undefined }));
+            expect(onEditStart).toHaveBeenCalledWith({
+                iframe: chart().embed.iFrame,
+                answer: expect.objectContaining({ convId: 'conv-1', messageId: undefined }),
+            });
         });
 
         test.each([
@@ -2341,15 +2380,40 @@ describe('startAutoMCPFrameRenderer', () => {
             warnSpy.mockRestore();
         });
 
-        test('warns and opens nothing when the element is missing', async () => {
+        test('reports a failure and opens nothing when the element is missing', async () => {
             const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
             const onEditStart = jest.fn();
-            await renderAnswer({ answerEditContainer: '#not-there', onEditStart });
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: '#not-there', onEditStart, onEditEnd });
             await clickEdit();
+
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({
+                status: 'failed',
+                error: expect.stringContaining('answerEditContainer was not found'),
+            }));
 
             expect(embeds).toHaveLength(1);
             expect(onEditStart).not.toHaveBeenCalled();
             expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('answerEditContainer was not found'));
+            warnSpy.mockRestore();
+        });
+
+        test('reports a failure when the user is not signed in to the editor', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const onEditEnd = jest.fn();
+            await renderAnswer({ answerEditContainer: panel, onEditEnd });
+            // The base class shows its login message and creates no iframe
+            renderIFrameSpy.mockImplementation(async function (this: any) {
+                this.handleInsertionIntoDOM('<div>Not logged in</div>');
+            });
+            await clickEdit();
+
+            expect(onEditEnd).toHaveBeenCalledTimes(1);
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({
+                status: 'failed',
+                error: expect.stringContaining('not signed in'),
+            }));
+            expect(panel.childNodes).toHaveLength(0);
             warnSpy.mockRestore();
         });
 
@@ -2538,7 +2602,7 @@ describe('startAutoMCPFrameRenderer', () => {
             await clickEdit();
 
             expect(panel.querySelector('iframe')).toBeNull();
-            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'discarded' }));
+            expect(onEditEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', error: 'no editor' }));
             warnSpy.mockRestore();
         });
 

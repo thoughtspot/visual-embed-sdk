@@ -39,6 +39,9 @@ const EDIT_CHECK_TIMEOUT_MS = 10_000;
 /** How long to wait for each request that loads an answer, which can run its query */
 const LOAD_TIMEOUT_MS = 2 * 60 * 1000;
 
+/** How many answers to load at once, as each load can run a query */
+const MAX_PARALLEL_LOADS = 4;
+
 /** The start of the name of an answer's recipe among its artifact's assets */
 const RECIPE_PREFIX = 'recipe-';
 
@@ -390,7 +393,7 @@ function readForEdits(url: string): Promise<any> {
         const deadline = new AbortController();
         const timer = setTimeout(() => deadline.abort(), EDIT_CHECK_TIMEOUT_MS);
         try {
-            const response = await tokenizedFetch(url, {
+            const response = await fetchWithRetry(url, {
                 headers: { Accept: 'application/json' },
                 signal: deadline.signal,
             });
@@ -407,6 +410,25 @@ function readForEdits(url: string): Promise<any> {
     const request = read();
     editReads.set(url, request);
     return request;
+}
+
+/**
+ * Reads a URL, and tries once more after a network or server error. A failed
+ * edit check makes every frame of a chat load its answer, so a retry is cheaper.
+ * Both tries share the deadline of `init.signal`.
+ */
+async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+    try {
+        const response = await tokenizedFetch(url, init);
+        if (response.ok || response.status < 500) {
+            return response;
+        }
+    } catch (e) {
+        if (init.signal?.aborted) {
+            throw e;
+        }
+    }
+    return tokenizedFetch(url, init);
 }
 
 /**
@@ -665,9 +687,35 @@ function conversationUrl(host: string, conversationId: string): string {
     return `${host}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
 }
 
-/** POSTs JSON to ThoughtSpot with the SDK's own authentication. */
+let activeLoads = 0;
+const waitingLoads: (() => void)[] = [];
+
+/** Runs a load once fewer than {@link MAX_PARALLEL_LOADS} others are running. */
+async function runLoad<T>(load: () => Promise<T>): Promise<T> {
+    if (activeLoads < MAX_PARALLEL_LOADS) {
+        activeLoads += 1;
+    } else {
+        // The load that ends hands its place over, so the count stays as it is
+        await new Promise<void>((resolve) => { waitingLoads.push(resolve); });
+    }
+    try {
+        return await load();
+    } finally {
+        const startNext = waitingLoads.shift();
+        if (startNext) {
+            startNext();
+        } else {
+            activeLoads -= 1;
+        }
+    }
+}
+
+/**
+ * POSTs JSON to ThoughtSpot with the SDK's own authentication. Every POST here
+ * loads an answer, so it waits its turn in {@link runLoad}.
+ */
 function postJson(url: string, body: string): Promise<Response> {
-    return tokenizedFetch(url, {
+    return runLoad(() => tokenizedFetch(url, {
         credentials: 'include',
         method: 'POST',
         headers: {
@@ -677,7 +725,7 @@ function postJson(url: string, body: string): Promise<Response> {
         },
         body,
         signal: getLoadDeadline(),
-    });
+    }));
 }
 
 /** A signal that stops a request, and the read of its body, after 2 minutes. */
