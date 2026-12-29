@@ -332,6 +332,11 @@ export class PreRenderController {
             logger.debug('syncPreRenderStyle skipped: placeholder is detached');
             return;
         }
+        // A resize can reach an instance whose wrapper another one released;
+        // reconciling it would re-attach the dead iframe.
+        if (this.isStale()) {
+            return;
+        }
         // Self-heal if the resolved container was remounted/detached, so we
         // never measure a stale node (which would collapse the wrapper).
         this.reconcileContainer();

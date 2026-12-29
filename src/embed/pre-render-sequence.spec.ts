@@ -9,15 +9,15 @@ import { logger } from '../utils/logger';
 
 jest.mock('../utils/processTrigger');
 
-const SEEDS = Number(process.env.PRERENDER_SEQUENCE_SEEDS) || 40;
+const SEEDS = Number(process.env.PRERENDER_SEQUENCE_SEEDS) || 100;
 const STEPS = 24;
 const INSTANCES = 3;
 const PRE_RENDER_ID = 'sequence';
 
 type Embed = LiveboardEmbed | AppEmbed;
-type Op = 'preRender' | 'preRenderShown' | 'show' | 'hide' | 'destroy' | 'reset' | 'recreate' | 'ack';
+type Op = 'preRender' | 'preRenderShown' | 'show' | 'hide' | 'destroy' | 'reset' | 'recreate' | 'ack' | 'resize';
 
-const OPS: Op[] = ['preRender', 'preRenderShown', 'show', 'show', 'hide', 'destroy', 'reset', 'recreate', 'ack', 'ack'];
+const OPS: Op[] = ['preRender', 'preRenderShown', 'show', 'show', 'hide', 'destroy', 'reset', 'recreate', 'ack', 'ack', 'resize'];
 
 // mulberry32: small, seedable, good enough to spread call orders.
 const random = (seed: number) => () => {
@@ -103,6 +103,9 @@ describe.each([
         if (messages > 1) {
             return `${messages} scroll messages for one shown pre-render`;
         }
+        if (settled && preRenderIframes().some((iframe) => iframe.parentElement.id !== wrapperId)) {
+            return 'a released wrapper is still attached after cleanup';
+        }
         if (!settled || !shown.length) {
             return undefined;
         }
@@ -141,6 +144,11 @@ describe.each([
                     return undefined;
                 case 'ack':
                     return acks.shift()?.();
+                // jsdom never fires ResizeObserver; resize every placeholder.
+                case 'resize':
+                    created.filter((e) => (e as any).preRenderController.isConnected())
+                        .forEach((e) => e.syncPreRenderStyle());
+                    return undefined;
                 default: return undefined;
             }
         };
@@ -167,7 +175,9 @@ describe.each([
             acks.shift()();
         }
         await settle();
-        return broken && `seed ${seed}: ${broken} once settled after ${log.join(', ')}`;
+        const left = preRenderIframes().length;
+        const leak = left ? `${left} pre-render iframes left after destroying every instance` : undefined;
+        return (broken || leak) && `seed ${seed}: ${broken || leak} once settled after ${log.join(', ')}`;
     };
 
     test(`keeps one iframe, one placeholder and one scroll listener over ${SEEDS} random sequences`, async () => {

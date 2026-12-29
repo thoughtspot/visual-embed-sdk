@@ -5642,6 +5642,22 @@ describe('Unit test case for ts embed', () => {
                 c.destroy();
             });
 
+            it('should not re-attach a wrapper another instance destroyed on a later resize', async () => {
+                const iframesBefore = getAllIframeEl().length;
+                const a = await showShared('sharedResize', 'a');
+                const b = await showShared('sharedResize', 'b');
+                const oldIframe = getAllIframeEl()[iframesBefore];
+                await a.showPreRender();
+
+                b.destroy();
+                resolveAck(null);
+                await waitFor(() => !oldIframe.isConnected);
+                a.syncPreRenderStyle();
+
+                expect(oldIframe.isConnected).toBe(false);
+                expect(getAllIframeEl()).toHaveLength(iframesBefore);
+            });
+
             it('should reconnect an older instance to the wrapper another instance reset', async () => {
                 const iframesBefore = getAllIframeEl().length;
                 const a = await showShared('sharedReset', 'a');
