@@ -27,10 +27,10 @@ placeholders).
 `index.d.ts`, `index.mjs` and `index.cjs` in `src/contracts/design-system/` are
 byte-identical copies of files built in the ThoughtSpot app repo. Never
 hand-edit them; a contract change lands there first and is copied here
-unchanged. `package.json` exports them directly from `src`, so the SDK build
-does not produce them. They have their own version
-(`DESIGN_SYSTEM_CONTRACT_VERSION`) and their own subpath, so do not re-export
-them from `src/contracts/index.ts`.
+unchanged. `src/contracts/index.ts` re-exports them, so customers import them
+from `@thoughtspot/visual-embed-sdk/contracts`. tsc does not copy them, so the
+`tsc` script copies them into `lib/` and `cjs/`. They keep their own version
+(`DESIGN_SYSTEM_CONTRACT_VERSION`).
 
 `CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
 far behind `package.json`. It is excluded from review by choice, not because a

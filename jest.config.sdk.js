@@ -16,6 +16,9 @@ module.exports = {
     testPathIgnorePatterns: ['/lib/', '/docs/', '/cjs/'],
     testMatch: ['**/src/**/*.spec.(ts|tsx)'],
     setupFilesAfterEnv: ['<rootDir>/jest-setup.js'],
+    moduleNameMapper: {
+        '^\\./design-system$': '<rootDir>/src/contracts/design-system/index.cjs',
+    },
     globals: {
         window: {
             location: {
