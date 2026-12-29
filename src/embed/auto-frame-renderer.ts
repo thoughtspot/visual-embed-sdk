@@ -66,6 +66,9 @@ const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><style>'
     + '<rect x="40" y="20" width="16" height="36" rx="3"/>'
     + '<rect x="60" width="16" height="56" rx="3"/></svg></body>';
 
+/** The code of the Error event the answer page sends when it cannot load an answer. */
+const ANSWER_LOAD_FAILED_CODE = 'MCP_ANSWER_LOAD_FAILED';
+
 // Hiding either of these hides the Edit button on an answer
 const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
 
@@ -120,8 +123,7 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * `suppressStaleAnswerNotice`.
  *
  * From ThoughtSpot 27.3.0.cl on, the answer page regenerates an answer that is 7
- * hours old itself, once the renderer knows the release. The page then also
- * shows its own error, not `unresolvedAnswerNoticeText`.
+ * hours old itself, once the renderer knows the release.
  *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
@@ -133,9 +135,10 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * own session.
  *
  * With cookie-based sign-in, browsers block the calls that check and rebuild
- * SpotterX answers. A recent one may then show without its latest edit. One that
- * is 7 hours old shows the notice before ThoughtSpot 27.3.0.cl, and so does any
- * in a stored chat. {@link AuthType.TrustedAuthTokenCookieless} avoids this.
+ * `Spotter 3 Liveboard side panel` answers. A recent one may then show without
+ * its latest edit. One that is 7 hours old shows the notice before ThoughtSpot
+ * 27.3.0.cl, and so does any in a stored chat.
+ * {@link AuthType.TrustedAuthTokenCookieless} avoids this.
  *
  * Until the embed is ready, each frame shows a loading placeholder, unless it
  * already has a `srcdoc` of its own; set `loadingPlaceholderHtml` to change it.
@@ -283,6 +286,7 @@ class AutoFrameRenderer extends TsEmbed {
         viewConfig.embedComponentType = 'auto-frame-renderer';
         const container = document.createElement('div');
         super(container, viewConfig);
+        this.on(EmbedEvent.Error, (payload) => this.handleAppError(payload), { start: false }, true);
         if (editSession?.editor) {
             this.on(EmbedEvent.Edit, (payload) => this.handleEditEvent(payload), { start: false }, true);
         } else {
@@ -293,6 +297,18 @@ class AutoFrameRenderer extends TsEmbed {
                 true,
             );
         }
+    }
+
+    /**
+     * Shows the notice when the answer page could not load the answer, so a
+     * failed answer looks the same whether the page or the SDK loads it.
+     */
+    private handleAppError(payload: any): void {
+        if ((payload?.data ?? payload)?.code !== ANSWER_LOAD_FAILED_CODE || !this.iFrame?.isConnected) {
+            return;
+        }
+        this.frameToReplace = this.iFrame;
+        this.showUnresolvedAnswerNotice('The answer page could not load it');
     }
 
     /**

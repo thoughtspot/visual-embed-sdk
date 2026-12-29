@@ -2090,6 +2090,38 @@ describe('startAutoMCPFrameRenderer', () => {
                     expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
                 });
 
+                test.each([
+                    ['shows the notice when the page cannot load the answer', 'MCP_ANSWER_LOAD_FAILED', true],
+                    ['keeps the frame on any other error', 'OTHER', false],
+                ])('%s', async (_label, code, isReplaced) => {
+                    onRelease('27.3.0.cl');
+                    renderIFrameSpy.mockImplementation(async function (this: any, src: string) {
+                        const frame = document.createElement('iframe');
+                        frame.src = src;
+                        this.setIframeElement(frame);
+                        this.handleInsertionIntoDOM(frame);
+                        this.subscribeToMessageEvents();
+                    });
+                    const host = document.createElement('div');
+                    document.body.appendChild(host);
+                    const observer = startAutoMCPFrameRenderer({ unresolvedAnswerNoticeText: 'Not available' });
+                    const source = document.createElement('iframe');
+                    source.src = mcpAnswerSrc(8 * HOUR_MS);
+                    host.appendChild(source);
+                    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                    const frame = host.querySelector('iframe');
+                    postMessageToParent(frame.contentWindow, {
+                        type: EmbedEvent.Error,
+                        data: { errorType: 'API', message: 'Failed', code },
+                    });
+                    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                    expect(!!host.querySelector('iframe')).toBe(!isReplaced);
+                    expect(host.textContent).toBe(isReplaced ? 'Not available' : '');
+                    observer.disconnect();
+                });
+
                 test('still checks a recent answer, which the page does not do for every user', async () => {
                     onRelease('27.3.0.cl');
                     mockEditableConversation(2);

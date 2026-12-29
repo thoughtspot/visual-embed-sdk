@@ -42,9 +42,11 @@ export type AnswerSessionFields = Partial<Record<keyof AnswerSessionParams, unkn
  * - `direct`: render the session params already in the URL.
  * - `replay`: a host app replaying a stored chat names the answer by its
  *   position in a conversation ({@link Param.TsmcpConversationId}).
- * - `spotter3`: an answer kept in a conversation message.
- * - `spotterx`: an answer kept in an agent session, under a name made from the
- *   original `sessionId` and `genNo`.
+ * - `spotter3`: a `Spotter 3 Liveboard Answer overlay (Classic)` answer, kept in
+ *   a conversation message. Called a conversation answer in this code.
+ * - `spotterx`: a `Spotter 3 Liveboard side panel` answer, kept in an agent
+ *   session, under a name made from the original `sessionId` and `genNo`.
+ *   Called an agent answer in this code.
  * - `invalid`: an expired answer that cannot be regenerated, because its URL
  *   lacks what the regeneration needs.
  *

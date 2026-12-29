@@ -1910,10 +1910,6 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * chat ({@link Param.TsmcpConversationId}), answers that are at least 7
      * hours old (see {@link Param.TsmcpCreatedAt}), and recent answers that
      * the user edited.
-     *
-     * From ThoughtSpot 27.3.0.cl on, the ThoughtSpot app loads answers that
-     * are at least 7 hours old. If that fails, the frame shows the app's own
-     * error instead of this text.
      * @default 'This answer could not be loaded.'
      * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.9.0.cl
      * @example
@@ -1951,15 +1947,14 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * {@link onEditEnd} is called only when an edit is saved.
      *
      * The editor has its own Done and Discard buttons. Done saves the edit to
-     * the conversation (for a conversation answer, to its message; for an agent
-     * answer, to its agent session) and shows it in the answer frame; Discard
-     * changes nothing. Either way the renderer then removes the editor from
-     * the element, and leaves the element itself in place. Use
-     * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
+     * the conversation and shows it in the answer frame; Discard changes
+     * nothing. For a `Spotter 3 Liveboard Answer overlay (Classic)` answer, the
+     * edit goes to the answer's message. For a `Spotter 3 Liveboard side panel`
+     * answer, it goes to the agent session.
      *
-     * An edit changes what the user sees. Depending on the version of the
-     * ThoughtSpot MCP server, its `get_data` and `create_dashboard` tools may
-     * still use an agent answer as it was before the edit.
+     * After Done or Discard, the renderer removes the editor from the element,
+     * and leaves the element itself in place. Use {@link onEditStart} and
+     * {@link onEditEnd} to show and hide the element.
      *
      * Give the editor an element of its own and keep it empty: anything
      * inside it is removed when the editor opens. To cancel an editor that
