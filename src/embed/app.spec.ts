@@ -2486,6 +2486,32 @@ describe('App embed tests', () => {
             embed.destroy();
         });
 
+        test('should not add window listeners when destroyed in the same tick as showPreRender', async () => {
+            const embed = await renderPreRender('appShowDestroy');
+            const shown = embed.showPreRender();
+            embed.destroy();
+            const addSpy = jest.spyOn(window, 'addEventListener');
+            await shown;
+
+            const added = addSpy.mock.calls.filter(([type]) => type === 'scroll' || type === 'resize');
+            addSpy.mockRestore();
+            expect(added).toHaveLength(0);
+        });
+
+        test('should send scroll messages after preRender(true)', async () => {
+            mockMessageChannel();
+            const embed = new AppEmbed(getRootEl(), {
+                preRenderId: 'appPreRenderShown',
+                fullHeight: true,
+                lazyLoadingForFullHeight: true,
+            } as AppViewConfig);
+            await embed.preRender(true);
+            await waitFor(() => !!getIFrameEl());
+
+            expect(await countScrollMessages(embed)).toBe(1);
+            embed.destroy();
+        });
+
         test('should stop the previous instance listeners when a new instance takes over', async () => {
             const previous = await renderPreRender('appHandOver');
             await previous.showPreRender();

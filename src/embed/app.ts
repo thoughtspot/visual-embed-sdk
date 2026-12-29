@@ -1625,7 +1625,9 @@ export class AppEmbed extends V1Embed {
     }
 
     private postRender() {
-        if (this.isPreRenderHidden()) {
+        // showPreRender() calls this after an await, by which time the embed
+        // may have been destroyed, hidden or handed over.
+        if (!this.isFrameVisible()) {
             return;
         }
         this.fullHeightController?.onRender();
