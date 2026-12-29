@@ -51,5 +51,3 @@ export type {
     UIPassthroughResponse,
     UIPassthroughArrayResponse,
 } from './ui-passthrough-contracts';
-
-export * from './design-system';

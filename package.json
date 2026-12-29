@@ -27,6 +27,11 @@
             "require": "./cjs/src/contracts/index.js",
             "types": "./lib/src/contracts/index.d.ts"
         },
+        "./contracts/design-system": {
+            "types": "./src/contracts/design-system/index.d.ts",
+            "import": "./src/contracts/design-system/index.mjs",
+            "require": "./src/contracts/design-system/index.cjs"
+        },
         "./lib/src/react": {
             "import": "./lib/src/react/all-types-export.js",
             "require": "./cjs/src/react/all-types-export.js",
@@ -40,6 +45,9 @@
             ],
             "contracts": [
                 "./lib/src/contracts/index.d.ts"
+            ],
+            "contracts/design-system": [
+                "./src/contracts/design-system/index.d.ts"
             ]
         }
     },
@@ -52,7 +60,7 @@
     "scripts": {
         "lint": "eslint 'src/**'",
         "lint:fix": "eslint 'src/**/*.*' --fix",
-        "tsc": "tsc -p tsconfig.build.json --incremental false && tsc -p tsconfig.build.json --incremental false --module commonjs --outDir cjs && mkdir -p lib/src/contracts/design-system cjs/src/contracts/design-system && cp src/contracts/design-system/index.mjs lib/src/contracts/design-system/index.js && cp src/contracts/design-system/index.cjs cjs/src/contracts/design-system/index.js && cp src/contracts/design-system/index.d.ts lib/src/contracts/design-system/ && cp src/contracts/design-system/index.d.ts cjs/src/contracts/design-system/",
+        "tsc": "tsc -p tsconfig.build.json --incremental false && tsc -p tsconfig.build.json --incremental false --module commonjs --outDir cjs",
         "tsc:check": "tsc -p tsconfig.build.json --incremental false --noEmit",
         "bundle-dts-file": "dts-bundle-generator --config ./dts-config/dts-bundle-file.config.js && node dts-config/wrap-ambient-module.mjs",
         "bundle-dts": "dts-bundle-generator --config ./dts-config/dts-bundle.config.js",
