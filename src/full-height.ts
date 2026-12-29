@@ -76,6 +76,10 @@ export interface FullHeightEmbedHost {
      * Sends a host event to the embedded ThoughtSpot app.
      */
     trigger: (hostEvent: HostEvent, data: unknown) => void;
+    /**
+     * Whether the iframe is on screen for this embed. Defaults to true.
+     */
+    isFrameVisible?: () => boolean;
 }
 
 /**
@@ -285,7 +289,7 @@ export class FullHeightController {
      * visualizations to load.
      */
     private sendVisibleCoordinates = (): void => {
-        if (!this.isLazyLoadEnabled) {
+        if (!this.isLazyLoadEnabled || this.host.isFrameVisible?.() === false) {
             return;
         }
         const coordinates = this.getVisibleCoordinates();

@@ -5612,6 +5612,98 @@ describe('Unit test case for ts embed', () => {
                 expect(sendSpy).not.toHaveBeenCalled();
                 warnSpy.mockRestore();
             });
+
+            const showShared = (preRenderId: string, id: string) => {
+                const embed = new LiveboardEmbed(getRootEl(), { preRenderId, liveboardId: id });
+                return embed.showPreRender().then(() => embed);
+            };
+
+            const shownIframes = (from: number) => Array.from(getAllIframeEl()).slice(from)
+                .filter((iframe) => (iframe.closest('[style*="position"]') as HTMLElement)
+                    ?.style.opacity !== '0');
+
+            it('should not bring back a wrapper that another instance destroyed', async () => {
+                const iframesBefore = getAllIframeEl().length;
+                const a = await showShared('sharedDestroy', 'a');
+                const b = await showShared('sharedDestroy', 'b');
+                const oldIframe = getAllIframeEl()[iframesBefore];
+
+                b.destroy();
+                resolveAck(null);
+                await waitFor(() => !oldIframe.isConnected);
+
+                await a.showPreRender();
+                const c = await showShared('sharedDestroy', 'c');
+
+                expect(getAllIframeEl()).toHaveLength(iframesBefore + 1);
+                expect(oldIframe.isConnected).toBe(false);
+                c.hidePreRender();
+                expect(shownIframes(iframesBefore)).toHaveLength(0);
+                c.destroy();
+            });
+
+            it('should reconnect an older instance to the wrapper another instance reset', async () => {
+                const iframesBefore = getAllIframeEl().length;
+                const a = await showShared('sharedReset', 'a');
+                const b = await showShared('sharedReset', 'b');
+                const oldIframe = getAllIframeEl()[iframesBefore];
+
+                const reset = b.resetPreRender();
+                resolveAck(null);
+                await reset;
+                b.hidePreRender();
+                const resetWrapper = document.getElementById(b.getPreRenderIds().wrapper);
+
+                await a.showPreRender();
+
+                expect(oldIframe.isConnected).toBe(false);
+                expect(getAllIframeEl()).toHaveLength(iframesBefore + 1);
+                expect(document.getElementById(a.getPreRenderIds().wrapper)).toBe(resetWrapper);
+                expect(resetWrapper.style.opacity).toBe('');
+                a.destroy();
+            });
+
+            it('should keep the new placeholder when shown again during destroy', async () => {
+                const embed = await renderPreRender('destroyThenShow');
+                await embed.showPreRender();
+
+                embed.destroy();
+                await embed.showPreRender();
+                const placeholder = document.getElementById(embed.getPreRenderIds().placeHolder);
+                expect(placeholder).toBeTruthy();
+
+                resolveAck(null);
+                await waitFor(() => sendSpy.mock.calls.length > 0);
+                await new Promise((resolve) => setTimeout(resolve, 0));
+
+                expect(placeholder.isConnected).toBe(true);
+                expect(getRootEl().contains(placeholder)).toBe(true);
+                embed.destroy();
+            });
+
+            it('should keep the custom container positioned when shown again during destroy', async () => {
+                const container = document.createElement('div');
+                container.style.position = 'static';
+                document.body.appendChild(container);
+                const embed = new LiveboardEmbed(getRootEl(), {
+                    preRenderId: 'destroyThenShowContainer',
+                    liveboardId: 'lb',
+                    preRenderContainer: container,
+                });
+                await embed.showPreRender();
+                expect(container.style.position).toBe('relative');
+
+                embed.destroy();
+                await embed.showPreRender();
+                resolveAck(null);
+                await new Promise((resolve) => setTimeout(resolve, 0));
+
+                const controller = (embed as any).preRenderController;
+                expect(controller.container).toBe(container);
+                expect(container.style.position).toBe('relative');
+                embed.destroy();
+                container.remove();
+            });
         });
 
         it("Should remove the error message on destroy if it's present", async () => {

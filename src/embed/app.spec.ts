@@ -25,12 +25,14 @@ import {
     postMessageToParent,
     testVisualOverridesInEmbed,
     expectUrlToHaveParamsWithValues,
+    waitFor,
 } from '../test/test-utils';
 import { version } from '../../package.json';
 import * as config from '../config';
 import { TsEmbed, V1Embed } from './ts-embed';
 import { logger } from '../utils/logger';
 import * as auth from '../auth';
+import * as processTriggerInstance from '../utils/processTrigger';
 
 const defaultViewConfig = {
     frameParams: {
@@ -2434,6 +2436,70 @@ describe('App embed tests', () => {
                     expect.anything(),
                 );
             });
+        });
+    });
+
+    describe('Lazy loading listeners while pre-rendered', () => {
+        const renderPreRender = async (preRenderId: string) => {
+            mockMessageChannel();
+            const embed = new AppEmbed(getRootEl(), {
+                preRenderId,
+                fullHeight: true,
+                lazyLoadingForFullHeight: true,
+            } as AppViewConfig);
+            await embed.preRender();
+            await waitFor(() => !!getIFrameEl());
+            return embed;
+        };
+
+        // Embeds left over from earlier tests also listen on window.
+        const countScrollMessages = async (embed: AppEmbed): Promise<number> => {
+            const processSpy = jest.spyOn(processTriggerInstance, 'processTrigger')
+                .mockResolvedValue(undefined);
+            const triggerSpy = jest.spyOn(embed, 'trigger').mockResolvedValue(undefined);
+            window.dispatchEvent(new Event('scroll'));
+            const count = triggerSpy.mock.calls
+                .filter(([event]) => event === HostEvent.VisibleEmbedCoordinates).length;
+            triggerSpy.mockRestore();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            processSpy.mockRestore();
+            return count;
+        };
+
+        test('should not send scroll messages to a pre-render that was never shown', async () => {
+            const embed = await renderPreRender('appNeverShown');
+
+            expect(await countScrollMessages(embed)).toBe(0);
+            embed.destroy();
+        });
+
+        test('should stop scroll messages on hide and resume them on show', async () => {
+            const embed = await renderPreRender('appHideShow');
+            await embed.showPreRender();
+            expect(await countScrollMessages(embed)).toBe(1);
+
+            embed.hidePreRender();
+            expect(await countScrollMessages(embed)).toBe(0);
+
+            await embed.showPreRender();
+            expect(await countScrollMessages(embed)).toBe(1);
+            embed.destroy();
+        });
+
+        test('should stop the previous instance listeners when a new instance takes over', async () => {
+            const previous = await renderPreRender('appHandOver');
+            await previous.showPreRender();
+
+            const next = new AppEmbed(getRootEl(), {
+                preRenderId: 'appHandOver',
+                fullHeight: true,
+                lazyLoadingForFullHeight: true,
+            } as AppViewConfig);
+            await next.showPreRender();
+
+            expect(await countScrollMessages(previous)).toBe(0);
+            expect(await countScrollMessages(next)).toBe(1);
+            next.destroy();
         });
     });
 

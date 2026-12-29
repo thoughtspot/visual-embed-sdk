@@ -721,6 +721,7 @@ export class LiveboardEmbed extends V1Embed {
                 trigger: (hostEvent, data) => {
                     this.trigger(hostEvent, data);
                 },
+                isFrameVisible: () => this.isFrameVisible(),
             });
         }
     }
@@ -1301,12 +1302,13 @@ export class LiveboardEmbed extends V1Embed {
      */
     public hidePreRender(): void {
         super.hidePreRender();
-        this.fullHeightController?.destroy();
+        if (this.isPreRenderHidden()) {
+            this.fullHeightController?.destroy();
+        }
     }
 
     public async resetPreRender(): Promise<LiveboardEmbed> {
         await super.resetPreRender();
-        this.fullHeightController?.destroy();
         return this;
     }
 
@@ -1317,6 +1319,9 @@ export class LiveboardEmbed extends V1Embed {
     }
 
     private postRender() {
+        if (this.isPreRenderHidden()) {
+            return;
+        }
         this.fullHeightController?.onRender();
     }
 
