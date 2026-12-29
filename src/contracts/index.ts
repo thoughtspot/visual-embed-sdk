@@ -10,8 +10,6 @@
  * - documentation generation.
  *
  * Evolution policy: ADDITIVE ONLY. See host-event-contracts.ts header.
- * Exception: the design-system contract has its own version and can have
- * breaking changes. See design-system/CHANGELOG.md.
  * @module contracts
  */
 export {
@@ -53,5 +51,3 @@ export type {
     UIPassthroughResponse,
     UIPassthroughArrayResponse,
 } from './ui-passthrough-contracts';
-
-export * from './design-system';

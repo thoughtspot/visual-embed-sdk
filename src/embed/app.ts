@@ -795,6 +795,8 @@ export interface AppViewConfig extends AllEmbedViewConfig, FullHeightViewConfig 
      *        // Opt in to Spotter schedules (sidebar row, schedules page,
      *        // scheduling from chat)
      *        enableSchedules: true,
+     *        // Opt in to Agent Skills (the / menu, the Skills page, skill cards)
+     *        enableSkills: true,
      *    },
      * })
      * ```

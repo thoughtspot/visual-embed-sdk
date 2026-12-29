@@ -8,7 +8,7 @@ embedded ThoughtSpot.
 import {
     DESIGN_SYSTEM_CONTRACT_VERSION,
     type DesignSystemBundle,
-} from '@thoughtspot/visual-embed-sdk/contracts';
+} from '@thoughtspot/visual-embed-sdk/contracts/design-system';
 ```
 
 Set the bundle's `contractVersion` to `DESIGN_SYSTEM_CONTRACT_VERSION`.
