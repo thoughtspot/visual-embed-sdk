@@ -1906,10 +1906,14 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * text instead of an embed. Override it to translate the message or match
      * your own product voice.
      *
-     * Only affects regenerated answers: frames carrying
-     * {@link Param.TsmcpConversationId}, and frames carrying
-     * {@link Param.TsmcpConvId} whose answer is old enough to regenerate (see
-     * {@link Param.TsmcpCreatedAt}).
+     * Affects every answer the renderer has to load again: answers of a stored
+     * chat ({@link Param.TsmcpConversationId}), answers that are at least 7
+     * hours old (see {@link Param.TsmcpCreatedAt}), and recent answers that
+     * the user edited.
+     *
+     * From ThoughtSpot 27.3.0.cl on, the ThoughtSpot app loads answers that
+     * are at least 7 hours old. If that fails, the frame shows the app's own
+     * error instead of this text.
      * @default 'This answer could not be loaded.'
      * @version SDK: 1.54.1 | ThoughtSpot Cloud: 26.9.0.cl
      * @example
@@ -1928,8 +1932,8 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      *
      * A frame that already has a `srcdoc` attribute keeps it, so a host app
      * can also set its own placeholder per frame. When neither is set, the
-     * renderer shows a plain "Loading…" message.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * renderer shows a small animated chart outline.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: *
      * @example
      * ```js
      * startAutoMCPFrameRenderer({
@@ -1952,6 +1956,10 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * changes nothing. Either way the renderer then removes the editor from
      * the element, and leaves the element itself in place. Use
      * {@link onEditStart} and {@link onEditEnd} to show and hide the element.
+     *
+     * An edit changes what the user sees. Depending on the version of the
+     * ThoughtSpot MCP server, its `get_data` and `create_dashboard` tools may
+     * still use an agent answer as it was before the edit.
      *
      * Give the editor an element of its own and keep it empty: anything
      * inside it is removed when the editor opens. To cancel an editor that
@@ -2012,7 +2020,7 @@ export interface AnswerEditIds {
     sessionId: string;
     /** Generation of the answer session. */
     genNo: number;
-    /** Agent context session. Missing for SpotQL answers. */
+    /** Agent context session. Missing when the answer has none. */
     acSessionId?: string;
     /** Generation of the agent context session. */
     acGenNo?: number;
@@ -8278,7 +8286,7 @@ export enum Param {
      * session has expired, so a host app can store an `iframe_url` and render
      * it again later without changes. Passed through to the ThoughtSpot
      * application, whose answer page reads it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpConvId = 'tsmcpConvId',
     /**
@@ -8297,7 +8305,7 @@ export enum Param {
      * the renderer reads instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpMessageId = 'tsmcpMessageId',
     /**
@@ -8307,7 +8315,7 @@ export enum Param {
      * rendering the session in its URL. Reaches the ThoughtSpot application
      * only when the renderer did not check the answer for edits itself, so that
      * a release that supports it does.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpCreatedAt = 'tsmcpCreatedAt',
     IsMcpAnswerEmbed = 'isMcpAnswerEmbed',

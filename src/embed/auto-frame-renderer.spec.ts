@@ -6,6 +6,7 @@ import { init } from '../index';
 import { logger } from '../utils/logger';
 import * as authInstance from '../auth';
 import * as authToken from '../authToken';
+import * as base from './base';
 import { TsEmbed } from './ts-embed';
 import { LiveboardEmbed, LiveboardViewConfig } from './liveboard';
 import {
@@ -1674,15 +1675,16 @@ describe('startAutoMCPFrameRenderer', () => {
             });
 
             test.each([
-                ['names the conversation apart, so releases that cannot save the edit hide Edit', true],
-                ['drops the conversation when the session keeps no artifact', false],
-            ])('a stored URL whose answer was rebuilt %s', async (_label, hasArtifact) => {
-                const session = agentSession(9);
+                ['whose answer was rebuilt names the conversation apart, so releases that cannot save the edit hide Edit', 9, true],
+                ['whose answer was rebuilt drops the conversation when the session keeps no artifact', 9, false],
+                ['of a recent answer drops the conversation when the session keeps no artifact', 1, false],
+            ])('a stored URL %s', async (_label, ageHours, hasArtifact) => {
+                const session = agentSession(ageHours);
                 if (!hasArtifact) {
                     session.session.state.artifacts = {};
                 }
                 mockAgent(session);
-                const params = `tsmcp=true&tsmcpConvId=${SESSION_ID}&tsmcpCreatedAt=${Date.now() - 9 * HOUR_S * 1000}`;
+                const params = `tsmcp=true&tsmcpConvId=${SESSION_ID}&tsmcpCreatedAt=${Date.now() - ageHours * HOUR_S * 1000}`;
                 const { renderedSrc } = await renderReplayFrame(
                     {},
                     `https://${thoughtSpotHost}/?${params}#/embed/conv-assist-answer?${params}`
@@ -1690,11 +1692,23 @@ describe('startAutoMCPFrameRenderer', () => {
                 );
                 const url = new URL(renderedSrc);
 
-                expect(url.hash).toContain('sessionId=reminted');
+                expect(url.hash).toContain(`sessionId=${ageHours === 9 ? 'reminted' : 'second'}`);
                 expect(url.hash).not.toContain(Param.TsmcpConvId);
                 expect(url.searchParams.has(Param.TsmcpConvId)).toBe(false);
                 expect(url.searchParams.get(Param.TsmcpRebuiltConvId))
                     .toBe(hasArtifact ? SESSION_ID : null);
+            });
+
+            test('names the artifact for the editor in the frame when the config is kept off the URL', async () => {
+                mockAgent(agentSession(9));
+                const { renderedSrc } = await renderReplayFrame(
+                    { additionalFlags: { excludeConfigFromURL: true } },
+                    agentSrc(1),
+                );
+
+                expect(new URL(renderedSrc).searchParams.has(Param.MCPAnswerEditInFrame)).toBe(false);
+                expect(renderedSrc).toContain('artifactId=answer-second-1');
+                expect(renderedSrc).toContain('artifactVersion=2');
             });
 
             test('shows an answer the session keeps no artifact for, without Edit', async () => {
@@ -1797,6 +1811,84 @@ describe('startAutoMCPFrameRenderer', () => {
                 container.appendChild(iframe);
                 await new Promise((resolve) => { setTimeout(resolve, 50); });
                 expect(renderIFrameSpy).toHaveBeenCalledTimes(2);
+                observer.disconnect();
+            });
+
+            describe('while the user is not signed in', () => {
+                let auth: jest.SpyInstance;
+                afterEach(() => auth.mockRestore());
+
+                test('waits for the sign-in before it checks an answer', async () => {
+                    let signIn: (isLoggedIn: boolean) => void;
+                    auth = jest.spyOn(base, 'getAuthPromise')
+                        .mockReturnValue(new Promise((resolve) => { signIn = resolve; }));
+                    mockEditableConversation(1);
+                    const observer = startAutoMCPFrameRenderer({});
+                    const iframe = document.createElement('iframe');
+                    iframe.src = mcpAnswerSrc(HOUR_MS);
+                    document.body.appendChild(iframe);
+                    await new Promise((resolve) => { setTimeout(resolve, 30); });
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    expect(renderIFrameSpy).not.toHaveBeenCalled();
+
+                    signIn(true);
+                    await new Promise((resolve) => { setTimeout(resolve, 30); });
+                    expect(fetchedUrls()).toEqual([`http://${thoughtSpotHost}/conversation/v2/conv-1`]);
+                    expect(renderIFrameSpy).toHaveBeenCalledWith(expect.stringContaining('sessionId=old-s'));
+                    observer.disconnect();
+                });
+
+                test.each([
+                    ['is refused', () => Promise.resolve(false)],
+                    ['fails', () => Promise.reject(new Error('No token'))],
+                ])('renders the frame, which shows the login message, when the sign-in %s', async (_label, signIn) => {
+                    auth = jest.spyOn(base, 'getAuthPromise').mockImplementation(signIn);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                });
+
+                test('renders the frame, which reports the expired login, on a 401', async () => {
+                    auth = jest.spyOn(base, 'getAuthPromise').mockResolvedValue(true);
+                    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => 'Unauthorized' } as any);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                    expect(fetchMock).toHaveBeenCalledTimes(1);
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                    // The page loads the answer after the next sign-in
+                    expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - 8 * HOUR_MS));
+                });
+            });
+
+            test('shows the answer the host moved the iframe to during the check', async () => {
+                let finishCheck: () => void;
+                fetchMock.mockImplementation(async (input: any) => {
+                    const url = typeof input === 'string' ? input : input.url;
+                    if (url.endsWith('/conv-1')) {
+                        await new Promise<void>((resolve) => { finishCheck = resolve; });
+                    }
+                    return {
+                        ok: true,
+                        json: async () => ({ nodes: { messages: [{ id: 'msg-1', versions: [{}] }] } }),
+                    } as any;
+                });
+                const observer = startAutoMCPFrameRenderer({});
+                const iframe = document.createElement('iframe');
+                iframe.src = mcpAnswerSrc(HOUR_MS);
+                document.body.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+
+                iframe.src = iframe.src.replace('conv-1', 'conv-2').replace('old-s', 'second-s');
+                finishCheck();
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1`,
+                    `http://${thoughtSpotHost}/conversation/v2/conv-2`,
+                ]);
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(1);
+                expect(renderIFrameSpy).toHaveBeenCalledWith(expect.stringContaining('sessionId=second-s'));
                 observer.disconnect();
             });
 
@@ -2238,20 +2330,6 @@ describe('startAutoMCPFrameRenderer', () => {
             });
         });
 
-        test('has the answer page check nothing once an edit is saved', async () => {
-            await renderAnswer({});
-            const { iFrame } = chart().embed;
-            iFrame.src += `&${Param.TsmcpCreatedAt}=1000`;
-            postMessageToParent(iFrame.contentWindow, {
-                type: EmbedEvent.MCPAnswerEditSaved,
-                data: { convId: 'conv-1', messageId: 'msg-1', sessionId: 's2', genNo: 5 },
-            });
-            await tick();
-
-            expect(iFrame.src).toContain('sessionId=s2');
-            expect(iFrame.src).not.toContain(Param.TsmcpCreatedAt);
-        });
-
         test('forgets what a rebuilt agent answer was saved over once an in-frame edit is saved', async () => {
             await renderAnswer({}, ANSWER_SRC.replace('&tsmcpMessageId=msg-1', ''));
             const { iFrame } = chart().embed;
@@ -2278,6 +2356,20 @@ describe('startAutoMCPFrameRenderer', () => {
             await tick();
 
             expect(chart().embed.iFrame.src).toBe(before);
+        });
+
+        test.each([
+            ['tells the app about the editor in the frame', '', true],
+            ['does not when the source frame hid Edit', `&${Param.HideActions}=${encodeURIComponent('["edit"]')}`, undefined],
+        ])('with the config kept off the URL, %s', async (_label, sourceParams, expected) => {
+            await renderAnswer(
+                { additionalFlags: { excludeConfigFromURL: true } },
+                ANSWER_SRC.replace('&tsmcpConvId', `${sourceParams}&tsmcpConvId`),
+            );
+
+            // Sent in APP_INIT instead
+            expect(chart().embed.initDataParams[Param.MCPAnswerEditInFrame]).toBe(expected);
+            expect(editInFrame()).toBeNull();
         });
 
         test('keeps the edit options out of the frame URL', async () => {
@@ -2415,6 +2507,21 @@ describe('startAutoMCPFrameRenderer', () => {
             }));
             expect(panel.childNodes).toHaveLength(0);
             warnSpy.mockRestore();
+        });
+
+        test('keeps Save and Pin out of the editor when the host lists them as visible', async () => {
+            await renderAnswer({
+                answerEditContainer: panel,
+                visibleActions: [Action.Edit, Action.Save, Action.Pin],
+            });
+            await clickEdit();
+
+            // A visibleActions list would win over the hidden actions
+            const query = new URL(editor().src).searchParams;
+            expect(query.has(Param.VisibleActions)).toBe(false);
+            expect(JSON.parse(query.get(Param.HideActions))).toEqual(
+                expect.arrayContaining([Action.Save, Action.Pin]),
+            );
         });
 
         test('finds an element added after the renderer started', async () => {

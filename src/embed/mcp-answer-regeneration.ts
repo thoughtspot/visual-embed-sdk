@@ -7,6 +7,7 @@ import { tokenizedFetch } from '../tokenizedFetch';
 import { logger } from '../utils/logger';
 import {
     ANSWER_REGENERATE_AFTER_MS,
+    AnswerArtifactRef,
     AnswerSessionFields,
     AnswerSessionParams,
     AnswerSource,
@@ -103,12 +104,6 @@ export type ResolvableAnswerSource = Extract<
 
 type OriginalSession = Extract<AnswerSource, { kind: 'spotterx' }>['original'];
 
-/** The artifact an edit to an answer is saved over. Each edit raises its version. */
-export interface AnswerArtifactRef {
-    id: string;
-    version: number;
-}
-
 /**
  * An answer with a live session, and where an edit to it is saved. An agent
  * answer has no message, and no `convId` when its edit has nowhere to go.
@@ -126,6 +121,9 @@ export interface ResolvedAnswer {
 
 /** Thrown when an agent session cannot be read, so its answer may have an unseen edit. */
 export class EditCheckError extends Error {}
+
+/** Thrown on a 401: the user's login has expired. */
+export class SignedOutError extends Error {}
 
 /** An agent answer at one of its versions */
 interface SpotterXAnswer {
@@ -202,8 +200,8 @@ async function resolveSpotter3Answer(
 
 /**
  * Resolves an agent answer. A recent one uses the session saved with its latest
- * edit, or gives `undefined` when it has none. An expired one is rebuilt from
- * the recipe of its latest version.
+ * edit, or gives `undefined` when it has none but could be edited. An expired
+ * one is rebuilt from the recipe of its latest version.
  *
  * @param knownSession - The agent session, when the caller already read it.
  * @throws An {@link EditCheckError} when the agent session cannot be read.
@@ -224,10 +222,15 @@ async function resolveSpotterXAnswer(
     const artifact = agentSession.state?.artifacts?.[getArtifactId(original)];
     const edited = getEditedAnswer(artifact, original);
     if (!expired) {
-        return edited && {
-            params: toCompleteSession(edited.session, {}, true),
-            convId: conversationId,
-        };
+        if (edited) {
+            return {
+                params: toCompleteSession(edited.session, {}, true),
+                convId: conversationId,
+            };
+        }
+        // Without an artifact an edit cannot be saved, and with no `convId`
+        // the app does not offer Edit
+        return artifact ? undefined : { params: toCompleteSession(original, {}, true) };
     }
     const { session, recipeName } = edited ?? {
         session: original,
@@ -263,7 +266,7 @@ async function resolveReplayedAgentAnswer(
     );
     return resolved ?? {
         params: toCompleteSession(original, {}, true),
-        convId: session.state?.artifacts?.[getArtifactId(original)] && conversationId,
+        convId: conversationId,
     };
 }
 
@@ -381,8 +384,8 @@ const editReads = new Map<string, Promise<any>>();
  * Reads the conversation or agent session that records an answer's edits.
  * Frames that ask for the same URL at once share one read.
  *
- * @returns The response body, or `null` when it cannot be read in time. Never
- *   rejects.
+ * @returns The response body, or `null` when it cannot be read in time.
+ * @throws A {@link SignedOutError} on a 401, as loading the answer would fail too.
  */
 function readForEdits(url: string): Promise<any> {
     const inFlight = editReads.get(url);
@@ -400,6 +403,9 @@ function readForEdits(url: string): Promise<any> {
             await assertOk(response, 'Edit check');
             return await response.json();
         } catch (e) {
+            if (e instanceof SignedOutError) {
+                throw e;
+            }
             logger.warn(`[AutoFrameRenderer] Could not check the answer for edits: ${e}`);
             return null;
         } finally {
@@ -744,6 +750,7 @@ function getLoadDeadline(): AbortSignal {
 async function assertOk(response: Response, what: string): Promise<void> {
     if (!response.ok) {
         const body = (await response.text()).slice(0, 300);
-        throw new Error(`${what} failed: ${response.status} ${body}`);
+        const message = `${what} failed: ${response.status} ${body}`;
+        throw response.status === 401 ? new SignedOutError(message) : new Error(message);
     }
 }

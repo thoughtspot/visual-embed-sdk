@@ -1,4 +1,5 @@
 import { getReleaseVersion } from '../auth';
+import { getAuthPromise } from './base';
 import {
     Action,
     AnswerEditIds,
@@ -13,18 +14,27 @@ import { TsEmbed } from "./ts-embed";
 import { getDOMNode, getQueryParamString } from "../utils";
 import { logger } from "../utils/logger";
 import {
+    ANSWER_ARTIFACT_PARAMS,
+    AnswerArtifactRef,
     AnswerSessionParams,
     buildAnswerHash,
     doesAnswerPageResolve,
     getHashParams,
     parseAnswerSource,
+    readArtifactRef,
     readCreatedAt,
     readMcpParam,
     stripParams,
     stripSdkOnlyParams,
+    toArtifactParams,
+    toGenNo,
 } from "./mcp-answer-source";
 import {
-    AnswerArtifactRef, EditCheckError, ResolvedAnswer, resolveAnswerSession,
+    EditCheckError,
+    ResolvableAnswerSource,
+    ResolvedAnswer,
+    resolveAnswerSession,
+    SignedOutError,
 } from "./mcp-answer-regeneration";
 
 /**
@@ -61,10 +71,24 @@ const UNRESOLVED_ANSWER_NOTICE = 'This answer could not be loaded.';
  * Shown in each frame until the embed replaces it, unless the frame has its
  * own `srcdoc`. Without it, the browser loads the frame's bare `src` with no
  * authentication, which shows a login page or an error until the swap.
+ *
+ * Bars instead of text, so there is nothing to translate. The gray reads on
+ * light and dark pages. Where the host's CSP blocks inline styles, the bars
+ * still show, but in the corner and without the animation.
  */
-const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><body style="margin:0;height:100vh;'
-    + 'display:flex;align-items:center;justify-content:center;'
-    + 'font:14px system-ui,sans-serif;color:#8a8f98">Loading&hellip;</body>';
+const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><style>'
+    + 'body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center}'
+    + 'rect{animation:p 1s ease-in-out infinite alternate}'
+    + 'rect:nth-child(2){animation-delay:.2s}'
+    + 'rect:nth-child(3){animation-delay:.4s}'
+    + 'rect:nth-child(4){animation-delay:.6s}'
+    + '@keyframes p{to{opacity:.3}}'
+    + '@media(prefers-reduced-motion:reduce){rect{animation:none}}'
+    + '</style><body><svg role="img" aria-label="Loading" width="76" height="56" fill="#8a8f98">'
+    + '<rect y="28" width="16" height="28" rx="3"/>'
+    + '<rect x="20" y="12" width="16" height="44" rx="3"/>'
+    + '<rect x="40" y="20" width="16" height="36" rx="3"/>'
+    + '<rect x="60" width="16" height="56" rx="3"/></svg></body>';
 
 // Hiding either of these hides the Edit button on an answer
 const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
@@ -321,6 +345,9 @@ class AutoFrameRenderer extends TsEmbed {
     /** Set while the frame shows a rebuilt answer that has not been saved since. */
     private rebuiltFrom?: AnswerArtifactRef;
 
+    /** Set when the source iframe's own URL hides Edit. */
+    private isEditHiddenBySource = false;
+
     constructor(
         protected viewConfig: AutoMCPFrameRendererViewConfig,
         private editSession?: EditSession,
@@ -405,8 +432,7 @@ class AutoFrameRenderer extends TsEmbed {
         kept.delete(Param.TsmcpCreatedAt);
         // The save raised the artifact's version; with the old one the app
         // would refuse the next save.
-        kept.delete('artifactId');
-        kept.delete('artifactVersion');
+        ANSWER_ARTIFACT_PARAMS.forEach((param) => kept.delete(param));
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
     /**
@@ -439,7 +465,7 @@ class AutoFrameRenderer extends TsEmbed {
         queryParams[Param.IsMcpAnswerEmbed] = true;
         // Edit opens the editor in the host's element. Without one, it opens
         // inside the answer frame.
-        if (editAllowedByHost) {
+        if (editAllowedByHost && !this.isEditHiddenBySource) {
             const editParam = this.editSession?.editor
                 ? Param.MCPAnswerEditSupported
                 : Param.MCPAnswerEditInFrame;
@@ -479,13 +505,17 @@ class AutoFrameRenderer extends TsEmbed {
             // The app would offer Edit on these, and then fail to save it
             stripParams(sourceURL, [Param.TsmcpConvId]);
         }
-        const queryParams = this.getUrlQueryParamsObject();
         const existingQueryParamsObject = Object.fromEntries(sourceURL.searchParams);
+        const sourceHideActions = parseHideActions(existingQueryParamsObject[Param.HideActions]);
+        // An Edit hide on the source iframe is the host's own choice too, so
+        // the app must not be told the host supports editing.
+        this.isEditHiddenBySource = sourceHideActions
+            .some((action) => EDIT_ACTIONS.includes(action));
+        const queryParams = this.getUrlQueryParamsObject();
 
         // Source-iframe params win over SDK params on merge. Hidden actions
         // are the exception: union them so a `hideAction` on the source iframe
         // does not clobber the SDK-computed denylist (and vice versa).
-        const sourceHideActions = parseHideActions(existingQueryParamsObject[Param.HideActions]);
         const mergedHideActions = unionHideActions(
             queryParams[Param.HideActions],
             sourceHideActions,
@@ -493,13 +523,8 @@ class AutoFrameRenderer extends TsEmbed {
         delete existingQueryParamsObject[Param.HideActions];
         // Whether the host supports editing is the SDK's call alone: a source
         // URL must never turn it on.
-        const editParams = [Param.MCPAnswerEditSupported, Param.MCPAnswerEditInFrame];
-        editParams.forEach((param) => delete existingQueryParamsObject[param]);
-        // An Edit hide on the source iframe is the host's own choice too, so
-        // the app must not be told the host supports editing.
-        if (sourceHideActions.some((action) => EDIT_ACTIONS.includes(action))) {
-            editParams.forEach((param) => delete queryParams[param]);
-        }
+        delete existingQueryParamsObject[Param.MCPAnswerEditSupported];
+        delete existingQueryParamsObject[Param.MCPAnswerEditInFrame];
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
         if (mergedHideActions.length) {
@@ -515,8 +540,9 @@ class AutoFrameRenderer extends TsEmbed {
             ...(messageId && { [Param.TsmcpMessageId]: messageId }),
         };
         Object.assign(mergedQueryParams, answerIds);
-        // The editor in the frame needs what the host's editor gets on its URL
-        const isEditedInFrame = !!mergedQueryParams[Param.MCPAnswerEditInFrame];
+        // The editor in the frame needs what the host's editor gets on its URL.
+        // Not read from the URL params: excludeConfigFromURL keeps it off them.
+        const isEditedInFrame = !!this.getEmbedParamsObject()[Param.MCPAnswerEditInFrame];
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
         const hash = resolved || convId
@@ -577,46 +603,30 @@ class AutoFrameRenderer extends TsEmbed {
             await this.isReadyForRenderPromise;
         }
 
-        const source = parseAnswerSource(iframe.src);
+        const { src } = iframe;
+        const source = parseAnswerSource(src);
         if (source.kind === 'invalid') {
             this.showUnresolvedAnswerNotice(source.reason);
             return;
         }
-        let resolved: ResolvedAnswer | undefined;
-        // Not a recent answer: the page checks it for edits only when the user
-        // can edit it. Not a stored chat: that names an answer by its position,
-        // which the page cannot read.
-        const isLeftToApp = (source.kind === 'spotter3' || source.kind === 'spotterx')
-            && source.expired
-            && !!readCreatedAt(new URL(iframe.src))
-            && doesAnswerPageResolve(getReleaseVersion());
-        let isChecked = source.kind !== 'direct' && !isLeftToApp;
-        if (source.kind !== 'direct' && !isLeftToApp) {
-            try {
-                resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
-            } catch (e) {
-                const reason = e instanceof Error ? e.message : String(e);
-                // The calls above run in the org of the user's session: no
-                // header sets another one from the host's page. In a frame of
-                // another org they fail, while the frame itself still works.
-                const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
-                // An agent answer has no message to load the latest version
-                // from, so a recent one is shown too.
-                const canShowUnchecked = mayBeOtherOrg || e instanceof EditCheckError;
-                if (!canShowUnchecked || source.kind === 'replay' || source.expired) {
-                    this.showUnresolvedAnswerNotice(reason);
-                    return;
-                }
-                isChecked = false;
-                logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
-            }
+        const { resolved, isChecked, failure } = source.kind === 'direct'
+            ? { isChecked: false } as SourceResolution
+            : await this.resolveSource(src, source);
+        if (iframe.src !== src) {
+            // The host pointed the iframe at another answer meanwhile
+            await this.replaceIframe(iframe);
+            return;
+        }
+        if (failure) {
+            this.showUnresolvedAnswerNotice(failure);
+            return;
         }
 
         this.rebuiltFrom = resolved?.rebuiltFrom;
         // An answer not checked here for edits is left to the answer page. A
         // ThoughtSpot release that cannot check it ignores the param.
-        const createdAt = isChecked ? undefined : readCreatedAt(new URL(iframe.src));
-        await this.renderIFrame(this.getMCPIframeSrc(iframe.src, resolved, createdAt));
+        const createdAt = isChecked ? undefined : readCreatedAt(new URL(src));
+        await this.renderIFrame(this.getMCPIframeSrc(src, resolved, createdAt));
 
         // Mark only answers re-run for an old chat: their numbers were computed
         // now, not when the conversation happened. A recent answer has its own
@@ -626,6 +636,50 @@ class AutoFrameRenderer extends TsEmbed {
             this.markAsStaleAnswer();
         }
         this.isRendered = true;
+    }
+
+    /**
+     * Finds the session that shows an answer now. Waits for sign-in first, as
+     * the calls fail without it.
+     */
+    private async resolveSource(
+        src: string,
+        source: ResolvableAnswerSource,
+    ): Promise<SourceResolution> {
+        if (!await isSignedIn()) {
+            // Rendering the frame then shows the login message
+            return { isChecked: false };
+        }
+        // Not a recent answer: the page checks it for edits only when the user
+        // can edit it. Not a stored chat: that names an answer by its position,
+        // which the page cannot read.
+        const isLeftToApp = source.kind !== 'replay'
+            && source.expired
+            && !!readCreatedAt(new URL(src))
+            && doesAnswerPageResolve(getReleaseVersion());
+        if (isLeftToApp) {
+            return { isChecked: false };
+        }
+        try {
+            const resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
+            return { resolved, isChecked: true };
+        } catch (e) {
+            const reason = e instanceof Error ? e.message : String(e);
+            // The calls above run in the org of the user's session: no
+            // header sets another one from the host's page. In a frame of
+            // another org they fail, while the frame itself still works.
+            const mayBeOtherOrg = this.viewConfig.overrideOrgId !== undefined;
+            // An agent answer has no message to load the latest version
+            // from, so a recent one is shown too.
+            const canShowRecent = mayBeOtherOrg || e instanceof EditCheckError;
+            // The app in the frame reports the expired login to the host
+            const isSignedOut = e instanceof SignedOutError;
+            if (source.kind === 'replay' || !(isSignedOut || (canShowRecent && !source.expired))) {
+                return { isChecked: false, failure: reason };
+            }
+            logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
+            return { isChecked: false };
+        }
     }
 
     /**
@@ -657,6 +711,25 @@ class AutoFrameRenderer extends TsEmbed {
     }
 }
 
+/** What {@link AutoFrameRenderer} found out about the answer of a source URL. */
+interface SourceResolution {
+    /** Unset to use the session in the URL. */
+    resolved?: ResolvedAnswer;
+    /** Whether the answer was checked for edits here. */
+    isChecked: boolean;
+    /** Why the answer cannot be shown. */
+    failure?: string;
+}
+
+/** Waits for the sign-in that `init` started, and says whether it worked. */
+async function isSignedIn(): Promise<boolean> {
+    try {
+        return await getAuthPromise() !== false;
+    } catch (e) {
+        return false;
+    }
+}
+
 /**
  * Reads the answer's ids from an Edit or saved-edit event. The message id and
  * the AC ids are optional, because not every answer has them.
@@ -664,17 +737,11 @@ class AutoFrameRenderer extends TsEmbed {
  * @returns The ids, or `null` when a required one is missing.
  */
 function readEditIds(data: any): AnswerEditIds | null {
-    // Number(null) and Number('') are 0, so only numbers and digit strings
-    // count.
-    const toGenNo = (value: unknown): number => (
-        typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))
-            ? Number(value) : NaN
-    );
     const genNo = toGenNo(data?.genNo);
     if (
         typeof data?.convId !== 'string' || !data.convId
         || typeof data?.sessionId !== 'string' || !data.sessionId
-        || !Number.isInteger(genNo)
+        || !genNo
     ) {
         return null;
     }
@@ -684,29 +751,10 @@ function readEditIds(data: any): AnswerEditIds | null {
         // Not every answer has a conversation message.
         messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : undefined,
         sessionId: data.sessionId,
-        genNo,
+        genNo: Number(genNo),
         acSessionId: typeof data.acSessionId === 'string' && data.acSessionId ? data.acSessionId : undefined,
-        acGenNo: Number.isInteger(acGenNo) ? acGenNo : undefined,
+        acGenNo: acGenNo ? Number(acGenNo) : undefined,
     };
-}
-
-/**
- * Reads which artifact to save an edit over from an Edit event. Only sent when
- * the app rebuilt the answer itself.
- */
-function readArtifactRef(data: any): AnswerArtifactRef | undefined {
-    const { artifactId, artifactVersion } = data ?? {};
-    return typeof artifactId === 'string' && artifactId
-        && Number.isInteger(artifactVersion) && artifactVersion > 0
-        ? { id: artifactId, version: artifactVersion }
-        : undefined;
-}
-
-/** Writes the artifact to save an edit over as hash params. */
-function toArtifactParams(artifact?: AnswerArtifactRef): Record<string, string> {
-    return artifact
-        ? { artifactId: artifact.id, artifactVersion: String(artifact.version) }
-        : {};
 }
 
 /** Turns answer ids into the answer route's hash params. */

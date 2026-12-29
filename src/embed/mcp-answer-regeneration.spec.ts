@@ -1,5 +1,5 @@
 import { tokenizedFetch } from '../tokenizedFetch';
-import { EditCheckError, resolveAnswerSession } from './mcp-answer-regeneration';
+import { EditCheckError, resolveAnswerSession, SignedOutError } from './mcp-answer-regeneration';
 
 jest.mock('../tokenizedFetch', () => ({ tokenizedFetch: jest.fn() }));
 
@@ -250,14 +250,29 @@ describe('resolveAnswerSession', () => {
             expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('credentials');
         });
 
-        test.each([
-            ['was not edited', () => response(agentSession({ ...EDITED_ARTIFACT, version: 1 }))],
-            ['has no artifact', () => response({ session: { state: {} } })],
-        ])('uses the session in the URL when the answer %s', async (_label, read) => {
-            fetchMock.mockResolvedValueOnce(read());
+        test('uses the session in the URL when the answer was not edited', async () => {
+            fetchMock.mockResolvedValueOnce(response(agentSession({ ...EDITED_ARTIFACT, version: 1 })));
 
             await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toBeUndefined();
         });
+
+        test('leaves out the conversation when an edit has no artifact to be saved to', async () => {
+            fetchMock.mockResolvedValueOnce(response({ session: { state: {} } }));
+
+            await expect(resolveAnswerSession(HOST, recentSpotterX)).resolves.toEqual({ params: ORIGINAL });
+        });
+    });
+
+    test.each([
+        ['the edit check of a conversation answer', recentSpotter3],
+        ['the load of a conversation answer', expiredSpotter3],
+        ['the edit check of an agent answer', expiredSpotterX],
+    ])('says that the user is signed out on a 401 from %s, with no other call', async (_label, source) => {
+        fetchMock.mockResolvedValueOnce(response('Unauthorized', { status: 401, contentType: 'text/plain' }));
+
+        await expect(resolveAnswerSession(HOST, source)).rejects.toThrow(SignedOutError);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     test.each([

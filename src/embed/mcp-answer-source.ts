@@ -189,7 +189,7 @@ function isOldEnoughToRegenerate(createdAt: string | null, now: number): boolean
  * hash. Gives `null` unless it is a positive whole number, so "null" or
  * "undefined" never ends up in the URL.
  */
-function toGenNo(value: unknown): string | null {
+export function toGenNo(value: unknown): string | null {
     const genNo = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
     return Number.isInteger(genNo) && (genNo as number) > 0 ? String(genNo) : null;
 }
@@ -235,6 +235,34 @@ const SDK_ONLY_PARAMS: string[] = [
     Param.TsmcpAnswerIndex,
 ];
 
+/** The artifact an edit to an answer is saved over. Each edit raises its version. */
+export interface AnswerArtifactRef {
+    id: string;
+    version: number;
+}
+
+/** The params that name an {@link AnswerArtifactRef} on a URL. */
+export const ANSWER_ARTIFACT_PARAMS = ['artifactId', 'artifactVersion'];
+
+/**
+ * Reads which artifact to save an edit over from an Edit event. Only sent when
+ * the app rebuilt the answer itself.
+ */
+export function readArtifactRef(data: any): AnswerArtifactRef | undefined {
+    const { artifactId, artifactVersion } = data ?? {};
+    return typeof artifactId === 'string' && artifactId
+        && Number.isInteger(artifactVersion) && artifactVersion > 0
+        ? { id: artifactId, version: artifactVersion }
+        : undefined;
+}
+
+/** Writes the artifact to save an edit over as hash params. */
+export function toArtifactParams(artifact?: AnswerArtifactRef): Record<string, string> {
+    return artifact
+        ? { artifactId: artifact.id, artifactVersion: String(artifact.version) }
+        : {};
+}
+
 /**
  * Params the answer page reads to choose what an edit is saved over. The MCP
  * server never sends them, so a source URL that has them is not trusted.
@@ -242,8 +270,7 @@ const SDK_ONLY_PARAMS: string[] = [
 const EDIT_TARGET_PARAMS: string[] = [
     'convId',
     'messageId',
-    'artifactId',
-    'artifactVersion',
+    ...ANSWER_ARTIFACT_PARAMS,
     Param.TsmcpRebuiltConvId,
 ];
 
