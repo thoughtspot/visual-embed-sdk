@@ -123,20 +123,21 @@ describe('resolveAnswerSession', () => {
             expect(urls()).toEqual(['/conversation/v2/conv%2F1', LOAD_URL]);
         });
 
-        test.each([
-            ['was not edited', () => response(conversation(1))],
-            ['is not in the conversation', () => response({ nodes: null })],
-        ])('uses the session in the URL when the answer %s', async (_label, read) => {
-            fetchMock.mockResolvedValueOnce(read());
+        test('uses the session in the URL when the answer was not edited', async () => {
+            fetchMock.mockResolvedValueOnce(response(conversation(1)));
 
             await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toBeUndefined();
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
         });
 
-        test('loads the latest version when it cannot be checked for edits', async () => {
+        test.each([
+            ['the conversation cannot be read', FAILED],
+            ['the conversation is empty', () => response({ nodes: null })],
+            ['the conversation does not have the message', () => response({ nodes: { messages: [{ id: 'other', versions: [{}] }] } })],
+        ])('loads the latest version when %s', async (_label, read) => {
             fetchMock
-                .mockResolvedValueOnce(FAILED())
+                .mockResolvedValueOnce(read())
                 .mockResolvedValueOnce(response(LOAD_BODY));
 
             await expect(resolveAnswerSession(HOST, recentSpotter3)).resolves.toMatchObject({ params: NEW_SESSION });
@@ -184,6 +185,29 @@ describe('resolveAnswerSession', () => {
                 jest.useRealTimers();
             }
         });
+    });
+
+    test.each([
+        ['the load of a conversation answer', expiredSpotter3, 0],
+        ['the recipe of an agent answer', expiredSpotterX, 0],
+        ['the remint of an agent answer', expiredSpotterX, 1],
+        ['the answer list of a stored chat', { kind: 'replay' as const, conversationId: 'hung', answerIndex: 0 }, 0],
+    ])('gives up on %s when it hangs', async (_label, source, answered) => {
+        jest.useFakeTimers();
+        try {
+            if (answered) {
+                fetchMock.mockResolvedValueOnce(response(RECIPE));
+            }
+            fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+                init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+            }));
+            const failed = expect(resolveAnswerSession(HOST, source)).rejects.toThrow();
+            await jest.advanceTimersByTimeAsync(2 * 60 * 1000);
+
+            await failed;
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     describe('expired agent answer', () => {

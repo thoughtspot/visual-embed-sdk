@@ -208,4 +208,14 @@ describe('stripSdkOnlyParams', () => {
 
         expect(url.hash).toBe('#/embed/answer');
     });
+
+    test('removes what would choose the answer an edit is saved over', () => {
+        const targets = 'convId=c&messageId=m&artifactId=a&artifactVersion=2&tsmcpRebuiltConvId=r&%63onvId=c';
+        const url = new URL(`https://tshost/?${targets}&keep=1#/embed/answer?${targets}&${APP_PARAMS}`);
+
+        stripSdkOnlyParams(url);
+
+        expect(url.search).toBe('?keep=1');
+        expect(url.hash).toBe(`#/embed/answer?${APP_PARAMS}`);
+    });
 });

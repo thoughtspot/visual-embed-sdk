@@ -1966,7 +1966,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * on answers that carry their conversation and message ids, as answers
      * from the ThoughtSpot MCP server do. Hide Edit with
      * `hiddenActions: [Action.Edit]` to turn editing off again.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * const panel = document.getElementById('answer-editor');
@@ -1980,21 +1980,21 @@ export type AutoMCPFrameRendererViewConfig = Omit<
     answerEditContainer?: DOMSelector;
     /**
      * Called when the answer editor opens in {@link answerEditContainer}.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     onEditStart?: (detail: MCPAnswerEditDetail) => void;
     /**
      * Called when editing a rendered answer ends: the user clicked Done or
      * Discard, the editor failed to load, or the renderer was stopped first.
      * By the time it runs, the editor is gone from the element.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     onEditEnd?: (detail: MCPAnswerEditEndDetail) => void;
 };
 
 /**
  * Identifies an answer being edited.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface AnswerEditIds {
     /** Conversation the answer belongs to. */
@@ -2015,7 +2015,7 @@ export interface AnswerEditIds {
 
 /**
  * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface MCPAnswerEditDetail {
     /** The frame that shows the answer being edited. */
@@ -2030,7 +2030,7 @@ export interface MCPAnswerEditDetail {
 
 /**
  * Passed to {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
     /**
@@ -4955,7 +4955,7 @@ export enum EmbedEvent {
      * Payload: `{ convId?: string, messageId?: string,
      * status?: 'unchanged' | 'discarded' }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditClose = 'mcpAnswerEditClose',
     /**
@@ -4967,7 +4967,7 @@ export enum EmbedEvent {
      * Payload: `{ convId?: string, messageId?: string, sessionId?: string,
      * genNo?: number, acSessionId?: string, acGenNo?: number }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditSaved = 'mcpAnswerEditSaved',
 
@@ -8304,7 +8304,7 @@ export enum Param {
      * hidden by default, so a ThoughtSpot release that does not know this
      * param keeps it hidden.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditSupported = 'mcpAnswerEditSupported',
     /**
@@ -8314,7 +8314,7 @@ export enum Param {
      * actions, so a ThoughtSpot release that does not know this param keeps
      * it hidden.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditInFrame = 'mcpAnswerEditInFrame',
     EmbedApp = 'embedApp',

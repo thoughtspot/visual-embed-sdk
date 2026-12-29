@@ -35,6 +35,9 @@ const AGENTS_PATH = '/agents/v1';
 /** How long to wait for the read that says whether an answer was edited */
 const EDIT_CHECK_TIMEOUT_MS = 10_000;
 
+/** How long to wait for each request that loads an answer, which can run its query */
+const LOAD_TIMEOUT_MS = 2 * 60 * 1000;
+
 /** The fields read from a conversation's message tree; any may be missing */
 interface ConversationNode {
     messages?: { id?: string; versions?: unknown[] }[];
@@ -164,8 +167,9 @@ function toCompleteSession(
 
 /**
  * Whether a conversation answer was edited: each edit is saved as one more
- * version of its message. `true` when the conversation cannot be read, as the
- * answer may have been: loading it then gives the latest version either way.
+ * version of its message. `true` when the conversation cannot be read or does
+ * not have the message, as the answer may have been edited: loading it then
+ * gives the latest version either way.
  */
 async function isMessageEdited(
     host: string,
@@ -186,7 +190,8 @@ async function isMessageEdited(
         }
         pending.push(...(node.children ?? []));
     }
-    return false;
+    logger.warn(`[AutoFrameRenderer] Conversation ${conversationId} does not have message ${messageId}; loading the answer again.`);
+    return true;
 }
 
 /**
@@ -271,7 +276,7 @@ async function remintSpotterXAnswer(
     const recipeResponse = await tokenizedFetch(
         `${host}${AGENTS_PATH}/sessions/${encodeURIComponent(conversationId)}`
             + `/artifacts/${encodeURIComponent(recipeName)}?category=ASSETS`,
-        { headers: { Accept: 'application/json' } },
+        { headers: { Accept: 'application/json' }, signal: getLoadDeadline() },
     );
     await assertOk(recipeResponse, `Answer recipe fetch for ${recipeName}`);
 
@@ -368,6 +373,7 @@ async function fetchAnswerIds(url: string, conversationId: string): Promise<stri
         const messagesResponse = await tokenizedFetch(`${url}/public`, {
             credentials: 'include',
             headers: { Accept: 'application/json' },
+            signal: getLoadDeadline(),
         });
         if (!messagesResponse.ok) {
             logger.warn(
@@ -442,7 +448,15 @@ function postJson(url: string, body: string): Promise<Response> {
             'x-requested-by': 'ThoughtSpot',
         },
         body,
+        signal: getLoadDeadline(),
     });
+}
+
+/** Aborts a request, and the read of its body, after {@link LOAD_TIMEOUT_MS} */
+function getLoadDeadline(): AbortSignal {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(), LOAD_TIMEOUT_MS);
+    return deadline.signal;
 }
 
 /**

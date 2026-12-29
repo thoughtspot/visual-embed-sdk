@@ -216,17 +216,34 @@ const SDK_ONLY_PARAMS: string[] = [
 ];
 
 /**
- * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) from a frame's URL,
- * before and after the hash, so they do not reach the ThoughtSpot application.
+ * Params the answer page reads to choose what an edit is saved over. The MCP
+ * server never sends them, so a source URL that has them is not trusted.
+ */
+const EDIT_TARGET_PARAMS: string[] = [
+    'convId',
+    'messageId',
+    'artifactId',
+    'artifactVersion',
+    'tsmcpRebuiltConvId',
+];
+
+/**
+ * Removes the SDK-only markers ({@link SDK_ONLY_PARAMS}) and the
+ * {@link EDIT_TARGET_PARAMS} from a frame's URL, before and after the hash, so
+ * they do not reach the ThoughtSpot application.
  * The other hash params keep their exact encoding.
  */
 export function stripSdkOnlyParams(url: URL): void {
-    SDK_ONLY_PARAMS.forEach((key) => url.searchParams.delete(key));
+    const removed = [...SDK_ONLY_PARAMS, ...EDIT_TARGET_PARAMS];
+    removed.forEach((key) => url.searchParams.delete(key));
     const [route, query] = url.hash.split('?');
-    if (query) {
-        const kept = query.split('&')
-            .filter((pair) => !SDK_ONLY_PARAMS.includes(pair.split('=')[0]));
-        url.hash = kept.length ? `${route}?${kept.join('&')}` : route;
+    if (query !== undefined) {
+        // Parsed, because the page also decodes names such as `%63onvId`
+        const kept = query.split('&').filter((pair) => {
+            const param = new URLSearchParams(pair);
+            return !removed.some((key) => param.has(key));
+        });
+        url.hash = kept.some(Boolean) ? `${route}?${kept.join('&')}` : route;
     }
 }
 

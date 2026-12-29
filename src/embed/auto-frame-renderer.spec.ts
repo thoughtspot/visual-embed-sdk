@@ -1672,7 +1672,7 @@ describe('startAutoMCPFrameRenderer', () => {
                     ok: true,
                     status: 200,
                     // A conversation in which the answer was not edited
-                    json: async () => ({ nodes: {} }),
+                    json: async () => ({ nodes: { messages: [{ id: 'msg-1', versions: [{}] }] } }),
                 } as any);
         });
 
@@ -1787,6 +1787,37 @@ describe('startAutoMCPFrameRenderer', () => {
 
             expect(editSupported()).toBeNull();
             expect(editInFrame()).toBeNull();
+        });
+
+        test('points the frame at the saved session after an edit made inside it', async () => {
+            await renderAnswer({});
+            const before = chart().embed.iFrame.src;
+            postMessageToParent(chart().embed.iFrame.contentWindow, {
+                type: EmbedEvent.MCPAnswerEditSaved,
+                data: { convId: 'conv-1', messageId: 'msg-1', sessionId: 's2', genNo: 5 },
+            });
+            await tick();
+
+            const { src } = chart().embed.iFrame;
+            const params = new URLSearchParams(src.split('#')[1].split('?')[1]);
+            expect(params.get('sessionId')).toBe('s2');
+            expect(params.get('genNo')).toBe('5');
+            expect(params.has('acSessionId')).toBe(false);
+            expect(params.get('tsmcpMessageId')).toBe('msg-1');
+            // Only the hash may change, or the frame would load again
+            expect(src.split('#')[0]).toBe(before.split('#')[0]);
+        });
+
+        test('keeps the frame as it is when an in-frame save has no ids', async () => {
+            await renderAnswer({});
+            const before = chart().embed.iFrame.src;
+            postMessageToParent(chart().embed.iFrame.contentWindow, {
+                type: EmbedEvent.MCPAnswerEditSaved,
+                data: {},
+            });
+            await tick();
+
+            expect(chart().embed.iFrame.src).toBe(before);
         });
 
         test('keeps the edit options out of the frame URL', async () => {

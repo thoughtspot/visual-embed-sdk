@@ -309,6 +309,13 @@ class AutoFrameRenderer extends TsEmbed {
         super(container, viewConfig);
         if (editSession?.editor) {
             this.on(EmbedEvent.Edit, (payload) => this.handleEditEvent(payload), { start: false }, true);
+        } else {
+            this.on(
+                EmbedEvent.MCPAnswerEditSaved,
+                (payload) => this.handleInFrameSave(payload),
+                { start: false },
+                true,
+            );
         }
     }
 
@@ -328,6 +335,20 @@ class AutoFrameRenderer extends TsEmbed {
         }
         session.editor.open(this, this.iFrame, ids);
     }
+
+    /**
+     * Keeps the frame's URL on the answer after an edit made inside the frame,
+     * so that reloading the frame does not bring back the one before the edit.
+     */
+    private handleInFrameSave(payload: any): void {
+        const saved = readEditIds(payload?.data ?? payload);
+        if (saved) {
+            this.showAnswerSession(saved);
+        } else {
+            logger.warn('[AutoFrameRenderer] The saved edit came without its ids; reloading the frame may show the answer before the edit.');
+        }
+    }
+
     /**
      * Points the answer frame at another session of its answer. Only the
      * hash changes, so the app inside reloads the answer without reloading
@@ -434,8 +455,8 @@ class AutoFrameRenderer extends TsEmbed {
             mergedQueryParams[Param.HideActions] = mergedHideActions;
         }
         // The app needs the answer's ids to save an edit. A replayed answer has
-        // none on its source URL. ThoughtSpot releases before 27.3 read them
-        // only before the hash, later ones only after it.
+        // none on its source URL. Older ThoughtSpot releases read them only
+        // before the hash, newer ones only after it.
         const convId = resolved?.convId ?? readMcpParam(sourceURL, Param.TsmcpConvId);
         const messageId = resolved?.messageId ?? readMcpParam(sourceURL, Param.TsmcpMessageId);
         const answerIds: Record<string, string> = {
