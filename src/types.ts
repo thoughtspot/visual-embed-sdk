@@ -8289,8 +8289,9 @@ export enum Param {
      * When the answer was produced, in milliseconds since the Unix epoch
      * (UTC). An answer's session expires 8 hours after it is produced, so once
      * an answer is 7 hours old the renderer regenerates it instead of
-     * rendering the session in its URL. Stripped before the URL reaches the
-     * ThoughtSpot application.
+     * rendering the session in its URL. Reaches the ThoughtSpot application
+     * only when the renderer did not check the answer for edits itself, so that
+     * a release that supports it does.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.1.0.cl
      */
     TsmcpCreatedAt = 'tsmcpCreatedAt',

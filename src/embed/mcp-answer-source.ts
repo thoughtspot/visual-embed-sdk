@@ -153,6 +153,12 @@ function answerIndexFromParam(raw: string | null): number {
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
+/** {@link Param.TsmcpCreatedAt} of an answer URL, if it is a valid time */
+export function readCreatedAt(url: URL): string | undefined {
+    const createdAt = readMcpParam(url, Param.TsmcpCreatedAt);
+    return /^[1-9]\d*$/.test(createdAt ?? '') ? createdAt : undefined;
+}
+
 /**
  * Whether an answer is old enough to regenerate, from
  * {@link Param.TsmcpCreatedAt}. A missing or malformed time counts as not old,
@@ -201,8 +207,9 @@ export function toAnswerSessionParams(fields: AnswerSessionFields): AnswerSessio
 
 /**
  * The `tsmcp*` markers meant for the SDK alone. {@link Param.TsmcpCreatedAt}
- * is among them: the answer page does not need it, and once an answer is
- * regenerated it no longer describes the session in the hash.
+ * is among them: once an answer is regenerated it no longer describes the
+ * session in the hash. The renderer adds it back when the answer page is to
+ * check the answer for edits.
  *
  * {@link Param.TsmcpConvId} and {@link Param.TsmcpMessageId} are not: the
  * answer page reads them, so they pass through. A new `tsmcp*` param reaches

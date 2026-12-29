@@ -1463,6 +1463,11 @@ describe('startAutoMCPFrameRenderer', () => {
                 expect(query.has(Param.Tsmcp)).toBe(false);
             }
 
+            /** Set only when the answer page is to check the answer for edits */
+            const pageCreatedAt = (src: string) => new URLSearchParams(
+                src.split('#')[1].split('?')[1],
+            ).get(Param.TsmcpCreatedAt);
+
             beforeEach(() => {
                 jest.spyOn(Date, 'now').mockReturnValue(NOW);
             });
@@ -1543,9 +1548,32 @@ describe('startAutoMCPFrameRenderer', () => {
 
                 if (isShown) {
                     expect(renderedSrc).toContain('sessionId=old-s');
+                    // Has the answer page check it, which runs in the frame's org
+                    expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - HOUR_MS));
                 } else {
                     expectUnresolvedNotice(renderedSrc);
                 }
+            });
+
+            test('leaves the edit check of a recent agent answer to the answer page', async () => {
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(HOUR_MS, { messageId: '' }),
+                );
+
+                expect(fetchMock).not.toHaveBeenCalled();
+                expect(renderedSrc).toContain('sessionId=old-s');
+                expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - HOUR_MS));
+            });
+
+            test.each([
+                ['was not edited', HOUR_MS],
+                ['was regenerated', 8 * HOUR_MS],
+            ])('does not have the answer page check an answer that %s', async (_label, ageMs) => {
+                mockEditableConversation(1);
+                const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(ageMs));
+
+                expect(pageCreatedAt(renderedSrc)).toBeNull();
             });
 
             test('shows the notice for an expired answer when the load fails', async () => {
@@ -1806,6 +1834,20 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(params.get('tsmcpMessageId')).toBe('msg-1');
             // Only the hash may change, or the frame would load again
             expect(src.split('#')[0]).toBe(before.split('#')[0]);
+        });
+
+        test('has the answer page check nothing once an edit is saved', async () => {
+            await renderAnswer({});
+            const { iFrame } = chart().embed;
+            iFrame.src += `&${Param.TsmcpCreatedAt}=1000`;
+            postMessageToParent(iFrame.contentWindow, {
+                type: EmbedEvent.MCPAnswerEditSaved,
+                data: { convId: 'conv-1', messageId: 'msg-1', sessionId: 's2', genNo: 5 },
+            });
+            await tick();
+
+            expect(iFrame.src).toContain('sessionId=s2');
+            expect(iFrame.src).not.toContain(Param.TsmcpCreatedAt);
         });
 
         test('keeps the frame as it is when an in-frame save has no ids', async () => {

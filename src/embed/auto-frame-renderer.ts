@@ -15,6 +15,7 @@ import {
     AnswerSessionParams,
     buildAnswerHash,
     parseAnswerSource,
+    readCreatedAt,
     readMcpParam,
     stripSdkOnlyParams,
 } from "./mcp-answer-source";
@@ -367,6 +368,8 @@ class AutoFrameRenderer extends TsEmbed {
         const kept = new URLSearchParams(query || '');
         kept.delete('acSessionId');
         kept.delete('acGenNo');
+        // The answer shown now needs no check for edits by the answer page.
+        kept.delete(Param.TsmcpCreatedAt);
         this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
     /**
@@ -423,9 +426,11 @@ class AutoFrameRenderer extends TsEmbed {
      * @param sourceSrc - The original iframe's `src` URL string.
      * @param resolved - Session params resolved for a replayed or regenerated
      *   answer, written into the hash route.
+     * @param createdAt - When the answer was made. Set only to have the answer
+     *   page check the answer for edits; the page does nothing without it.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
-    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer) {
+    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer, createdAt?: string) {
         const sourceURL = new URL(sourceSrc);
         stripSdkOnlyParams(sourceURL);
         const queryParams = this.getUrlQueryParamsObject();
@@ -472,7 +477,11 @@ class AutoFrameRenderer extends TsEmbed {
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
         const hash = resolved || convId
-            ? buildAnswerHash(sourceURL.hash, { ...answerIds, ...resolved?.params })
+            ? buildAnswerHash(sourceURL.hash, {
+                ...answerIds,
+                ...(createdAt && { [Param.TsmcpCreatedAt]: createdAt }),
+                ...resolved?.params,
+            })
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;
@@ -530,6 +539,7 @@ class AutoFrameRenderer extends TsEmbed {
             return;
         }
         let resolved: ResolvedAnswer | undefined;
+        let isChecked = source.kind !== 'direct';
         if (source.kind !== 'direct') {
             try {
                 resolved = await resolveAnswerSession(this.thoughtSpotHost, source);
@@ -543,11 +553,15 @@ class AutoFrameRenderer extends TsEmbed {
                     this.showUnresolvedAnswerNotice(reason);
                     return;
                 }
+                isChecked = false;
                 logger.warn(`[AutoFrameRenderer] Showing the answer without checking for edits: ${reason}`);
             }
         }
 
-        await this.renderIFrame(this.getMCPIframeSrc(iframe.src, resolved));
+        // An answer not checked here for edits is left to the answer page. A
+        // ThoughtSpot release that cannot check it ignores the param.
+        const createdAt = isChecked ? undefined : readCreatedAt(new URL(iframe.src));
+        await this.renderIFrame(this.getMCPIframeSrc(iframe.src, resolved, createdAt));
 
         // Mark only answers re-run for an old chat: their numbers were computed
         // now, not when the conversation happened. A recent answer has its own
