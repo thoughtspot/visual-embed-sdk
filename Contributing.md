@@ -143,9 +143,9 @@ released, before it regenerates the typedoc JSON the docs site is built from, an
 of the `chore: release` PR. A version that is already filled in is never overwritten.
 
 SDK minor and ThoughtSpot Cloud minor advance in lockstep — SDK `1.N.x` ships with
-`26.(N-43).0.cl` — so the release step also warns if the Cloud version you wrote doesn't match the
-SDK version being cut. It's a warning, not a failure: back-dating to an earlier release is
-sometimes correct.
+`26.(N-43).0.cl` up to 1.55 (26.12.0.cl), then 1.56 ships with 27.1.0.cl, and so on — so the
+release step also warns if the Cloud version you wrote doesn't match the SDK version being cut.
+It's a warning, not a failure: back-dating to an earlier release is sometimes correct.
 
 Locally: `npm run lint-versions` runs the PR check, `npm run resolve-versions` does the release
 rewrite (add `--dry-run` to preview), and `npm run check-versions` fails if any placeholder is left.

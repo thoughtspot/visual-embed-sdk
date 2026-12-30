@@ -149,6 +149,9 @@ describe('expectedCloudVersion', () => {
         ['1.48.0', '26.5.0.cl'],
         ['1.52.0', '26.9.0.cl'],
         ['1.53.0', '26.10.0.cl'],
+        ['1.55.0', '26.12.0.cl'],
+        ['1.56.0', '27.1.0.cl'],
+        ['1.67.0', '27.12.0.cl'],
     ])('maps SDK %s to Cloud %s', (sdk, cloud) => {
         expect(expectedCloudVersion(sdk)).toBe(cloud);
     });

@@ -1,0 +1,55 @@
+name: list-new-actions
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "ThoughtSpot Cloud release, for example 26.12"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  list-new-actions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # @version tags get corrected after a release, so always read main.
+          ref: main
+          # SDK release tags are needed to spot new actions with no version.
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v3
+        with:
+          node-version: '20.19.4'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: List new actions
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          node scripts/list-new-actions.js --release "$RELEASE" > new-actions.md
+          node scripts/list-new-actions.js --release "$RELEASE" --format asciidoc > new-actions.adoc
+          node scripts/list-new-actions.js --release "$RELEASE" --format json > new-actions.json
+          {
+            cat new-actions.md
+            printf '\n### AsciiDoc for the docs repo\n\n```asciidoc\n'
+            cat new-actions.adoc
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the list
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-actions
+          path: |
+            new-actions.md
+            new-actions.adoc
+            new-actions.json

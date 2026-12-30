@@ -240,6 +240,26 @@ Goto `http://localhost:2343/local` to check the output.
 
 Look at `local/index.html` and `local/index.ts` for some starter code.
 
+### List the new actions in a release
+
+Lists the `Action` members that are new in a ThoughtSpot Cloud release, for the "What's new" docs page.
+
+*On GitHub (no setup):* open **Actions** > **list-new-actions** > **Run workflow**, enter the release (for example,
+`26.12`), and open the finished run. The run summary has the table, and an AsciiDoc version to paste into the docs repo.
+Both are attached as files too, with a JSON version. You need write access to this repo to run it.
+
+*Locally:*
+
+```
+$ npm run --silent list-new-actions -- --release 26.12
+$ npm run --silent list-new-actions -- --release 26.12 --format asciidoc   # or json
+```
+
+An action is listed in the first release that has both the SDK version and the ThoughtSpot version in its `@version` tag.
+**Check before publishing** lists actions with a missing version or description. Fix those in `src/types.ts`, then run it
+again. Embed types are not recorded in the SDK, so fill in that column by hand. The list for an unreleased version can
+still change.
+
 <br/>
 <br/>
 
