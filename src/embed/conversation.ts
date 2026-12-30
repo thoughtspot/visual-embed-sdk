@@ -97,7 +97,7 @@ export interface SpotterSidebarViewConfig {
      * The cluster must also have Agent Skills enabled; this flag only decides
      * whether an embed host exposes them.
      * @default false
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     enableSkills?: boolean;
     /**
@@ -359,7 +359,7 @@ export interface StarterPromptsConfig {
     liveboard?: StarterPromptQuestion[];
     /**
      * Starter prompts for the Spotter chat panel in an App. Up to 4 are shown.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     dataApp?: StarterPromptQuestion[];
 }

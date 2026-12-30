@@ -376,7 +376,7 @@ export interface CustomisationsInterface {
      *   },
      * });
      * ```
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
      */
     componentOverrides?: ComponentOverridesConfig;
 }
@@ -384,7 +384,7 @@ export interface CustomisationsInterface {
 /**
  * Where to load your component bundle from, and how to check it.
  * Used by {@link CustomisationsInterface.componentOverrides}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
  */
 export interface ComponentOverridesConfig {
     /** HTTPS URL of your built component bundle. */
@@ -1929,7 +1929,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * A frame that already has a `srcdoc` attribute keeps it, so a host app
      * can also set its own placeholder per frame. When neither is set, the
      * renderer shows a small animated chart outline.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: *
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: *
      * @example
      * ```js
      * startAutoMCPFrameRenderer({
@@ -1971,7 +1971,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      * on answers that carry their conversation id, as answers from the
      * ThoughtSpot MCP server do. Hide Edit with
      * `hiddenActions: [Action.Edit]` to turn editing off again.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      * @example
      * ```js
      * const panel = document.getElementById('answer-editor');
@@ -1985,7 +1985,7 @@ export type AutoMCPFrameRendererViewConfig = Omit<
     answerEditContainer?: DOMSelector;
     /**
      * Called when the answer editor opens in {@link answerEditContainer}.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     onEditStart?: (detail: MCPAnswerEditDetail) => void;
     /**
@@ -1995,14 +1995,14 @@ export type AutoMCPFrameRendererViewConfig = Omit<
      *
      * Without {@link answerEditContainer}, it is called only when an edit is
      * saved.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     onEditEnd?: (detail: MCPAnswerEditEndDetail) => void;
 };
 
 /**
  * Identifies an answer being edited.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface AnswerEditIds {
     /** Conversation the answer belongs to. */
@@ -2023,7 +2023,7 @@ export interface AnswerEditIds {
 
 /**
  * Passed to {@link AutoMCPFrameRendererViewConfig.onEditStart}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface MCPAnswerEditDetail {
     /** The frame that shows the answer being edited. */
@@ -2038,7 +2038,7 @@ export interface MCPAnswerEditDetail {
 
 /**
  * Passed to {@link AutoMCPFrameRendererViewConfig.onEditEnd}.
- * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
  */
 export interface MCPAnswerEditEndDetail extends MCPAnswerEditDetail {
     /**
@@ -4966,7 +4966,7 @@ export enum EmbedEvent {
      * Payload: `{ convId?: string, messageId?: string,
      * status?: 'unchanged' | 'discarded' }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditClose = 'mcpAnswerEditClose',
     /**
@@ -4978,7 +4978,7 @@ export enum EmbedEvent {
      * Payload: `{ convId?: string, messageId?: string, sessionId?: string,
      * genNo?: number, acSessionId?: string, acGenNo?: number }`.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditSaved = 'mcpAnswerEditSaved',
 
@@ -8282,7 +8282,7 @@ export enum Param {
      * session has expired, so a host app can store an `iframe_url` and render
      * it again later without changes. Passed through to the ThoughtSpot
      * application, whose answer page reads it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpConvId = 'tsmcpConvId',
     /**
@@ -8290,7 +8290,7 @@ export enum Param {
      * rebuilt after its session expired. A ThoughtSpot release that cannot
      * save an edit to one does not know this param, and keeps Edit hidden.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpRebuiltConvId = 'tsmcpRebuiltConvId',
     /**
@@ -8301,7 +8301,7 @@ export enum Param {
      * the renderer reads instead.
      * Passed through to the ThoughtSpot application, whose answer page reads
      * it.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpMessageId = 'tsmcpMessageId',
     /**
@@ -8311,7 +8311,7 @@ export enum Param {
      * rendering the session in its URL. Reaches the ThoughtSpot application
      * only when the renderer did not check the answer for edits itself, so that
      * a release that supports it does.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     TsmcpCreatedAt = 'tsmcpCreatedAt',
     IsMcpAnswerEmbed = 'isMcpAnswerEmbed',
@@ -8324,7 +8324,7 @@ export enum Param {
      * hidden by default, so a ThoughtSpot release that does not know this
      * param keeps it hidden.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditSupported = 'mcpAnswerEditSupported',
     /**
@@ -8334,7 +8334,7 @@ export enum Param {
      * actions, so a ThoughtSpot release that does not know this param keeps
      * it hidden.
      * @hidden
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 26.12.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 26.12.0.cl
      */
     MCPAnswerEditInFrame = 'mcpAnswerEditInFrame',
     EmbedApp = 'embedApp',
@@ -11256,7 +11256,7 @@ export enum Action {
      * view instead.
      *
      * A `visibleActions` list must include this action to show the view.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * hiddenActions: [Action.SpreadsheetView]
@@ -11677,7 +11677,7 @@ export enum EmbedErrorCodes {
      * load. The `message` indicates the specific failure reason, except that
      * a missing App and one that the user cannot access receive the same
      * message.
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      */
     DATA_APP_LOAD_FAILED = 'DATA_APP_LOAD_FAILED',
 

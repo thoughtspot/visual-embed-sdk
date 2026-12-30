@@ -218,7 +218,7 @@ export interface DataAppEmbedViewConfig {
      * too: without it the App shows no Spotter panel.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
@@ -242,7 +242,7 @@ export interface DataAppEmbedViewConfig {
      * shows no Spotter panel.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @default false
      * @example
      * ```js
@@ -262,7 +262,7 @@ export interface DataAppEmbedViewConfig {
      * An App built with one appearance, or set to one, keeps it.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
@@ -285,7 +285,7 @@ export interface DataAppEmbedViewConfig {
      * that domain to the CSP connect-src allowlist of the ThoughtSpot instance.
      *
      * Supported embed types: `DataAppEmbed`
-     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.2.0.cl
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.2.0.cl
      * @example
      * ```js
      * const embed = new DataAppEmbed('#tsEmbed', {
