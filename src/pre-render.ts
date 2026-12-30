@@ -155,6 +155,7 @@ export class PreRenderController {
         }
         this.wrapperEl = undefined;
         this.childEl = undefined;
+        this.containerEl = document.body;
         this.disconnectResizeObserver();
         return true;
     }
