@@ -58,6 +58,7 @@ describe('api-intercept', () => {
         `${thoughtSpotHost}/prism/?op=GetChartWithData`,
         `${thoughtSpotHost}/prism/?op=GetTableWithHeadlineData`,
         `${thoughtSpotHost}/prism/?op=GetTableWithData`,
+        `${thoughtSpotHost}/prism/?op=GetSpreadsheetTableData`,
       ]);
     });
 
@@ -85,7 +86,7 @@ describe('api-intercept', () => {
 
       expect(result.interceptUrls).toContain(`${thoughtSpotHost}/prism/?op=GetChartWithData`);
       expect(result.interceptUrls).toContain(`${thoughtSpotHost}/prism/?op=LoadContextBook`);
-      expect(result.interceptUrls.length).toBe(4);
+      expect(result.interceptUrls.length).toBe(5);
     });
 
     it('should handle custom URL strings', () => {
@@ -177,7 +178,7 @@ describe('api-intercept', () => {
 
       const result = apiIntercept.getInterceptInitData(viewConfig);
 
-      expect(result.interceptUrls.length).toBe(3); // 3 answer data URLs
+      expect(result.interceptUrls.length).toBe(4); // 4 answer data URLs
     });
   });
 
@@ -341,6 +342,37 @@ describe('api-intercept', () => {
       });
 
       expect(getUnsavedAnswerTml).toHaveBeenCalled();
+    });
+
+    it('should handle GetSpreadsheetTableData URL as answer data', async () => {
+      viewConfig.isOnBeforeGetVizDataInterceptEnabled = true;
+      const eventData = {
+        data: JSON.stringify({
+          input: '/prism/?op=GetSpreadsheetTableData',
+          init: {
+            body: JSON.stringify({
+              variables: { session: { sessionId: 'test' } }
+            })
+          }
+        })
+      };
+
+      await apiIntercept.handleInterceptEvent({
+        eventData,
+        executeEvent,
+        viewConfig,
+        getUnsavedAnswerTml
+      });
+
+      expect(getUnsavedAnswerTml).toHaveBeenCalledWith({ sessionId: 'test', vizId: undefined });
+      expect(executeEvent).toHaveBeenCalledWith(
+        EmbedEvent.OnBeforeGetVizDataIntercept,
+        expect.any(Object)
+      );
+      expect(executeEvent).toHaveBeenCalledWith(
+        EmbedEvent.ApiIntercept,
+        expect.objectContaining({ urlType: InterceptedApiType.AnswerData })
+      );
     });
 
     it('should handle invalid JSON in event data', async () => {

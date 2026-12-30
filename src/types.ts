@@ -11943,7 +11943,7 @@ export interface DefaultAppInitData {
 export enum InterceptedApiType {
     /**
      * The APIs that fetch the data backing an Answer, including its chart,
-     * table, and headline data.
+     * table, headline, and Spreadsheet data.
      */
     AnswerData = 'AnswerData',
     /**

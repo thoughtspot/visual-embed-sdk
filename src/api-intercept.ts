@@ -10,6 +10,8 @@ const DefaultInterceptUrlsMap: Record<Exclude<InterceptedApiType, InterceptedApi
         '/prism/?op=GetChartWithData',
         '/prism/?op=GetTableWithHeadlineData',
         '/prism/?op=GetTableWithData',
+        // The Spreadsheet view loads an Answer's rows with its own query.
+        '/prism/?op=GetSpreadsheetTableData',
     ] as string[],
     [InterceptedApiType.LiveboardData]: [
         '/prism/?op=LoadContextBook'
