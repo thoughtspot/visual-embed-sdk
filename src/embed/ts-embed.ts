@@ -1937,6 +1937,7 @@ export class TsEmbed {
             return this;
         }
         this.preRenderController.markPreRendering(showPreRenderByDefault);
+        this.dropStalePreRender();
 
         const isAlreadyRendered = this.preRenderController.connect();
         if (isAlreadyRendered && !replaceExistingPreRender) {
@@ -2010,6 +2011,7 @@ export class TsEmbed {
                 this.removeEmbedFromDom();
                 return;
             }
+            const { insertedDomEl } = this;
             Promise.race([
                 this.postDestroyEmbedAndWait(cleanupTimeout),
                 new Promise((resolve) => setTimeout(resolve, cleanupTimeout)),
@@ -2019,7 +2021,7 @@ export class TsEmbed {
                 })
                 .finally(() => {
                     try {
-                        this.removeEmbedFromDom();
+                        this.removeEmbedFromDom(insertedDomEl);
                     } catch (e) {
                         logger.log('Error removing DOM element on destroy', e);
                     }
@@ -2065,9 +2067,9 @@ export class TsEmbed {
         });
     }
 
-    private removeEmbedFromDom(): void {
+    private removeEmbedFromDom(insertedDomEl = this.insertedDomEl): void {
         this.preRenderController.destroy();
-        this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+        insertedDomEl?.parentNode?.removeChild(insertedDomEl);
     }
 
     // The SDK owns a pre-rendered iframe, so by default it keeps it alive
@@ -2077,6 +2079,9 @@ export class TsEmbed {
         const waitForCleanup = preRenderConfig.waitForCleanupOnDestroy ?? true;
         const cleanupTimeout = preRenderConfig.cleanupTimeout ?? getEmbedConfig().cleanupTimeout;
         this.hidePreRender();
+        // A show during the wait below replaces insertedDomEl with a new
+        // placeholder, which must survive.
+        const { insertedDomEl } = this;
         const removePreRender = this.preRenderController.release();
         try {
             if (waitForCleanup) {
@@ -2092,7 +2097,7 @@ export class TsEmbed {
         }
         try {
             removePreRender();
-            this.insertedDomEl?.parentNode?.removeChild(this.insertedDomEl);
+            insertedDomEl?.parentNode?.removeChild(insertedDomEl);
         } catch (e) {
             logger.log('Error removing DOM element on destroy', e);
         }
@@ -2114,6 +2119,7 @@ export class TsEmbed {
      * @version SDK: 1.55.2 | ThoughtSpot: *
      */
     public async resetPreRender(): Promise<TsEmbed> {
+        this.dropStalePreRender();
         if (!this.preRenderController.isConnected()) {
             logger.warn('resetPreRender needs a pre-rendered embed. Call preRender first.');
             return this;
@@ -2127,6 +2133,31 @@ export class TsEmbed {
 
     public getUnderlyingFrameElement(): HTMLIFrameElement {
         return this.iFrame;
+    }
+
+    private dropStalePreRender(): void {
+        if (this.preRenderController.dropStaleWrapper()) {
+            // Its iframe is gone too; render() would otherwise reuse it.
+            this.setIframeElement(undefined);
+        }
+    }
+
+    // Any instance can hide, destroy or reset a shared pre-render without
+    // telling the one showing it: only the owner of a shown one counts.
+    protected isFrameVisible(): boolean {
+        if (!this.preRenderController.isPreRendered) {
+            return true;
+        }
+        return this.preRenderController.isConnected()
+            && !!this.iFrame?.isConnected
+            && !this.preRenderController.isStale()
+            && this.preRenderController.isRevealed()
+            && this.getPreRenderObj<TsEmbed>() === this;
+    }
+
+    protected isPreRenderHidden(): boolean {
+        return this.preRenderController.isConnected()
+            && !this.preRenderController.isRevealed();
     }
 
     /**
@@ -2211,6 +2242,7 @@ export class TsEmbed {
             logger.error(ERROR_MESSAGE.PRERENDER_ID_MISSING);
             return this;
         }
+        this.dropStalePreRender();
         if (!this.preRenderController.isConnected()) {
             // this will call showPreRender down the line
             return this.preRender(true);

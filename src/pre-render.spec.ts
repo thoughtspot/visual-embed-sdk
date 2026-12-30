@@ -186,6 +186,18 @@ describe('PreRenderController', () => {
             );
         });
 
+        it('lets go of the container of a wrapper it drops as stale', () => {
+            addContainer('owner-container');
+            config = { id: 'unit', containerSelector: '#owner-container' };
+            const controller = createController();
+            mount(controller);
+            controller.wrapper.remove();
+            mount(createController());
+
+            expect(controller.dropStaleWrapper()).toBe(true);
+            expect(controller.container).toBe(document.body);
+        });
+
         it('keeps document.body when the wrapper has no owner', () => {
             mount(createController());
             const controller = createController();

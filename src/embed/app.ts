@@ -1100,6 +1100,7 @@ export class AppEmbed extends V1Embed {
                 trigger: (hostEvent, data) => {
                     this.trigger(hostEvent, data);
                 },
+                isFrameVisible: () => this.isFrameVisible(),
             });
         }
     }
@@ -1598,7 +1599,37 @@ export class AppEmbed extends V1Embed {
         this.fullHeightController?.destroy();
     }
 
+    /**
+     * Hides the pre-rendered app and stops sending it the visible region on
+     * every host scroll or resize until it is shown again.
+     */
+    public hidePreRender(): void {
+        super.hidePreRender();
+        if (this.isPreRenderHidden()) {
+            this.fullHeightController?.destroy();
+        }
+    }
+
+    public async showPreRender(): Promise<AppEmbed> {
+        await super.showPreRender();
+        this.postRender();
+        return this;
+    }
+
+    protected beforePrerenderVisible(): void {
+        super.beforePrerenderVisible();
+        const previous = this.getPreRenderObj<AppEmbed>();
+        if (previous && previous !== this) {
+            previous.fullHeightController?.destroy();
+        }
+    }
+
     private postRender() {
+        // showPreRender() calls this after an await, by which time the embed
+        // may have been destroyed, hidden or handed over.
+        if (!this.isFrameVisible()) {
+            return;
+        }
         this.fullHeightController?.onRender();
     }
 

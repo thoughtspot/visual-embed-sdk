@@ -137,6 +137,29 @@ export class PreRenderController {
         return Boolean(this.wrapper && this.child);
     }
 
+    // Another instance released or replaced the wrapper: reconnect to the
+    // live one rather than re-attach a dead one.
+    public isStale(): boolean {
+        const { wrapper } = this;
+        if (!wrapper) {
+            return false;
+        }
+        const wrapperId = this.getIds().wrapper;
+        const live = document.getElementById(wrapperId);
+        return wrapper.id !== wrapperId || (!!live && live !== wrapper);
+    }
+
+    public dropStaleWrapper(): boolean {
+        if (!this.isStale()) {
+            return false;
+        }
+        this.wrapperEl = undefined;
+        this.childEl = undefined;
+        this.containerEl = document.body;
+        this.disconnectResizeObserver();
+        return true;
+    }
+
     /**
      * Checks for an existing pre-rendered component and connects to it.
      *
@@ -310,6 +333,11 @@ export class PreRenderController {
             logger.debug('syncPreRenderStyle skipped: placeholder is detached');
             return;
         }
+        // A resize can reach an instance whose wrapper another one released;
+        // reconciling it would re-attach the dead iframe.
+        if (this.isStale()) {
+            return;
+        }
         // Self-heal if the resolved container was remounted/detached, so we
         // never measure a stale node (which would collapse the wrapper).
         this.reconcileContainer();
@@ -353,7 +381,7 @@ export class PreRenderController {
      * @returns Removes the released wrapper.
      */
     public release(): () => void {
-        const { wrapper, child } = this;
+        const { wrapper, child, containerEl } = this;
         wrapper?.removeAttribute('id');
         child?.removeAttribute('id');
         this.wrapperEl = undefined;
@@ -361,7 +389,7 @@ export class PreRenderController {
         this.disconnectResizeObserver();
         return () => {
             wrapper?.remove();
-            this.restoreContainerPosition();
+            this.restoreContainerPosition(containerEl);
         };
     }
 
@@ -532,14 +560,15 @@ export class PreRenderController {
      * skip the restore if another pre-render wrapper is still mounted inside the
      * same container — a shared container still needs the positioning context.
      */
-    private restoreContainerPosition(): void {
-        const container = this.containerEl;
+    private restoreContainerPosition(container = this.containerEl): void {
         if (!container || container === document.body) {
             return;
         }
-        // Drop our reference up front so a destroyed embed never pins a
-        // detached container in memory; restoration uses the local handle.
-        this.containerEl = document.body;
+        // Don't pin a detached container in memory, unless this instance has
+        // since shown a new wrapper in it.
+        if (this.containerEl === container && !this.wrapper?.isConnected) {
+            this.containerEl = document.body;
+        }
         const originalPosition = container.dataset[PRERENDER_CONTAINER_ORIGINAL_POSITION_KEY];
         if (originalPosition === undefined) {
             // We never overrode this container's position; nothing to restore.

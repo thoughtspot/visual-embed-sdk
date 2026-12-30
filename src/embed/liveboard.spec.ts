@@ -3323,6 +3323,64 @@ describe('Liveboard/viz embed tests', () => {
             expect(previousStop).toHaveBeenCalled();
             next.destroy();
         });
+
+        // Embeds left over from earlier tests also listen on window.
+        const countScrollMessages = async (embed: LiveboardEmbed): Promise<number> => {
+            const processSpy = jest.spyOn(processTriggerInstance, 'processTrigger')
+                .mockResolvedValue(undefined);
+            const triggerSpy = jest.spyOn(embed, 'trigger').mockResolvedValue(undefined);
+            window.dispatchEvent(new Event('scroll'));
+            const count = triggerSpy.mock.calls
+                .filter(([event]) => event === HostEvent.VisibleEmbedCoordinates).length;
+            triggerSpy.mockRestore();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            processSpy.mockRestore();
+            return count;
+        };
+
+        test('should keep sending scroll messages after resetPreRender on a shown pre-render', async () => {
+            mockMessageChannel();
+            const embed = new LiveboardEmbed(getRootEl(), {
+                preRenderConfig: { id: 'lazyLoadReset', waitForCleanupOnDestroy: false },
+                fullHeight: true,
+                lazyLoadingForFullHeight: true,
+            } as LiveboardViewConfig);
+            await embed.preRender();
+            await waitFor(() => !!getIFrameEl());
+            await embed.showPreRender();
+
+            await embed.resetPreRender();
+
+            expect(await countScrollMessages(embed)).toBe(1);
+            embed.destroy();
+        });
+
+        test('should leave the listeners alone on resetPreRender without a pre-render', async () => {
+            const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+            const embed = new LiveboardEmbed(getRootEl(), {
+                liveboardId: 'lb',
+                fullHeight: true,
+                lazyLoadingForFullHeight: true,
+            } as LiveboardViewConfig);
+            await embed.render();
+
+            await embed.resetPreRender();
+            embed.hidePreRender();
+
+            expect(await countScrollMessages(embed)).toBe(1);
+            warnSpy.mockRestore();
+            embed.destroy();
+        });
+
+        test('should not send scroll messages to a pre-render that was never shown', async () => {
+            const embed = await renderPreRender();
+
+            expect(await countScrollMessages(embed)).toBe(0);
+
+            await embed.showPreRender();
+            expect(await countScrollMessages(embed)).toBe(1);
+            embed.destroy();
+        });
     });
 
     describe('Host events for liveborad', () => {
