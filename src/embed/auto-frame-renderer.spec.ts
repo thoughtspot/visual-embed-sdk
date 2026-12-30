@@ -2122,7 +2122,21 @@ describe('startAutoMCPFrameRenderer', () => {
                     observer.disconnect();
                 });
 
-                test('still checks a recent answer, which the page does not do for every user', async () => {
+                test.each([
+                    ['a conversation answer', 'msg-1'],
+                    ['an agent answer', ''],
+                ])('checks %s that is recent, and leaves it to the page when the check fails', async (_label, messageId) => {
+                    onRelease('27.3.0.cl');
+                    fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'Server error' } as any);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS, { messageId }));
+
+                    expect(fetchMock).toHaveBeenCalled();
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).toBe('old-s');
+                    expect(params.get(Param.TsmcpCreatedAt)).toBe(String(NOW - HOUR_MS));
+                });
+
+                test('shows the edit of a recent answer without leaving it to the page', async () => {
                     onRelease('27.3.0.cl');
                     mockEditableConversation(2);
                     const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
