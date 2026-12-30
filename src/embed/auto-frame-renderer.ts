@@ -2,6 +2,7 @@ import {
     Action,
     AnswerEditIds,
     AutoMCPFrameRendererViewConfig,
+    EmbedErrorCodes,
     EmbedEvent,
     Param,
 } from "../types";
@@ -65,9 +66,6 @@ const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><style>'
     + '<rect x="20" y="12" width="16" height="44" rx="3"/>'
     + '<rect x="40" y="20" width="16" height="36" rx="3"/>'
     + '<rect x="60" width="16" height="56" rx="3"/></svg></body>';
-
-/** The code of the Error event the answer page sends when it cannot load an answer. */
-const ANSWER_LOAD_FAILED_CODE = 'MCP_ANSWER_LOAD_FAILED';
 
 // Hiding either of these hides the Edit button on an answer
 const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
@@ -304,7 +302,7 @@ class AutoFrameRenderer extends TsEmbed {
      * failed answer looks the same whether the page or the SDK loads it.
      */
     private handleAppError(payload: any): void {
-        if ((payload?.data ?? payload)?.code !== ANSWER_LOAD_FAILED_CODE || !this.iFrame?.isConnected) {
+        if ((payload?.data ?? payload)?.code !== EmbedErrorCodes.MCP_ANSWER_LOAD_FAILED || !this.iFrame?.isConnected) {
             return;
         }
         this.frameToReplace = this.iFrame;

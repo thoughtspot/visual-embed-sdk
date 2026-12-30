@@ -11681,6 +11681,14 @@ export enum EmbedErrorCodes {
      */
     DATA_APP_LOAD_FAILED = 'DATA_APP_LOAD_FAILED',
 
+    /**
+     * An MCP answer could not be loaded.
+     * {@link startAutoMCPFrameRenderer} handles this error itself: it replaces the
+     * frame with {@link AutoMCPFrameRendererViewConfig.unresolvedAnswerNoticeText}.
+     * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    MCP_ANSWER_LOAD_FAILED = 'MCP_ANSWER_LOAD_FAILED',
+
     /** Conflicting action configuration detected */
     CONFLICTING_ACTIONS_CONFIG = 'CONFLICTING_ACTIONS_CONFIG',
 
