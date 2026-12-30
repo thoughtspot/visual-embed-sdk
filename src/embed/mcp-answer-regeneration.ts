@@ -194,9 +194,9 @@ async function isSignedIn(): Promise<boolean> {
 
 /**
  * Whether the answer page resolves this answer. Not a recent one: that is
- * checked for edits here first, and left to the page when the check fails.
- * Not a stored chat: that names an answer by its position, which the page
- * cannot read.
+ * checked for edits here first, and left to the page only when it can be
+ * neither checked nor loaded. Not a stored chat: that names an answer by its
+ * position, which the page cannot read.
  */
 function isLeftToAnswerPage(source: ResolvableAnswerSource): boolean {
     return source.kind !== 'replay'

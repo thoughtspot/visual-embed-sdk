@@ -2125,7 +2125,7 @@ describe('startAutoMCPFrameRenderer', () => {
                 test.each([
                     ['a conversation answer', 'msg-1'],
                     ['an agent answer', ''],
-                ])('checks %s that is recent, and leaves it to the page when the check fails', async (_label, messageId) => {
+                ])('checks %s that is recent, and leaves it to the page when its requests fail', async (_label, messageId) => {
                     onRelease('27.3.0.cl');
                     fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'Server error' } as any);
                     const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS, { messageId }));
