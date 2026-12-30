@@ -479,11 +479,12 @@ describe('api-intercept', () => {
       );
     });
 
-    it('should handle event data with missing init', async () => {
+    it.each([
+      ['without init', {}],
+      ['with a null init', { init: null }],
+    ])('should ask the host about a request made %s', async (_label, request) => {
       const eventData = {
-        data: JSON.stringify({
-          input: '/prism/?op=GetChartWithData'
-        })
+        data: JSON.stringify({ input: '/prism/download/answer/csv', ...request })
       };
 
       await apiIntercept.handleInterceptEvent({
@@ -493,15 +494,17 @@ describe('api-intercept', () => {
         getUnsavedAnswerTml
       });
 
-      // When init is missing, accessing init.body throws an error
-      expect(executeEvent).toHaveBeenCalledWith(EmbedEvent.Error,
-        expect.objectContaining({
-          errorType: ErrorDetailsTypes.API,
-          message: ERROR_MESSAGE.ERROR_PARSING_API_INTERCEPT_BODY,
-          code: EmbedErrorCodes.PARSING_API_INTERCEPT_BODY_ERROR,
-          error: ERROR_MESSAGE.ERROR_PARSING_API_INTERCEPT_BODY,
-        })
-      );
+      // The app holds the request until the host replies.
+      expect(executeEvent.mock.calls).toEqual([
+        [
+          EmbedEvent.ApiIntercept,
+          {
+            input: '/prism/download/answer/csv',
+            init: {},
+            urlType: InterceptedApiType.ALL
+          }
+        ]
+      ]);
     });
 
     it('should handle event data with missing body', async () => {

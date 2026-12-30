@@ -86,7 +86,9 @@ const parseInterceptData = (eventDataString: any) => {
             return [null, error];
         }
 
-        const { input, init } = parsedData;
+        const { input } = parsedData;
+        // fetch(url) has no init, but the host must still be asked.
+        const init = parsedData.init ?? {};
 
         const [parsedBody, bodyParseError] = parseJson(init.body);
         if (!bodyParseError) {
