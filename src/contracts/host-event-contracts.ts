@@ -28,6 +28,7 @@ import type {
     UIPassthroughRequest,
     UIPassthroughResponse,
 } from './ui-passthrough-contracts';
+import type { HeadlessVizColumn } from './embed-event-payloads';
 
 /**
  * Request for host events that MAY target a specific visualization.
@@ -430,6 +431,97 @@ export interface UpdateDataAppNameRequest {
 }
 
 /**
+ * A point a Chart SDK chart reports, one value per column.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessChartPoint {
+    tuple: Array<{ columnId: string; value: unknown }>;
+}
+
+/**
+ * Request payload for {@link HostEvent.SetVizesOnHostScreen}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface SetVizesOnHostScreenRequest {
+    /** IDs of the visualizations the host page is showing. */
+    vizIds: string[];
+}
+
+/**
+ * A column a headless visualization can be drilled into.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessDrillColumn {
+    id: string;
+    name: string;
+}
+
+/**
+ * Response payload for {@link HostEvent.GetHeadlessDrillColumns}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessDrillColumnsResponse {
+    vizId: string;
+    columns: HeadlessDrillColumn[];
+}
+
+/**
+ * Request payload for {@link HostEvent.HeadlessDrilldown}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessDrilldownRequest extends RequiredVizRequest {
+    /** The point clicked. */
+    clickedPoint?: HeadlessChartPoint;
+    /** Other selected points. */
+    selectedPoints?: HeadlessChartPoint[];
+    /** ID of the column to drill into. */
+    columnGuid: string;
+    /** Let ThoughtSpot pick the column instead of `columnGuid`. */
+    autoDrillDown?: boolean;
+}
+
+/**
+ * Request payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessUnderlyingDataRequest extends RequiredVizRequest {
+    /** The point clicked. */
+    clickedPoint?: HeadlessChartPoint;
+    /** Other selected points. */
+    selectedPoints?: HeadlessChartPoint[];
+}
+
+/**
+ * Response payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessUnderlyingDataResponse {
+    vizId: string;
+    columns: HeadlessVizColumn[];
+    /** Chart SDK `QueryData[]`. */
+    queryData: unknown[];
+}
+
+/**
+ * One drill-down of a headless visualization: the column drilled into and
+ * the value it was drilled on.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessDrillStep {
+    columnName: string;
+    value: string | number | boolean | null;
+}
+
+/**
+ * Request payload for {@link HostEvent.SetHeadlessDrills}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface SetHeadlessDrillsRequest extends RequiredVizRequest {
+    /** The drill-downs in order. Empty undoes every drill-down. */
+    path: HeadlessDrillStep[];
+}
+
+/**
  * Typed request payloads for host events that do not go through the UI
  * passthrough pipeline (`HostEvent` member → request type; `void` = no payload).
  *
@@ -537,6 +629,14 @@ export interface HostEventRequestMap {
     [HostEvent.CloseSpotterVizPanel]: void;
     [HostEvent.SpotterViewExplanation]: RequiredVizRequest;
 
+    // ==================== HEADLESS LIVEBOARD ====================
+    [HostEvent.SetVizesOnHostScreen]: SetVizesOnHostScreenRequest;
+    [HostEvent.GetHeadlessDrillColumns]: RequiredVizRequest;
+    [HostEvent.HeadlessDrilldown]: HeadlessDrilldownRequest;
+    [HostEvent.GetHeadlessUnderlyingData]: HeadlessUnderlyingDataRequest;
+    [HostEvent.ReloadHeadlessViz]: RequiredVizRequest;
+    [HostEvent.SetHeadlessDrills]: SetHeadlessDrillsRequest;
+
     // ==================== APPEARANCE ====================
     [HostEvent.UpdateTheme]: UpdateThemeRequest;
 
@@ -572,6 +672,8 @@ export type HostEventRequest<HostEventT extends HostEvent> =
  */
 export interface HostEventResponseMap {
     [HostEvent.CreateShareableLink]: CreateShareableLinkResponse;
+    [HostEvent.GetHeadlessDrillColumns]: GetHeadlessDrillColumnsResponse;
+    [HostEvent.GetHeadlessUnderlyingData]: GetHeadlessUnderlyingDataResponse;
 }
 
 /**

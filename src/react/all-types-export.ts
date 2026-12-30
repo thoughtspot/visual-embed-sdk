@@ -15,7 +15,18 @@ export {
     useSpotterAgent,
     useEmbedRef,
     useInit,
+    useHeadlessLiveboard,
+    HeadlessLiveboardProvider,
+    HeadlessViz,
 } from './index';
+
+export type {
+    Chart,
+    Menu,
+    HeadlessLiveboardHookConfig,
+    HeadlessLiveboardProviderProps,
+    HeadlessVizProps,
+} from './headless';
 
 export {
     init,
@@ -26,6 +37,7 @@ export {
     getSessionInfo,
     uploadMixpanelEvent,
     PinboardEmbed,
+    HeadlessLiveboardEmbed,
     AuthFailureType,
     AuthStatus,
     AuthEvent,
@@ -46,6 +58,21 @@ export {
     SearchBarViewConfig,
     LiveboardViewConfig,
     DataAppEmbedViewConfig,
+    HeadlessLiveboardConfig,
+    HeadlessState,
+    VizHandle,
+    VizError,
+    RenderVizOptions,
+    SelectedPoint,
+    VizPointEvent,
+    MenuActions,
+    DrillColumn,
+    VizStatus,
+    ChartData,
+    Column,
+    Value,
+    Row,
+    UnderlyingData,
     LiveboardOverride,
     LiveboardDataSourceOverride,
     LiveboardFilterQuery,

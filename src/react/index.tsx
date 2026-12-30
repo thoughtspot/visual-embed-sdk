@@ -19,6 +19,7 @@ import { EmbedProps, getViewPropsAndListeners } from './util';
 import { SpotterEmbed as _SpotterEmbed, SpotterEmbedViewConfig, ConversationEmbed as _ConversationEmbed, ConversationViewConfig } from '../embed/conversation';
 import { init } from '../embed/base';
 import { ERROR_MESSAGE } from '../errors';
+import { HeadlessViz } from './headless';
 
 const componentFactory = <T extends typeof TsEmbed, U extends EmbedProps, V extends AllEmbedViewConfig>(
     EmbedConstructor: T,
@@ -502,7 +503,8 @@ type EmbedComponent = typeof SearchEmbed
     | typeof ConversationMessage
     | typeof SpotterMessage
     | typeof SpotterEmbed
-    | typeof ConversationEmbed;
+    | typeof ConversationEmbed
+    | typeof HeadlessViz;
 
 /**
  * Get a reference to the embed component to trigger events on the component.
@@ -612,6 +614,19 @@ export function useSpotterAgent(config: SpotterAgentEmbedViewConfig) {
         sendMessage,
     };
 }
+
+export {
+    useHeadlessLiveboard,
+    HeadlessLiveboardProvider,
+    HeadlessViz,
+} from './headless';
+export type {
+    Chart,
+    Menu,
+    HeadlessLiveboardHookConfig,
+    HeadlessLiveboardProviderProps,
+    HeadlessVizProps,
+} from './headless';
 
 export {
     LiveboardViewConfig,
