@@ -11682,7 +11682,7 @@ export enum EmbedErrorCodes {
     DATA_APP_LOAD_FAILED = 'DATA_APP_LOAD_FAILED',
 
     /**
-     * An answer of the ThoughtSpot MCP server could not be loaded.
+     * An answer in a conversation could not be loaded.
      * {@link startAutoMCPFrameRenderer} handles this error itself: it replaces the
      * frame with {@link AutoMCPFrameRendererViewConfig.unresolvedAnswerNoticeText}.
      * @version SDK: %NEXT_SDK_VERSION% | ThoughtSpot Cloud: 27.3.0.cl
