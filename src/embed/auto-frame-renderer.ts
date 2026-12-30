@@ -1,46 +1,76 @@
-import { Action, AutoMCPFrameRendererViewConfig, Param } from "../types";
+import {
+    Action,
+    AnswerEditIds,
+    AutoMCPFrameRendererViewConfig,
+    EmbedEvent,
+    Param,
+} from "../types";
 import { TsEmbed } from "./ts-embed";
 import { getQueryParamString } from "../utils";
-import { tokenizedFetch } from "../tokenizedFetch";
 import { logger } from "../utils/logger";
-
-/**
- * Route the ThoughtSpot application uses to render a single conversational
- * answer. Used when a replayed frame carries no route of its own.
- */
-const CONV_ASSIST_ANSWER_ROUTE = '/embed/conv-assist-answer';
-
-/**
- * Base path of the conversation service, proxied by the cluster's nginx as
- * the `convex` upstream. These are the same handlers the public
- * `/api/rest/2.0/ai/agent/conversations/...` endpoints proxy to, so the
- * response shapes are identical, but calling them directly skips the prism
- * hop and its error re-wrapping.
- */
-const CONVERSATION_SERVICE_PATH = '/conversation/v2';
+import {
+    AnswerEditor,
+    EditSession,
+    readEditIds,
+    renderedFrames,
+    reportEditEnd,
+    toEditedSessionParams,
+} from "./mcp-answer-editor";
+import {
+    ANSWER_ARTIFACT_PARAMS,
+    AnswerArtifactRef,
+    buildAnswerHash,
+    getHashParams,
+    parseAnswerSource,
+    parseHideActions,
+    readArtifactRef,
+    readMcpParam,
+    stripParams,
+    stripSdkOnlyParams,
+    toArtifactParams,
+    unionHideActions,
+} from "./mcp-answer-source";
+import { resolveAnswer, ResolvedAnswer } from "./mcp-answer-regeneration";
 
 const DEFAULT_STALE_ANSWER_NOTICE =
     'This data may have changed since the last time you had a chat.';
 
 /**
- * Shown in place of a stored-chat frame whose answer cannot be resolved. Such
- * a frame carries no session params of its own, so its source URL is a bare
- * app URL: rendering it would load the ThoughtSpot homepage outside embed mode.
+ * Shown in place of a frame whose answer cannot be regenerated. Its own
+ * session params are either absent (a replayed stored-chat frame, whose source
+ * URL is a bare app URL that would load the ThoughtSpot homepage outside embed
+ * mode) or expired.
  */
 const UNRESOLVED_ANSWER_NOTICE = 'This answer could not be loaded.';
 
 /**
- * Hash parameters that locate a specific answer generation. These expire with
- * the answer object (roughly 8 hours), which is why a host app replaying a
- * stored conversation must not persist them - it stores the conversation
- * identifier instead and lets the renderer resolve these afresh.
+ * Shown in each frame until the embed replaces it, unless the frame has its
+ * own `srcdoc`. Without it, the browser loads the frame's bare `src` with no
+ * authentication, which shows a login page or an error until the swap.
+ *
+ * Bars instead of text, so there is nothing to translate. The gray reads on
+ * light and dark pages. Where the host's CSP blocks inline styles, the bars
+ * still show, but in the corner and without the animation.
  */
-interface AnswerSessionParams {
-    sessionId: string;
-    genNo: string;
-    acSessionId: string;
-    acGenNo: string;
-}
+const DEFAULT_LOADING_PLACEHOLDER = '<!doctype html><style>'
+    + 'body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center}'
+    + 'rect{animation:p 1s ease-in-out infinite alternate}'
+    + 'rect:nth-child(2){animation-delay:.2s}'
+    + 'rect:nth-child(3){animation-delay:.4s}'
+    + 'rect:nth-child(4){animation-delay:.6s}'
+    + '@keyframes p{to{opacity:.3}}'
+    + '@media(prefers-reduced-motion:reduce){rect{animation:none}}'
+    + '</style><body><svg role="img" aria-label="Loading" width="76" height="56" fill="#8a8f98">'
+    + '<rect y="28" width="16" height="28" rx="3"/>'
+    + '<rect x="20" y="12" width="16" height="44" rx="3"/>'
+    + '<rect x="40" y="20" width="16" height="36" rx="3"/>'
+    + '<rect x="60" width="16" height="56" rx="3"/></svg></body>';
+
+/** The code of the Error event the answer page sends when it cannot load an answer. */
+const ANSWER_LOAD_FAILED_CODE = 'MCP_ANSWER_LOAD_FAILED';
+
+// Hiding either of these hides the Edit button on an answer
+const EDIT_ACTIONS: string[] = [Action.Edit, Action.EditVisualization];
 
 /**
  * Actions hidden by default on Answers rendered by the ThoughtSpot MCP server
@@ -49,6 +79,12 @@ interface AnswerSessionParams {
  * controls: Pin/Save/Download at the top level, Aggregate/Filter/Sort/Position in
  * the column menu, and Exclude/Only include/Drill down/Show underlying data in the
  * axis menu remain visible, while the actions below are removed.
+ *
+ * Edit is hidden here so that a ThoughtSpot release that cannot edit these
+ * answers keeps it hidden. When the host has not hidden Edit itself, the
+ * renderer also sends {@link Param.MCPAnswerEditSupported} (the host gave an
+ * element to edit in) or {@link Param.MCPAnswerEditInFrame} (it did not); a
+ * release that supports editing then shows Edit.
  *
  * This is a denylist merged into {@link Param.HideActions}; anything not listed
  * here stays visible. It is skipped when the caller supplies a `visibleActions`
@@ -77,13 +113,44 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * iframe that merges the original iframe's query parameters with the SDK
  * embed parameters.
  *
+ * An answer's session expires 8 hours after the answer is produced. The MCP
+ * server adds {@link Param.TsmcpConvId}, {@link Param.TsmcpCreatedAt} and,
+ * for answers kept in a conversation, {@link Param.TsmcpMessageId} to every `iframe_url`,
+ * so a host app can store the URL and render it again later without changes.
+ * If the user has edited the answer, the frame shows the latest edit. Once an
+ * answer is 7 hours old, the renderer regenerates it: the answer is re-run
+ * against current data, and the frame gets the stale-data notice described in
+ * `suppressStaleAnswerNotice`.
+ *
+ * From ThoughtSpot 27.3.0.cl on, the answer page regenerates an answer that is 7
+ * hours old itself, once the renderer knows the release.
+ *
  * A frame that replays a stored chat (it carries
  * {@link Param.TsmcpConversationId}) is resolved to the answer's current
- * session first. If that fails, the frame is replaced with a short text
- * notice instead of an embed; set `unresolvedAnswerNoticeText` to change it.
+ * session first.
+ *
+ * If regenerating or resolving an answer fails, the frame is replaced with a
+ * short text notice instead of an embed; set `unresolvedAnswerNoticeText` to
+ * change it. A recent answer that cannot be checked for edits is shown from its
+ * own session.
+ *
+ * With cookie-based sign-in, browsers block the calls that check and rebuild
+ * `Spotter 3 Liveboard side panel` answers. A recent one may then show without
+ * its latest edit. One that is 7 hours old shows the notice before ThoughtSpot
+ * 27.3.0.cl, and so does any in a stored chat.
+ * {@link AuthType.TrustedAuthTokenCookieless} avoids this.
+ *
+ * Until the embed is ready, each frame shows a loading placeholder, unless it
+ * already has a `srcdoc` of its own; set `loadingPlaceholderHtml` to change it.
+ *
+ * Users can edit the answers on a ThoughtSpot release that supports it. Set
+ * `answerEditContainer` to open the editor in that element of your page.
+ * Without it, the editor opens inside the answer's own frame. Hide
+ * {@link Action.Edit} to turn editing off.
  *
  * Call {@link MutationObserver.disconnect | observer.disconnect()} on the
- * returned observer to stop monitoring the DOM.
+ * returned observer to stop monitoring the DOM. This also ends an edit that
+ * is open, without saving it. Frames already rendered can still be edited.
  *
  * @param viewConfig - Optional configuration for the auto-rendered embeds.
  *   Accepts all properties from {@link AutoMCPFrameRendererViewConfig}.
@@ -109,10 +176,30 @@ export const HiddenActionItemByDefaultForMCPAnswers = [
  * [Python React Agent Simple UI](https://github.com/thoughtspot/developer-examples/tree/main/mcp/python-react-agent-simple-ui)
  */
 export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewConfig = {}) {
+    // The edit options are kept out of the embed config: it can be posted to
+    // the frame, and functions cannot be.
+    const {
+        answerEditContainer,
+        onEditStart,
+        onEditEnd,
+        ...embedViewConfig
+    } = viewConfig;
+    const editSession: EditSession = { onEditStart, onEditEnd };
+    if (answerEditContainer) {
+        editSession.editor = new AnswerEditor(embedViewConfig, editSession, answerEditContainer);
+    }
 
-    const replaceWithMCPIframe = (iframe: HTMLIFrameElement) => {
-        const autoMCPFrameRenderer = new AutoFrameRenderer(viewConfig);
-        autoMCPFrameRenderer.replaceIframe(iframe);
+    const replaceWithMCPIframe = async (iframe: HTMLIFrameElement) => {
+        // An iframe added right after its container is reported twice
+        if (framesInProgress.has(iframe)) {
+            return;
+        }
+        framesInProgress.add(iframe);
+        try {
+            await new AutoFrameRenderer(embedViewConfig, editSession).replaceIframe(iframe);
+        } finally {
+            framesInProgress.delete(iframe);
+        }
     };
 
     const observer = new MutationObserver((mutations) => {
@@ -134,164 +221,32 @@ export function startAutoMCPFrameRenderer(viewConfig: AutoMCPFrameRendererViewCo
 
     observer.observe(document.body, { childList: true, subtree: true });
 
+    // Stopping the renderer also ends an edit that is still open.
+    const disconnect = observer.disconnect.bind(observer);
+    observer.disconnect = () => {
+        disconnect();
+        editSession.editor?.close('discarded');
+    };
+
     return observer;
 }
 
 /**
- * Writes resolved session parameters into the route's hash query string,
- * preserving the route and any other hash params the source URL carried.
- *
- * @param sourceHash - The source URL's hash, with or without a leading `#`.
- *   Falls back to the conversational-answer route when empty, so a host app
- *   replaying a chat need only supply the conversation identifier.
+ * Whether the host left Edit on. With a `visibleActions` list, Edit has to be
+ * in it. Without one, Edit must not be hidden. When this is `false` the app is
+ * never told where to edit, so it keeps Edit hidden.
  */
-function buildAnswerHash(sourceHash: string, resolved: AnswerSessionParams): string {
-    const withoutHash = (sourceHash || '').replace('#', '');
-    const [route, existingQuery] = withoutHash.split('?');
-    const params = new URLSearchParams(existingQuery || '');
-    Object.entries(resolved).forEach(([key, value]) => params.set(key, value));
-    return `${route || CONV_ASSIST_ANSWER_ROUTE}?${params.toString()}`;
-}
-
-/**
- * Reads {@link Param.TsmcpAnswerIndex} as a whole, non-negative array index.
- *
- * Anything else - absent, malformed, fractional, negative - falls back to the
- * first answer rather than indexing with a value that can never match.
- */
-function answerIndexFromParam(raw: string | null): number {
-    const parsed = Number(raw);
-    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
-}
-
-/**
- * In-flight answer-id list requests, keyed by conversation-service URL.
- *
- * Replaying a stored chat mounts every one of its frames at once, and each
- * frame resolves on its own. Without this, N frames from one conversation make
- * N identical list calls. Sharing the in-flight request collapses them to one.
- *
- * Only the id list is shared, and only while its request is in flight: the
- * entry is dropped once the request settles, whether it succeeded or not. A
- * failed response is therefore never reused, and a frame mounted later always
- * reads a fresh list. The per-answer load call is never shared - it returns
- * live session state with its own expiry.
- */
-const answerIdListRequests = new Map<string, Promise<string[] | null>>();
-
-/**
- * Lists a conversation's answer ids: its non-thinking `answer` items, in
- * message order. The host app counts answers the same way, so the Nth id here
- * is the Nth stored answer.
- *
- * @param conversationUrl - The conversation's base URL on the conversation
- *   service, `{host}/conversation/v2/{encoded id}`.
- * @param conversationId - The conversation identifier, used in log messages.
- * @returns The ids, or `null` when the conversation cannot be read. Never
- *   rejects, so callers sharing the request need no error handling of their own.
- */
-async function fetchAnswerIds(conversationUrl: string, conversationId: string): Promise<string[] | null> {
-    try {
-        const messagesResponse = await tokenizedFetch(`${conversationUrl}/public`, {
-            credentials: 'include',
-            headers: { Accept: 'application/json' },
-        });
-        if (!messagesResponse.ok) {
-            logger.warn(
-                `[AutoFrameRenderer] Conversation fetch failed for ${conversationId}: ${messagesResponse.status}`,
-            );
-            return null;
-        }
-        const messagesBody = await messagesResponse.json();
-        const messages = messagesBody?.messages;
-
-        const answerIds: string[] = [];
-        for (const message of Array.isArray(messages) ? messages : []) {
-            for (const item of message?.response_items || []) {
-                if (item?.type === 'answer' && item?.is_thinking === false && item?.answer_id) {
-                    answerIds.push(item.answer_id);
-                }
-            }
-        }
-        return answerIds;
-    } catch (e) {
-        logger.warn(`[AutoFrameRenderer] Failed to list answers for ${conversationId}: ${e}`);
-        return null;
+function isEditAllowedByHost(queryParams: Record<string, unknown>): boolean {
+    const visibleActions = queryParams[Param.VisibleActions];
+    if (Array.isArray(visibleActions)) {
+        return visibleActions.some((action) => EDIT_ACTIONS.includes(action));
     }
+    return !parseHideActions(queryParams[Param.HideActions])
+        .some((action) => EDIT_ACTIONS.includes(action));
 }
 
-/**
- * The answer-id list for a conversation, joining a request already in flight
- * for it.
- *
- * @param conversationUrl - The conversation's base URL on the conversation
- *   service. Also the key requests are shared under.
- * @param conversationId - The conversation identifier, used in log messages.
- * @param stale - A request the caller already read and found too short. It is
- *   not reused; the first caller to pass it starts a new request, and the
- *   others join that one.
- * @returns The shared request: the ids, or `null` when the conversation cannot
- *   be read. Never rejects.
- */
-function getAnswerIds(
-    conversationUrl: string,
-    conversationId: string,
-    stale?: Promise<string[] | null>,
-): Promise<string[] | null> {
-    const inFlight = answerIdListRequests.get(conversationUrl);
-    if (inFlight && inFlight !== stale) {
-        return inFlight;
-    }
-    const request = fetchAnswerIds(conversationUrl, conversationId);
-    answerIdListRequests.set(conversationUrl, request);
-    const release = () => {
-        if (answerIdListRequests.get(conversationUrl) === request) {
-            answerIdListRequests.delete(conversationUrl);
-        }
-    };
-    request.then(release, release);
-    return request;
-}
-
-/**
- * Normalizes a `hideAction` value into an array of action ids. The SDK-side value
- * is already an `Action[]`; a value coming off the source iframe URL is a string
- * that may be a JSON array (`["edit","save"]`) or a comma-separated list.
- */
-function parseHideActions(value: unknown): string[] {
-    if (Array.isArray(value)) {
-        return value as string[];
-    }
-    if (typeof value !== 'string' || value === '') {
-        return [];
-    }
-    try {
-        const parsed = JSON.parse(value);
-        if (Array.isArray(parsed)) {
-            return parsed.map(String);
-        }
-    } catch (e) {
-        // Not JSON — fall back to a comma-separated list.
-    }
-    return value.split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-/**
- * Unions two `hideAction` values (SDK-computed and source-iframe) into a single
- * de-duplicated array of action ids.
- */
-function unionHideActions(sdkValue: unknown, sourceValue: unknown): string[] {
-    return Array.from(
-        new Set([...parseHideActions(sdkValue), ...parseHideActions(sourceValue)]),
-    );
-}
-
-/**
- * Nodes this renderer inserted itself, plus any iframes inside them. The
- * observer skips them so its own output can never be picked up as a new MCP
- * iframe, whatever the `src` carries.
- */
-const renderedFrames = new WeakSet<Node>();
+/** Source iframes a renderer is replacing now, so that none is replaced twice. */
+const framesInProgress = new WeakSet<HTMLIFrameElement>();
 
 function isTSMCPIframe(iframe: HTMLIFrameElement) {
     if (renderedFrames.has(iframe)) {
@@ -299,7 +254,7 @@ function isTSMCPIframe(iframe: HTMLIFrameElement) {
     }
     try {
         const url = new URL(iframe.src);
-        return url.searchParams.get(Param.Tsmcp) === 'true';
+        return readMcpParam(url, Param.Tsmcp) === 'true';
     } catch (e) {
         // The iframe src might not be a valid URL (e.g., 'about:blank').
         return false;
@@ -318,10 +273,116 @@ function isTSMCPIframe(iframe: HTMLIFrameElement) {
 class AutoFrameRenderer extends TsEmbed {
     private frameToReplace: HTMLIFrameElement;
 
-    constructor(protected viewConfig: AutoMCPFrameRendererViewConfig) {
+    /** Set while the frame shows a rebuilt answer that has not been saved since. */
+    private rebuiltFrom?: AnswerArtifactRef;
+
+    /** Set when the source iframe's own URL hides Edit. */
+    private isEditHiddenBySource = false;
+
+    constructor(
+        protected viewConfig: AutoMCPFrameRendererViewConfig,
+        private editSession?: EditSession,
+    ) {
         viewConfig.embedComponentType = 'auto-frame-renderer';
         const container = document.createElement('div');
         super(container, viewConfig);
+        this.on(EmbedEvent.Error, (payload) => this.handleAppError(payload), { start: false }, true);
+        if (editSession?.editor) {
+            this.on(EmbedEvent.Edit, (payload) => this.handleEditEvent(payload), { start: false }, true);
+        } else {
+            this.on(
+                EmbedEvent.MCPAnswerEditSaved,
+                (payload) => this.handleInFrameSave(payload),
+                { start: false },
+                true,
+            );
+        }
+    }
+
+    /**
+     * Shows the notice when the answer page could not load the answer, so a
+     * failed answer looks the same whether the page or the SDK loads it.
+     */
+    private handleAppError(payload: any): void {
+        if ((payload?.data ?? payload)?.code !== ANSWER_LOAD_FAILED_CODE || !this.iFrame?.isConnected) {
+            return;
+        }
+        this.frameToReplace = this.iFrame;
+        this.showUnresolvedAnswerNotice('The answer page could not load it');
+    }
+
+    /**
+     * Opens the host's editor when the user clicks Edit in this frame. One click
+     * fires both EditVisualization and Edit, so only Edit is handled.
+     */
+    private handleEditEvent(payload: any): void {
+        const session = this.editSession;
+        if (!session?.editor || !this.iFrame) {
+            return;
+        }
+        const ids = readEditIds(payload?.data ?? payload);
+        if (!ids) {
+            logger.warn('[AutoFrameRenderer] Edit event has no conversation or session ids; not opening the editor.');
+            return;
+        }
+        // The app names the artifact when it rebuilt the answer itself.
+        const rebuiltFrom = readArtifactRef(payload?.data ?? payload) ?? this.rebuiltFrom;
+        session.editor.open(
+            this.iFrame,
+            ids,
+            (saved) => this.showAnswerSession(saved),
+            rebuiltFrom,
+        );
+    }
+
+    /**
+     * Moves the frame's URL to the answer the user just saved inside the frame,
+     * and tells the host. Without the move, a reload would bring back the answer
+     * from before the edit.
+     */
+    private handleInFrameSave(payload: any): void {
+        const saved = readEditIds(payload?.data ?? payload);
+        if (!saved || !this.iFrame) {
+            logger.warn('[AutoFrameRenderer] The saved edit came without its ids; reloading the frame may show the answer before the edit.');
+            return;
+        }
+        const answer = readEditIds({
+            ...Object.fromEntries(getHashParams(new URL(this.iFrame.src))),
+            convId: saved.convId,
+            messageId: saved.messageId,
+        });
+        this.showAnswerSession(saved);
+        reportEditEnd(this.editSession, {
+            iframe: this.iFrame, answer, status: 'saved', editedAnswer: saved,
+        });
+    }
+
+    /**
+     * Shows a saved edit in the answer frame. Only the hash changes, so the
+     * app loads the new session without reloading the page. Does nothing once
+     * the frame has left the page.
+     */
+    private showAnswerSession(ids: AnswerEditIds): void {
+        // The save pointed the artifact at the session shown now.
+        this.rebuiltFrom = undefined;
+        if (!this.iFrame?.isConnected) {
+            return;
+        }
+        const src = this.iFrame.src;
+        const hashStart = src.indexOf('#');
+        const base = hashStart === -1 ? src : src.slice(0, hashStart);
+        const [route, query] = (hashStart === -1 ? '' : src.slice(hashStart + 1)).split('?');
+        // The AC ids belong to the old session; a save without them must not
+        // keep them.
+        const kept = new URLSearchParams(query || '');
+        kept.delete('acSessionId');
+        kept.delete('acGenNo');
+        // The answer shown now needs no check for edits by the answer page.
+        kept.delete(Param.TsmcpCreatedAt);
+        // The save raised the artifact's version; with the old one the app
+        // would refuse the next save.
+        ANSWER_ARTIFACT_PARAMS.forEach((param) => kept.delete(param));
+        this.iFrame.src = `${base}#${buildAnswerHash(`${route}?${kept}`, toEditedSessionParams(ids))}`;
     }
 
     /**
@@ -340,6 +401,9 @@ class AutoFrameRenderer extends TsEmbed {
      */
     protected getEmbedParamsObject() {
         const queryParams = super.getEmbedParamsObject();
+        // Read before the MCP denylist goes in, so only the host's own
+        // choice counts.
+        const editAllowedByHost = isEditAllowedByHost(queryParams);
         if (!queryParams[Param.VisibleActions]) {
             // `additionalFlags` can override this with a non-array value, so
             // normalize it rather than spreading it directly.
@@ -349,6 +413,14 @@ class AutoFrameRenderer extends TsEmbed {
             );
         }
         queryParams[Param.IsMcpAnswerEmbed] = true;
+        // Edit opens the editor in the host's element. Without one, it opens
+        // inside the answer frame.
+        if (editAllowedByHost && !this.isEditHiddenBySource) {
+            const editParam = this.editSession?.editor
+                ? Param.MCPAnswerEditSupported
+                : Param.MCPAnswerEditInFrame;
+            queryParams[editParam] = true;
+        }
         return queryParams;
     }
 
@@ -356,144 +428,83 @@ class AutoFrameRenderer extends TsEmbed {
      * Builds the final iframe `src` by merging the SDK embed parameters
      * with the query parameters already present on the source iframe URL.
      *
-     * The SDK markers - `tsmcp`, `tsmcpConversationId` and `tsmcpAnswerIndex`
-     * - are removed so they do not propagate to the ThoughtSpot application.
-     * For `tsmcp` this is not just cosmetic: it is also how
-     * {@link isTSMCPIframe} recognizes an iframe as one this renderer must
-     * process, so it must never survive onto an iframe this class inserts.
-     * Do not re-add it here.
+     * The markers meant for the SDK alone (`tsmcp`, `tsmcpCreatedAt` and the
+     * legacy `tsmcpConversationId` and `tsmcpAnswerIndex`) are removed so they
+     * do not propagate to the ThoughtSpot application, while `tsmcpConvId` and
+     * `tsmcpMessageId` pass through for the answer page to read. For `tsmcp`
+     * the removal is not just cosmetic: it is also how {@link isTSMCPIframe}
+     * recognizes an iframe as one this renderer must process, so it must never
+     * survive onto an iframe this class inserts. Do not re-add it here.
      *
      * @param sourceSrc - The original iframe's `src` URL string.
-     * @param resolved - Session params resolved for a replayed answer, written
-     *   into the hash route.
+     * @param resolved - Session params resolved for a replayed or regenerated
+     *   answer, written into the hash route.
+     * @param createdAt - When the answer was made. Set only to have the answer
+     *   page find the edit and regenerate the answer; the page does nothing
+     *   without it.
      * @returns The constructed URL to use for the ThoughtSpot embed iframe.
      */
-    private getMCPIframeSrc(sourceSrc: string, resolved?: AnswerSessionParams) {
+    private getMCPIframeSrc(sourceSrc: string, resolved?: ResolvedAnswer, createdAt?: string) {
         const sourceURL = new URL(sourceSrc);
-        [Param.Tsmcp, Param.TsmcpConversationId, Param.TsmcpAnswerIndex]
-            .forEach((key) => sourceURL.searchParams.delete(key));
-        const queryParams = this.getUrlQueryParamsObject();
+        stripSdkOnlyParams(sourceURL);
+        const convId = resolved ? resolved.convId : readMcpParam(sourceURL, Param.TsmcpConvId);
+        const messageId = resolved
+            ? resolved.messageId
+            : readMcpParam(sourceURL, Param.TsmcpMessageId);
+        if (resolved && (resolved.rebuiltFrom || !convId)) {
+            // The app would offer Edit on these, and then fail to save it
+            stripParams(sourceURL, [Param.TsmcpConvId]);
+        }
         const existingQueryParamsObject = Object.fromEntries(sourceURL.searchParams);
+        const sourceHideActions = parseHideActions(existingQueryParamsObject[Param.HideActions]);
+        // An Edit hide on the source iframe is the host's own choice too, so
+        // the app must not be told the host supports editing.
+        this.isEditHiddenBySource = sourceHideActions
+            .some((action) => EDIT_ACTIONS.includes(action));
+        const queryParams = this.getUrlQueryParamsObject();
 
         // Source-iframe params win over SDK params on merge. Hidden actions
         // are the exception: union them so a `hideAction` on the source iframe
         // does not clobber the SDK-computed denylist (and vice versa).
         const mergedHideActions = unionHideActions(
             queryParams[Param.HideActions],
-            existingQueryParamsObject[Param.HideActions],
+            sourceHideActions,
         );
         delete existingQueryParamsObject[Param.HideActions];
+        // Whether the host supports editing is the SDK's call alone: a source
+        // URL must never turn it on.
+        delete existingQueryParamsObject[Param.MCPAnswerEditSupported];
+        delete existingQueryParamsObject[Param.MCPAnswerEditInFrame];
 
         const mergedQueryParams = { ...queryParams, ...existingQueryParamsObject };
         if (mergedHideActions.length) {
             mergedQueryParams[Param.HideActions] = mergedHideActions;
         }
+        // The app needs the answer's ids to save an edit. Older ThoughtSpot
+        // releases read them only before the hash, newer ones only after it.
+        const convIdParam = resolved?.rebuiltFrom
+            ? Param.TsmcpRebuiltConvId
+            : Param.TsmcpConvId;
+        const answerIds: Record<string, string> = {
+            ...(convId && { [convIdParam]: convId }),
+            ...(messageId && { [Param.TsmcpMessageId]: messageId }),
+        };
+        Object.assign(mergedQueryParams, answerIds);
+        // The editor in the frame needs what the host's editor gets on its URL.
+        // Not read from the URL params: excludeConfigFromURL keeps it off them.
+        const isEditedInFrame = !!this.getEmbedParamsObject()[Param.MCPAnswerEditInFrame];
         const mergedQueryParamsString = getQueryParamString(mergedQueryParams, true);
         const queryString = mergedQueryParamsString ? `?${mergedQueryParamsString}` : '';
-        const hash = resolved
-            ? buildAnswerHash(sourceURL.hash, resolved)
+        const hash = resolved || convId
+            ? buildAnswerHash(sourceURL.hash, {
+                ...answerIds,
+                ...(createdAt && { [Param.TsmcpCreatedAt]: createdAt }),
+                ...(isEditedInFrame && toArtifactParams(resolved?.rebuiltFrom)),
+                ...resolved?.params,
+            })
             : sourceURL.hash.replace('#', '');
         const frameSrc = `${this.getEmbedBasePath(queryString)}${hash}`;
         return frameSrc;
-    }
-
-    /**
-     * Resolves the current session parameters for an answer stored only as a
-     * conversation identifier plus an ordinal position.
-     *
-     * The answer object behind `sessionId`/`genNo` expires (roughly 8 hours),
-     * so a host app replaying a stored chat cannot persist those values. It
-     * persists the conversation identifier instead, and this walks the two
-     * conversation-service APIs to rebuild them:
-     *
-     * 1. `GET {conv}/public` lists the conversation's messages; the
-     *    non-thinking `answer` items, in message order, give the answer ids.
-     *    Frames from the same conversation share one in-flight call - see
-     *    {@link getAnswerIds}.
-     * 2. `POST {conv}/message/{id}/load/public` turns the answer id at
-     *    `answerIndex` into a live session identifier, generation number and
-     *    agent-context state.
-     *
-     * @returns The resolved parameters, or `null` when resolution fails - the
-     *   caller then shows the unresolved-answer notice instead of an embed.
-     */
-    private async resolveAnswerSessionParams(
-        conversationId: string,
-        answerIndex: number,
-    ): Promise<AnswerSessionParams | null> {
-        const base = `${this.thoughtSpotHost}${CONVERSATION_SERVICE_PATH}/${encodeURIComponent(conversationId)}`;
-        try {
-            const listRequest = getAnswerIds(base, conversationId);
-            let answerIds = await listRequest;
-            if (answerIds && !answerIds[answerIndex]) {
-                // The list only grows, so a short one may predate this answer:
-                // a frame that joined a request started before it was added.
-                // Read the list once more before giving up.
-                answerIds = await getAnswerIds(base, conversationId, listRequest);
-            }
-            if (!answerIds) {
-                return null;
-            }
-
-            const answerId = answerIds[answerIndex];
-            if (!answerId) {
-                logger.warn(
-                    `[AutoFrameRenderer] No answer at index ${answerIndex} in conversation ${conversationId} (found ${answerIds.length}).`,
-                );
-                return null;
-            }
-
-            // The load handler is a POST upstream; the public REST endpoint
-            // exposed it as a GET and supplied this body on the caller's
-            // behalf.
-            const detailsResponse = await tokenizedFetch(
-                `${base}/message/${encodeURIComponent(answerId)}/load/public`,
-                {
-                    credentials: 'include',
-                    method: 'POST',
-                    headers: {
-                        Accept: 'application/json',
-                        'Content-Type': 'application/json',
-                        'x-requested-by': 'ThoughtSpot',
-                    },
-                    body: JSON.stringify({ type: 'TS_ANSWER' }),
-                },
-            );
-            if (!detailsResponse.ok) {
-                logger.warn(
-                    `[AutoFrameRenderer] Answer load failed for ${answerId}: ${detailsResponse.status}`,
-                );
-                return null;
-            }
-            const detailsBody = await detailsResponse.json();
-            const answer = detailsBody?.answer;
-            const acState = answer?.ac_state;
-            // All four are nullable in the load-answer response. A missing
-            // generation number is as unusable as a missing session id:
-            // stringifying it would put a literal "null" in the hash. Fail
-            // the resolve instead and let the caller fall back.
-            if (
-                !answer?.session_identifier
-                || !acState?.transaction_identifier
-                || !(Number.isInteger(answer.generation_number) && answer.generation_number > 0)
-                || !(Number.isInteger(acState.generation_number) && acState.generation_number > 0)
-            ) {
-                logger.warn(
-                    `[AutoFrameRenderer] Answer load returned incomplete session state for ${answerId}.`,
-                );
-                return null;
-            }
-
-            return {
-                sessionId: answer.session_identifier,
-                genNo: String(answer.generation_number),
-                acSessionId: acState.transaction_identifier,
-                acGenNo: String(acState.generation_number),
-            };
-        } catch (e) {
-            logger.warn(`[AutoFrameRenderer] Failed to resolve stored answer: ${e}`);
-            return null;
-        }
     }
 
     /**
@@ -533,39 +544,54 @@ class AutoFrameRenderer extends TsEmbed {
      */
     public async replaceIframe(iframe: HTMLIFrameElement): Promise<void> {
         this.frameToReplace = iframe;
+        // Set before any await: the browser starts loading `src` as soon as
+        // the frame is in the DOM, and that bare URL carries no authentication
+        if (!iframe.hasAttribute('srcdoc')) {
+            iframe.srcdoc = this.viewConfig.loadingPlaceholderHtml || DEFAULT_LOADING_PLACEHOLDER;
+        }
         if (this.shouldWaitForRenderPromise) {
             await this.isReadyForRenderPromise;
         }
 
-        // Only frames that ask for it take the replay path. A frame straight
-        // from the MCP server carries its own session params and no
-        // conversation id, so it renders exactly as it always has.
-        const sourceParams = new URL(iframe.src).searchParams;
-        const conversationId = sourceParams.get(Param.TsmcpConversationId);
-        let resolved: AnswerSessionParams | null = null;
-        if (conversationId) {
-            resolved = await this.resolveAnswerSessionParams(
-                conversationId,
-                answerIndexFromParam(sourceParams.get(Param.TsmcpAnswerIndex)),
-            );
-            if (!resolved) {
-                // The reason is already logged by the resolver.
-                this.handleInsertionIntoDOM(
-                    this.viewConfig.unresolvedAnswerNoticeText || UNRESOLVED_ANSWER_NOTICE,
-                );
-                this.isRendered = true;
-                return;
-            }
+        const { src } = iframe;
+        const source = parseAnswerSource(src);
+        const outcome = await resolveAnswer(this.thoughtSpotHost, source);
+        if (iframe.src !== src) {
+            // The host pointed the iframe at another answer meanwhile
+            await this.replaceIframe(iframe);
+            return;
+        }
+        if (outcome.kind === 'failed') {
+            this.showUnresolvedAnswerNotice(outcome.reason);
+            return;
         }
 
-        const src = this.getMCPIframeSrc(iframe.src, resolved ?? undefined);
-        await this.renderIFrame(src);
+        const resolved = outcome.kind === 'session' ? outcome.answer : undefined;
+        const createdAt = outcome.kind === 'url' ? outcome.createdAt : undefined;
+        this.rebuiltFrom = resolved?.rebuiltFrom;
+        await this.renderIFrame(this.getMCPIframeSrc(src, resolved, createdAt));
 
-        // Mark only answers actually re-resolved: their numbers were computed
-        // now, not when the conversation happened.
-        if (resolved && !this.viewConfig.suppressStaleAnswerNotice) {
+        // Mark only answers re-run for an old chat: their numbers were computed
+        // now, not when the conversation happened. A recent answer has its own
+        // session, or was loaded only to pick up an edit.
+        const isOld = source.kind === 'replay' || ('expired' in source && source.expired);
+        if (isOld && !this.viewConfig.suppressStaleAnswerNotice) {
             this.markAsStaleAnswer();
         }
+        this.isRendered = true;
+    }
+
+    /**
+     * Replaces the frame with a short text notice when its answer cannot be
+     * loaded.
+     *
+     * @param reason - Logged, not shown to the user.
+     */
+    private showUnresolvedAnswerNotice(reason: string): void {
+        logger.warn(`[AutoFrameRenderer] Could not load the answer: ${reason}`);
+        this.handleInsertionIntoDOM(
+            this.viewConfig.unresolvedAnswerNoticeText || UNRESOLVED_ANSWER_NOTICE,
+        );
         this.isRendered = true;
     }
 

@@ -1,6 +1,6 @@
 {
     "name": "@thoughtspot/visual-embed-sdk",
-    "version": "1.55.2",
+    "version": "1.56.0",
     "description": "ThoughtSpot Embed SDK",
     "module": "lib/src/index.js",
     "main": "dist/tsembed.js",
@@ -27,6 +27,11 @@
             "require": "./cjs/src/contracts/index.js",
             "types": "./lib/src/contracts/index.d.ts"
         },
+        "./contracts/design-system": {
+            "types": "./src/contracts/design-system/index.d.ts",
+            "import": "./src/contracts/design-system/index.mjs",
+            "require": "./src/contracts/design-system/index.cjs"
+        },
         "./lib/src/react": {
             "import": "./lib/src/react/all-types-export.js",
             "require": "./cjs/src/react/all-types-export.js",
@@ -40,6 +45,9 @@
             ],
             "contracts": [
                 "./lib/src/contracts/index.d.ts"
+            ],
+            "contracts/design-system": [
+                "./src/contracts/design-system/index.d.ts"
             ]
         }
     },

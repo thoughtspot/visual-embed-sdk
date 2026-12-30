@@ -24,7 +24,24 @@ Generated — never hand-edit: `static/typedoc/typedoc.json` (`npm run docgen`) 
 `package.json` and `src` (where it resolves `@version SDK: %NEXT_SDK_VERSION%`
 placeholders).
 
-`CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
+`index.d.ts`, `index.mjs` and `index.cjs` in `src/contracts/design-system/` are
+byte-identical copies of files built in the ThoughtSpot app repo. Never
+hand-edit them; a contract change lands there first and is copied here
+unchanged. `package.json` exports them directly from `src` as
+`@thoughtspot/visual-embed-sdk/contracts/design-system`, so the SDK build does
+not produce them. Don't re-export them from `src/contracts/index.ts`: that entry
+also loads the SDK enums, which adds about 33 kB to a customer bundle that
+imports a contract value. They keep their own version
+(`DESIGN_SYSTEM_CONTRACT_VERSION`), separate from the SDK version.
+
+`README.md` and `CHANGELOG.md` in that folder are written by hand. When a sync PR
+raises the contract version, `design-system.spec.ts` fails until the changelog has
+a `## Version N` entry. Add the entry and its table row in a separate PR to
+`main`, then re-run the sync PR's checks. Don't push to the sync branch: the next
+sync overwrites it. When a sync PR only adds to the contract, add a line under the
+current version the same way.
+
+The root `CHANGELOG.md` is **hand-maintained** — no workflow writes it, and it has drifted
 far behind `package.json`. It is excluded from review by choice, not because a
 tool owns it. The authoritative release notes live at
 developers.thoughtspot.com/docs/?pageid=whats-new.
