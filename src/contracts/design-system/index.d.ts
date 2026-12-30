@@ -134,3 +134,4 @@ export declare const THEME_VARS: readonly ["--ts-var-button-border-radius", "--t
 export declare type ThemeVar = (typeof THEME_VARS)[number];
 
 export { }
+// sync test
