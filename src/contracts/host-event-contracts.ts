@@ -28,6 +28,7 @@ import type {
     UIPassthroughRequest,
     UIPassthroughResponse,
 } from './ui-passthrough-contracts';
+import type { HeadlessVizColumn } from './embed-event-payloads';
 
 /**
  * Request for host events that MAY target a specific visualization.
@@ -480,6 +481,47 @@ export interface HeadlessDrilldownRequest extends RequiredVizRequest {
 }
 
 /**
+ * Request payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessUnderlyingDataRequest extends RequiredVizRequest {
+    /** The point clicked. */
+    clickedPoint?: HeadlessChartPoint;
+    /** Other selected points. */
+    selectedPoints?: HeadlessChartPoint[];
+}
+
+/**
+ * Response payload for {@link HostEvent.GetHeadlessUnderlyingData}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface GetHeadlessUnderlyingDataResponse {
+    vizId: string;
+    columns: HeadlessVizColumn[];
+    /** Chart SDK `QueryData[]`. */
+    queryData: unknown[];
+}
+
+/**
+ * One drill-down of a headless visualization: the column drilled into and
+ * the value it was drilled on.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessDrillStep {
+    columnName: string;
+    value: string | number | boolean | null;
+}
+
+/**
+ * Request payload for {@link HostEvent.SetHeadlessDrills}.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface SetHeadlessDrillsRequest extends RequiredVizRequest {
+    /** The drill-downs in order. Empty undoes every drill-down. */
+    path: HeadlessDrillStep[];
+}
+
+/**
  * Typed request payloads for host events that do not go through the UI
  * passthrough pipeline (`HostEvent` member → request type; `void` = no payload).
  *
@@ -591,6 +633,9 @@ export interface HostEventRequestMap {
     [HostEvent.SetVizesOnHostScreen]: SetVizesOnHostScreenRequest;
     [HostEvent.GetHeadlessDrillColumns]: RequiredVizRequest;
     [HostEvent.HeadlessDrilldown]: HeadlessDrilldownRequest;
+    [HostEvent.GetHeadlessUnderlyingData]: HeadlessUnderlyingDataRequest;
+    [HostEvent.ReloadHeadlessViz]: RequiredVizRequest;
+    [HostEvent.SetHeadlessDrills]: SetHeadlessDrillsRequest;
 
     // ==================== APPEARANCE ====================
     [HostEvent.UpdateTheme]: UpdateThemeRequest;
@@ -628,6 +673,7 @@ export type HostEventRequest<HostEventT extends HostEvent> =
 export interface HostEventResponseMap {
     [HostEvent.CreateShareableLink]: CreateShareableLinkResponse;
     [HostEvent.GetHeadlessDrillColumns]: GetHeadlessDrillColumnsResponse;
+    [HostEvent.GetHeadlessUnderlyingData]: GetHeadlessUnderlyingDataResponse;
 }
 
 /**

@@ -15,7 +15,18 @@ export {
     useSpotterAgent,
     useEmbedRef,
     useInit,
+    useHeadlessLiveboard,
+    HeadlessLiveboardProvider,
+    HeadlessViz,
 } from './index';
+
+export type {
+    Chart,
+    Menu,
+    HeadlessLiveboardHookConfig,
+    HeadlessLiveboardProviderProps,
+    HeadlessVizProps,
+} from './headless';
 
 export {
     init,
@@ -47,8 +58,21 @@ export {
     SearchBarViewConfig,
     LiveboardViewConfig,
     DataAppEmbedViewConfig,
-    HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessLiveboardConfig,
+    HeadlessState,
+    VizHandle,
+    VizError,
+    RenderVizOptions,
+    SelectedPoint,
+    VizPointEvent,
+    MenuActions,
+    DrillColumn,
+    VizStatus,
+    ChartData,
+    Column,
+    Value,
+    Row,
+    UnderlyingData,
     LiveboardOverride,
     LiveboardDataSourceOverride,
     LiveboardFilterQuery,

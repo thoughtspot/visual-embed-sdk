@@ -31,9 +31,24 @@ import {
 import { PinboardEmbed, LiveboardViewConfig, LiveboardEmbed } from './embed/liveboard';
 import {
     HeadlessLiveboardEmbed,
-    HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessLiveboardConfig,
+    HeadlessState,
+    VizHandle,
+    VizError,
+    RenderVizOptions,
+    SelectedPoint,
+    VizPointEvent,
+    MenuActions,
+    DrillColumn,
 } from './embed/headless-liveboard';
+import {
+    VizStatus,
+    ChartData,
+    Column,
+    Value,
+    Row,
+    UnderlyingData,
+} from './embed/headless-chart';
 import { SearchEmbed, SearchViewConfig } from './embed/search';
 import { SearchBarEmbed, SearchBarViewConfig } from './embed/search-bar';
 import { SpotterAgentEmbed, SpotterAgentEmbedViewConfig, BodylessConversation, BodylessConversationViewConfig} from './embed/bodyless-conversation';
@@ -264,8 +279,21 @@ export {
     PinboardEmbed,
     LiveboardEmbed,
     HeadlessLiveboardEmbed,
-    HeadlessLiveboardViewConfig,
-    HeadlessDrillDownOptions,
+    HeadlessLiveboardConfig,
+    HeadlessState,
+    VizHandle,
+    VizError,
+    RenderVizOptions,
+    SelectedPoint,
+    VizPointEvent,
+    MenuActions,
+    DrillColumn,
+    VizStatus,
+    ChartData,
+    Column,
+    Value,
+    Row,
+    UnderlyingData,
     AppEmbed,
     DataAppEmbed,
     DataAppEmbedViewConfig,

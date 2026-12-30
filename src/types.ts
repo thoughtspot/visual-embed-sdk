@@ -5075,6 +5075,21 @@ export enum EmbedEvent {
      * ```
      */
     VizesImpacted = 'VizesImpacted',
+    /**
+     * Emitted by `HeadlessLiveboardEmbed` after any change to what the user
+     * sees has been applied: filters, parameters, point filters, Include
+     * only, Exclude, drill-downs and `setState`. Sent by the SDK.
+     *
+     * Payload: `{ state: HeadlessState }`.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @example
+     * ```js
+     * liveboard.on(EmbedEvent.HeadlessStateChanged, ({ data }) => save(data.state));
+     * ```
+     */
+    HeadlessStateChanged = 'HeadlessStateChanged',
 }
 
 /**
@@ -8087,7 +8102,7 @@ export enum HostEvent {
     /**
      * Tells a `HeadlessLiveboardEmbed` which visualizations the host page is
      * showing. Only these load and reload; the others wait until they are
-     * shown. `HeadlessLiveboardEmbed.observeViz` sends this for you.
+     * shown. The SDK sends it as chart elements come on screen.
      *
      * Supported embed types: `HeadlessLiveboardEmbed`
      * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
@@ -8138,6 +8153,55 @@ export enum HostEvent {
      * ```
      */
     HeadlessDrilldown = 'HeadlessDrilldown',
+    /**
+     * Gets the rows behind a point of a `HeadlessLiveboardEmbed`
+     * visualization, as **Show underlying data** shows them, in the Chart SDK
+     * `QueryData` shape. Without points, gets the rows behind the whole
+     * visualization.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `vizId`: ID of the visualization.
+     * - `clickedPoint`: the point clicked, as `{ tuple: [{ columnId, value }] }`.
+     * - `selectedPoints`: other selected points, in the same shape.
+     * @example
+     * ```js
+     * const { columns, queryData } = await headlessLiveboard.trigger(
+     *     HostEvent.GetHeadlessUnderlyingData,
+     *     { vizId: 'viz-1', clickedPoint },
+     * );
+     * ```
+     */
+    GetHeadlessUnderlyingData = 'GetHeadlessUnderlyingData',
+    /**
+     * Fetches one visualization of a `HeadlessLiveboardEmbed` again. The new
+     * data arrives as {@link EmbedEvent.HeadlessVizData}.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - `vizId`: ID of the visualization.
+     * @example
+     * ```js
+     * headlessLiveboard.trigger(HostEvent.ReloadHeadlessViz, { vizId: 'viz-1' });
+     * ```
+     */
+    ReloadHeadlessViz = 'ReloadHeadlessViz',
+    /**
+     * Sets the drill-downs of one visualization of a `HeadlessLiveboardEmbed`.
+     * An empty `path` undoes every drill-down on it.
+     *
+     * Supported embed types: `HeadlessLiveboardEmbed`
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     * @param - Object parameter. Includes the following keys:
+     * - `vizId`: ID of the visualization.
+     * - `path`: the drill-downs in order, as `{ columnName, value }`.
+     * @example
+     * ```js
+     * headlessLiveboard.trigger(HostEvent.SetHeadlessDrills, { vizId: 'viz-1', path: [] });
+     * ```
+     */
+    SetHeadlessDrills = 'SetHeadlessDrills',
 }
 
 /**
@@ -11610,6 +11674,37 @@ export enum EmbedErrorCodes {
      * @version SDK: 1.55.2 | ThoughtSpot Cloud: 27.2.0.cl
      */
     SHAREABLE_LINK_NOT_APPLIED = 'SHAREABLE_LINK_NOT_APPLIED',
+
+    /**
+     * A visualization of a `HeadlessLiveboardEmbed` couldn't load or draw,
+     * or took too long.
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    VIZ_LOAD_FAILED = 'VIZ_LOAD_FAILED',
+
+    /**
+     * The visualization ID is not on the Liveboard.
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    VIZ_NOT_FOUND = 'VIZ_NOT_FOUND',
+
+    /**
+     * The user can't see the visualization or its data.
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    VIZ_ACCESS_DENIED = 'VIZ_ACCESS_DENIED',
+
+    /**
+     * A point action ran on a chart with no selected point.
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    NO_SELECTED_POINT = 'NO_SELECTED_POINT',
+
+    /**
+     * A `HeadlessViz` found no single headless Liveboard to use.
+     * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+     */
+    PARENT_KEY_NOT_FOUND = 'PARENT_KEY_NOT_FOUND',
 }
 
 /**

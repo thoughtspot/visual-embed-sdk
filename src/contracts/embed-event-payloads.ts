@@ -20,6 +20,7 @@ import type {
     CustomActionPayload, EmbedEvent, MessagePayload, RuntimeFilter,
 } from '../types';
 import type { SpotterUsageLimitStatus } from '../embed/conversation';
+import type { HeadlessState } from '../embed/headless-liveboard';
 import type { DataAppControl } from './host-event-contracts';
 // Type-only: AnswerService is an SDK-side enrichment (see
 // EmbedEventEnvelopeExtension). Type-only import keeps the contracts subpath
@@ -542,6 +543,13 @@ export interface HeadlessVizDataPayload extends EmbedEventPayloadBase {
     queryData: unknown[];
     /** Chart SDK `ChartModel`, when the visualization is a chart. */
     chartModel?: unknown;
+    /** URL of the Chart SDK chart that draws ThoughtSpot's chart for this viz. */
+    chartUrl?: string;
+    /**
+     * Point menu actions the user can't run on this visualization, named as
+     * in `MenuActions`.
+     */
+    disabledMenuActions?: string[];
 }
 
 /**
@@ -552,6 +560,14 @@ export interface HeadlessVizDataPayload extends EmbedEventPayloadBase {
 export interface VizesImpactedPayload extends EmbedEventPayloadBase {
     liveboardId?: string;
     vizIds: string[];
+}
+
+/**
+ * {@link EmbedEvent.HeadlessStateChanged}: what the user sees, after a change.
+ * @version SDK: 1.56.0 | ThoughtSpot Cloud: 27.3.0.cl
+ */
+export interface HeadlessStateChangedPayload {
+    state: HeadlessState;
 }
 
 // ============================================================================
@@ -668,6 +684,7 @@ export interface EmbedEventDataExtension {
     // --- Headless Liveboard ---
     [EmbedEvent.HeadlessVizData]: HeadlessVizDataPayload;
     [EmbedEvent.VizesImpacted]: VizesImpactedPayload;
+    [EmbedEvent.HeadlessStateChanged]: HeadlessStateChangedPayload;
 }
 
 // ============================================================================
