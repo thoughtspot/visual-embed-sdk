@@ -1,7 +1,12 @@
 import { startAutoMCPFrameRenderer, HiddenActionItemByDefaultForMCPAnswers } from './auto-frame-renderer';
-import { Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param } from '../types';
+import {
+    Action, AuthType, AutoMCPFrameRendererViewConfig, EmbedEvent, InterceptedApiType, Param,
+} from '../types';
 import { init } from '../index';
+import { logger } from '../utils/logger';
 import * as authInstance from '../auth';
+import * as authToken from '../authToken';
+import * as base from './base';
 import { TsEmbed } from './ts-embed';
 import { LiveboardEmbed, LiveboardViewConfig } from './liveboard';
 import {
@@ -402,6 +407,88 @@ describe('startAutoMCPFrameRenderer', () => {
         test('rendered src always contains a query string before the hash', async () => {
             const src = await captureRenderedSrc();
             expect(src).toMatch(/\?[^#]+#/);
+        });
+    });
+
+    // ─── Telling the app the host supports editing
+    // ───────────────────────────────────────────────
+
+    describe('MCP-answer edit support', () => {
+        const editSupported = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.MCPAnswerEditSupported);
+        };
+        const editInFrame = (src: string) => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return new URLSearchParams(query).get(Param.MCPAnswerEditInFrame);
+        };
+        const hideAction = (src: string): string[] => {
+            const query = src.split('#')[0].split('?')[1] ?? '';
+            return JSON.parse(new URLSearchParams(query).get('hideAction') ?? '[]');
+        };
+
+        // With an element to edit in, the editor opens in the host's page.
+        const answerEditContainer = document.createElement('div');
+
+        test('keeps Edit hidden and says the host supports editing', async () => {
+            const src = await captureRenderedSrc({ answerEditContainer });
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editSupported(src)).toBe('true');
+            expect(editInFrame(src)).toBeNull();
+        });
+
+        test('says Edit opens in the frame when the host gave no element', async () => {
+            const src = await captureRenderedSrc({});
+            expect(hideAction(src)).toContain(Action.Edit);
+            expect(editInFrame(src)).toBe('true');
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test.each([
+            ['hides Edit', { hiddenActions: [Action.Edit] }],
+            ['has an allowlist without Edit', { visibleActions: [Action.Pin] }],
+        ])('does not say so when the host %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(viewConfig as AutoMCPFrameRendererViewConfig);
+            expect(editInFrame(src)).toBeNull();
+        });
+
+        test.each([
+            ['Edit', { hiddenActions: [Action.Edit] }],
+            ['EditVisualization', { hiddenActions: [Action.EditVisualization] }],
+            ['an allowlist without Edit', { visibleActions: [Action.Pin] }],
+            ['Edit through additionalFlags', { additionalFlags: { hideAction: `${Action.Share}, ${Action.Edit}` } }],
+        ])('does not say so when the host hides %s', async (_label, viewConfig) => {
+            const src = await captureRenderedSrc(
+                { answerEditContainer, ...viewConfig } as AutoMCPFrameRendererViewConfig,
+            );
+            expect(editSupported(src)).toBeNull();
+        });
+
+        test('says so when the host allowlist includes Edit', async () => {
+            const src = await captureRenderedSrc({
+                answerEditContainer,
+                visibleActions: [Action.Edit, Action.Pin],
+            });
+            expect(editSupported(src)).toBe('true');
+        });
+
+        test('does not say so when the source iframe hides Edit', async () => {
+            let capturedSrc = '';
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async function (this: any, src: string) {
+                    capturedSrc = src;
+                });
+            const observer = startAutoMCPFrameRenderer({ answerEditContainer });
+            const iframe = document.createElement('iframe');
+            const [beforeHash, hash] = TSMCP_SRC.split('#');
+            iframe.src = `${beforeHash}&hideAction=${encodeURIComponent(JSON.stringify([Action.Edit]))}#${hash}`;
+            document.body.appendChild(iframe);
+            await new Promise((r) => setTimeout(r, 50));
+            observer.disconnect();
+
+            expect(hideAction(capturedSrc)).toContain(Action.Edit);
+            expect(editSupported(capturedSrc)).toBeNull();
         });
     });
 
@@ -910,6 +997,14 @@ describe('startAutoMCPFrameRenderer', () => {
             expect(detailsCall).toContain('/message/ans_second/load/public');
         });
 
+        test('gives the replayed answer its conversation and message ids', async () => {
+            const { renderedSrc } = await renderReplayFrame();
+            const [beforeHash] = renderedSrc.split('#');
+            const params = new URL(beforeHash).searchParams;
+            expect(params.get(Param.TsmcpConvId)).toBe(CONVERSATION_ID);
+            expect(params.get(Param.TsmcpMessageId)).toBe('ans_second');
+        });
+
         test('defaults to the conversational answer route when none is given', async () => {
             const { renderedSrc } = await renderReplayFrame();
             expect(renderedSrc).toContain('/embed/conv-assist-answer');
@@ -968,8 +1063,9 @@ describe('startAutoMCPFrameRenderer', () => {
             );
 
             expectUnresolvedNotice(renderedSrc);
-            // One conversation lookup, not one per loop turn.
-            expect(fetchMock).toHaveBeenCalledTimes(1);
+            // One conversation lookup and one agent session lookup, not
+            // one per loop turn.
+            expect(fetchMock).toHaveBeenCalledTimes(2);
         });
 
         /** Renders TSMCP_SRC with renderIFrame inserting what `build` returns. */
@@ -1331,12 +1427,771 @@ describe('startAutoMCPFrameRenderer', () => {
             });
         });
 
+        describe('agent sessions', () => {
+            const SESSION_ID = '1195820874909876224';
+            const HOUR_S = 60 * 60;
+            const agentSrc = (index: number) =>
+                `https://${thoughtSpotHost}/v2/?${Param.Tsmcp}=true`
+                + `&${Param.TsmcpConversationId}=${SESSION_ID}`
+                + `&${Param.TsmcpAnswerIndex}=${index}`;
+
+            const answerIds = (name: string, genNo: number, acGenNo: number) => ({
+                session_id: name,
+                gen_no: genNo,
+                transaction_id: `${name}-ac`,
+                generation_number: acGenNo,
+            });
+            const toolResult = (callId: string, name: string, timestamp: number) => ({
+                timestamp,
+                actions: {
+                    state_delta: {
+                        artifacts: { [`answer-${name}-1`]: { ref: answerIds(name, 1, 1) } },
+                    },
+                },
+                content: {
+                    parts: [{
+                        function_response: {
+                            id: callId,
+                            response: {
+                                content: [
+                                    { type: 'text', text: 'table' },
+                                    {
+                                        type: 'resource',
+                                        annotations: { name: 'nls_answer' },
+                                        resource: { text: JSON.stringify(answerIds(name, 1, 1)) },
+                                    },
+                                ],
+                            },
+                        },
+                    }],
+                },
+            });
+            const finalAnswer = (callId: string, timestamp: number) => ({
+                timestamp,
+                custom_metadata: { ts_inline_tool_ref: { function_call_id: callId } },
+            });
+
+            /**
+             * Three answers made: `draft` was only a thinking step, `first`
+             * and `second` were shown, and `second` was edited since.
+             */
+            function agentSession(ageHours: number, editAgeHours = ageHours) {
+                const at = Date.now() / 1000 - ageHours * HOUR_S;
+                const editedAt = Date.now() / 1000 - editAgeHours * HOUR_S;
+                return {
+                    session: {
+                        raw_events: [
+                            { timestamp: at, content: { parts: [{ text: 'question' }] } },
+                            toolResult('call-draft', 'draft', at),
+                            toolResult('call-second', 'second', at),
+                            toolResult('call-first', 'first', at),
+                            finalAnswer('call-first', at),
+                            finalAnswer('call-second', at),
+                            {
+                                timestamp: editedAt,
+                                actions: {
+                                    state_delta: {
+                                        artifacts: { 'answer-second-1': { ref: answerIds('second', 4, 2) } },
+                                    },
+                                },
+                            },
+                        ],
+                        state: {
+                            artifacts: {
+                                'answer-draft-1': { ref: answerIds('draft', 1, 1) },
+                                'answer-first-1': { ref: answerIds('first', 1, 1) },
+                                'answer-second-1': { ref: answerIds('second', 4, 2), version: 2 },
+                            } as Record<string, unknown>,
+                        },
+                    },
+                };
+            }
+
+            const RECIPE = '{"title":"Umsätze"}';
+            let remintBody: unknown;
+
+            function mockAgent(session: unknown, remint: unknown = {
+                session_id: 'reminted', gen_no: 1, ac_state: { transaction_id: 'reminted-ac', gen_no: 1 },
+            }) {
+                remintBody = undefined;
+                fetchMock.mockImplementation(async (input: any, requestInit: any) => {
+                    const url: string = typeof input === 'string' ? input : input.url;
+                    const reply = (body: unknown) => ({
+                        ok: true,
+                        status: 200,
+                        headers: new Headers({ 'Content-Type': 'application/json' }),
+                        json: async () => body,
+                        text: async () => JSON.stringify(body),
+                    } as any);
+                    if (url.includes('/agents/spotterx/sessions/')) {
+                        return reply(session);
+                    }
+                    if (url.includes('/artifacts/')) {
+                        return reply({ data: Buffer.from(RECIPE, 'utf8').toString('base64') });
+                    }
+                    if (url.endsWith('/answer/remint') && remint) {
+                        remintBody = requestInit?.body;
+                        return reply(remint);
+                    }
+                    // The conversation service does not know agent sessions.
+                    return { ok: false, status: 422, text: async () => '' } as any;
+                });
+            }
+
+            /** The rendered frame's params before and after the #. */
+            async function renderAnswer(index: number) {
+                const { renderedSrc } = await renderReplayFrame({}, agentSrc(index));
+                const [beforeHash, hash] = renderedSrc.split('#');
+                return {
+                    embed: new URL(beforeHash).searchParams,
+                    answer: Object.fromEntries(new URLSearchParams(hash.split('?')[1])),
+                };
+            }
+
+            test('shows the answer as last edited, and lets it be edited again', async () => {
+                mockAgent(agentSession(1));
+                const { embed, answer } = await renderAnswer(1);
+
+                expect(answer).toEqual({
+                    sessionId: 'second',
+                    genNo: '4',
+                    acSessionId: 'second-ac',
+                    acGenNo: '2',
+                    tsmcpConvId: SESSION_ID,
+                });
+                expect(embed.get(Param.TsmcpConvId)).toBe(SESSION_ID);
+                // Only a conversation answer has a message; with one, the app
+                // would save the edit to the wrong service.
+                expect(embed.has(Param.TsmcpMessageId)).toBe(false);
+                expect(remintBody).toBeUndefined();
+            });
+
+            test('sends a token to the agents service without credentials, which its CORS reply refuses', async () => {
+                const cachedToken = jest.spyOn(authToken, 'getCacheSSOAccessToken').mockReturnValue('token');
+                try {
+                    mockAgent(agentSession(9));
+                    const { answer } = await renderAnswer(1);
+                    expect(answer.sessionId).toBe('reminted');
+                    const agentsCalls = fetchMock.mock.calls
+                        .map(([input]: any) => input as Request)
+                        .filter(({ url }) => url.includes('/agents/v1/'));
+                    expect(agentsCalls).toHaveLength(2);
+                    agentsCalls.forEach((request) => {
+                        expect(request.headers.get('Authorization')).toBe('Bearer token');
+                        expect(request.credentials).not.toBe('include');
+                    });
+                } finally {
+                    cachedToken.mockRestore();
+                }
+            });
+
+            test('counts shown answers in the order they were shown, not thinking ones', async () => {
+                mockAgent(agentSession(1));
+                const { answer } = await renderAnswer(0);
+                expect(answer.sessionId).toBe('first');
+            });
+
+            test('rebuilds an expired answer from the recipe of its last edit', async () => {
+                mockAgent(agentSession(9));
+                const { embed, answer } = await renderAnswer(1);
+
+                expect(answer).toEqual({
+                    sessionId: 'reminted',
+                    genNo: '1',
+                    acSessionId: 'reminted-ac',
+                    acGenNo: '1',
+                    tsmcpRebuiltConvId: SESSION_ID,
+                    // For the editor inside the frame
+                    artifactId: 'answer-second-1',
+                    artifactVersion: '2',
+                });
+                expect(fetchedUrls()).toContain(
+                    `http://${thoughtSpotHost}/agents/v1/sessions/${SESSION_ID}`
+                    + '/artifacts/recipe-second-4-json?category=ASSETS',
+                );
+                expect(Buffer.from(remintBody as Uint8Array).toString('utf8')).toBe(RECIPE);
+                // Under its own param: a release that knows only the other one
+                // would offer Edit and then fail to save it.
+                expect(embed.get(Param.TsmcpRebuiltConvId)).toBe(SESSION_ID);
+                expect(embed.has(Param.TsmcpConvId)).toBe(false);
+            });
+
+            test('rebuilds an old answer that was edited lately, which does not extend its session', async () => {
+                mockAgent(agentSession(9, 1));
+                const { answer } = await renderAnswer(1);
+                expect(answer.sessionId).toBe('reminted');
+            });
+
+            test('tells the editor which artifact a rebuilt answer is saved to, until it is saved', async () => {
+                mockAgent(agentSession(9));
+                const embeds: any[] = [];
+                renderIFrameSpy.mockRestore();
+                renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                    .mockImplementation(async function (this: any, src: string) {
+                        const iframe = document.createElement('iframe');
+                        iframe.src = src;
+                        this.setIframeElement(iframe);
+                        this.handleInsertionIntoDOM(iframe);
+                        this.subscribeToMessageEvents();
+                        embeds.push({ embed: this, src });
+                    });
+                const panel = document.body.appendChild(document.createElement('div'));
+                const observer = startAutoMCPFrameRenderer({ answerEditContainer: panel });
+                const settle = () => new Promise((r) => setTimeout(r, 100));
+                const fire = (from: any, type: EmbedEvent, data: any) => {
+                    postMessageToParent(from.embed.iFrame.contentWindow, { type, data, status: 'end' });
+                    return settle();
+                };
+                const editorParams = (at: number) => Object.fromEntries(
+                    new URLSearchParams(embeds[at].src.split('#')[1].split('?')[1]),
+                );
+                try {
+                    const iframe = document.createElement('iframe');
+                    iframe.src = agentSrc(1);
+                    document.body.appendChild(iframe);
+                    await settle();
+
+                    const shown = { convId: SESSION_ID, sessionId: 'reminted', genNo: 1 };
+                    await fire(embeds[0], EmbedEvent.Edit, shown);
+                    expect(editorParams(1)).toEqual({
+                        convId: SESSION_ID,
+                        sessionId: 'reminted',
+                        genNo: '1',
+                        artifactId: 'answer-second-1',
+                        artifactVersion: '2',
+                    });
+
+                    // The save moves the artifact to this session, so the app
+                    // finds it by the session again.
+                    await fire(embeds[1], EmbedEvent.MCPAnswerEditSaved, { ...shown, genNo: 3 });
+                    await fire(embeds[0], EmbedEvent.Edit, { ...shown, genNo: 3 });
+                    expect(editorParams(2)).toEqual({
+                        convId: SESSION_ID, sessionId: 'reminted', genNo: '3',
+                    });
+                } finally {
+                    observer.disconnect();
+                    panel.remove();
+                }
+            });
+
+            test.each([
+                ['whose answer was rebuilt names the conversation apart, so releases that cannot save the edit hide Edit', 9, true],
+                ['whose answer was rebuilt drops the conversation when the session keeps no artifact', 9, false],
+                ['of a recent answer drops the conversation when the session keeps no artifact', 1, false],
+            ])('a stored URL %s', async (_label, ageHours, hasArtifact) => {
+                const session = agentSession(ageHours);
+                if (!hasArtifact) {
+                    session.session.state.artifacts = {};
+                }
+                mockAgent(session);
+                const params = `tsmcp=true&tsmcpConvId=${SESSION_ID}&tsmcpCreatedAt=${Date.now() - ageHours * HOUR_S * 1000}`;
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    `https://${thoughtSpotHost}/?${params}#/embed/conv-assist-answer?${params}`
+                    + '&sessionId=second&genNo=1&acSessionId=second-ac&acGenNo=1',
+                );
+                const url = new URL(renderedSrc);
+
+                expect(url.hash).toContain(`sessionId=${ageHours === 9 ? 'reminted' : 'second'}`);
+                expect(url.hash).not.toContain(Param.TsmcpConvId);
+                expect(url.searchParams.has(Param.TsmcpConvId)).toBe(false);
+                expect(url.searchParams.get(Param.TsmcpRebuiltConvId))
+                    .toBe(hasArtifact ? SESSION_ID : null);
+            });
+
+            test('names the artifact for the editor in the frame when the config is kept off the URL', async () => {
+                mockAgent(agentSession(9));
+                const { renderedSrc } = await renderReplayFrame(
+                    { additionalFlags: { excludeConfigFromURL: true } },
+                    agentSrc(1),
+                );
+
+                expect(new URL(renderedSrc).searchParams.has(Param.MCPAnswerEditInFrame)).toBe(false);
+                expect(renderedSrc).toContain('artifactId=answer-second-1');
+                expect(renderedSrc).toContain('artifactVersion=2');
+            });
+
+            test('shows an answer the session keeps no artifact for, without Edit', async () => {
+                const session = agentSession(1);
+                session.session.state.artifacts = {};
+                mockAgent(session);
+                const { embed, answer } = await renderAnswer(0);
+
+                expect(answer.sessionId).toBe('first');
+                expect(embed.has(Param.TsmcpConvId)).toBe(false);
+                expect(embed.has(Param.TsmcpRebuiltConvId)).toBe(false);
+            });
+
+            test('shows the notice when an expired answer cannot be rebuilt', async () => {
+                mockAgent(agentSession(9), null);
+                const { renderedSrc } = await renderReplayFrame({}, agentSrc(0));
+                expectUnresolvedNotice(renderedSrc);
+            });
+        });
+
         test('a frame without a conversation id makes no API calls and is unmarked', async () => {
             const { renderedSrc, frame } = await renderReplayFrame({}, TSMCP_SRC);
 
             expect(fetchMock).not.toHaveBeenCalled();
             expect(renderedSrc).toContain('/embed/viz/lb1');
             expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+        });
+
+        describe('MCP server answer URLs', () => {
+            const NOW = 1_764_000_000_000;
+            const HOUR_MS = 60 * 60 * 1000;
+            const ORIGINAL_HASH =
+                '#/embed/conv-assist-answer?sessionId=old-s&genNo=2&acSessionId=old-ac&acGenNo=3';
+
+            /** An `iframe_url` as the MCP server emits it, for an answer this old */
+            const mcpAnswerSrc = (ageMs: number, { messageId = 'msg-1', hash = ORIGINAL_HASH } = {}) => {
+                const params = new URLSearchParams({
+                    [Param.Tsmcp]: 'true',
+                    [Param.TsmcpConvId]: 'conv-1',
+                    ...(messageId && { [Param.TsmcpMessageId]: messageId }),
+                    [Param.TsmcpCreatedAt]: String(NOW - ageMs),
+                    keep: '1',
+                });
+                return `https://${thoughtSpotHost}/v2/?${params}${hash}`;
+            };
+
+            /**
+             * The rendered URL keeps the params the answer page reads and drops
+             * the SDK-only markers.
+             */
+            function expectAppParams(renderedSrc: string) {
+                const query = new URL(renderedSrc).searchParams;
+                expect(query.get(Param.TsmcpConvId)).toBe('conv-1');
+                expect(query.get(Param.TsmcpMessageId)).toBe('msg-1');
+                expect(query.get('keep')).toBe('1');
+                expect(query.has(Param.TsmcpCreatedAt)).toBe(false);
+                expect(query.has(Param.Tsmcp)).toBe(false);
+            }
+
+            /** Set only when the answer page is to check the answer for edits */
+            const pageCreatedAt = (src: string) => new URLSearchParams(
+                src.split('#')[1].split('?')[1],
+            ).get(Param.TsmcpCreatedAt);
+
+            beforeEach(() => {
+                jest.spyOn(Date, 'now').mockReturnValue(NOW);
+            });
+
+            afterEach(() => {
+                (Date.now as jest.Mock).mockRestore();
+            });
+
+            /** The conversation of the answer, with its message at this many versions */
+            function mockEditableConversation(versions: number) {
+                fetchMock.mockImplementation(async (input: any) => {
+                    const url = typeof input === 'string' ? input : input.url;
+                    return {
+                        ok: true,
+                        json: async () => (url.includes('/load/public') ? detailsPayload : {
+                            nodes: { messages: [{ id: 'msg-1', versions: Array(versions).fill({}) }] },
+                        }),
+                    } as any;
+                });
+            }
+
+            test('loads an iframe once when it is added right after its container', async () => {
+                const observer = startAutoMCPFrameRenderer({});
+                // The observer reports both the container and the iframe
+                const container = document.createElement('div');
+                document.body.appendChild(container);
+                const iframe = document.createElement('iframe');
+                iframe.src = mcpAnswerSrc(8 * HOUR_MS);
+                container.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                expect(fetchedUrls()).toHaveLength(1);
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(1);
+
+                // The same element can be added again once it has been replaced
+                container.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 50); });
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(2);
+                observer.disconnect();
+            });
+
+            describe('while the user is not signed in', () => {
+                let auth: jest.SpyInstance;
+                afterEach(() => auth.mockRestore());
+
+                test('waits for the sign-in before it checks an answer', async () => {
+                    let signIn: (isLoggedIn: boolean) => void;
+                    auth = jest.spyOn(base, 'getAuthPromise')
+                        .mockReturnValue(new Promise((resolve) => { signIn = resolve; }));
+                    mockEditableConversation(1);
+                    const observer = startAutoMCPFrameRenderer({});
+                    const iframe = document.createElement('iframe');
+                    iframe.src = mcpAnswerSrc(HOUR_MS);
+                    document.body.appendChild(iframe);
+                    await new Promise((resolve) => { setTimeout(resolve, 30); });
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    expect(renderIFrameSpy).not.toHaveBeenCalled();
+
+                    signIn(true);
+                    await new Promise((resolve) => { setTimeout(resolve, 30); });
+                    expect(fetchedUrls()).toEqual([`http://${thoughtSpotHost}/conversation/v2/conv-1`]);
+                    expect(renderIFrameSpy).toHaveBeenCalledWith(expect.stringContaining('sessionId=old-s'));
+                    observer.disconnect();
+                });
+
+                test.each([
+                    ['is refused', () => Promise.resolve(false)],
+                    ['fails', () => Promise.reject(new Error('No token'))],
+                ])('renders the frame, which shows the login message, when the sign-in %s', async (_label, signIn) => {
+                    auth = jest.spyOn(base, 'getAuthPromise').mockImplementation(signIn);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                });
+
+                test('renders the frame, which reports the expired login, on a 401', async () => {
+                    auth = jest.spyOn(base, 'getAuthPromise').mockResolvedValue(true);
+                    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => 'Unauthorized' } as any);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                    expect(fetchMock).toHaveBeenCalledTimes(1);
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                    // The page loads the answer after the next sign-in
+                    expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - 8 * HOUR_MS));
+                });
+            });
+
+            test('shows the answer the host moved the iframe to during the check', async () => {
+                let finishCheck: () => void;
+                fetchMock.mockImplementation(async (input: any) => {
+                    const url = typeof input === 'string' ? input : input.url;
+                    if (url.endsWith('/conv-1')) {
+                        await new Promise<void>((resolve) => { finishCheck = resolve; });
+                    }
+                    return {
+                        ok: true,
+                        json: async () => ({ nodes: { messages: [{ id: 'msg-1', versions: [{}] }] } }),
+                    } as any;
+                });
+                const observer = startAutoMCPFrameRenderer({});
+                const iframe = document.createElement('iframe');
+                iframe.src = mcpAnswerSrc(HOUR_MS);
+                document.body.appendChild(iframe);
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+
+                iframe.src = iframe.src.replace('conv-1', 'conv-2').replace('old-s', 'second-s');
+                finishCheck();
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1`,
+                    `http://${thoughtSpotHost}/conversation/v2/conv-2`,
+                ]);
+                expect(renderIFrameSpy).toHaveBeenCalledTimes(1);
+                expect(renderIFrameSpy).toHaveBeenCalledWith(expect.stringContaining('sessionId=second-s'));
+                observer.disconnect();
+            });
+
+            test('shows the edit of a recent answer, without marking it stale', async () => {
+                mockEditableConversation(2);
+
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1`,
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1/message/msg-1/load/public`,
+                ]);
+                expect(renderedSrc).toContain('sessionId=fresh-session');
+                expect(renderedSrc).not.toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+                expectAppParams(renderedSrc);
+            });
+
+            test('renders a recent answer that was not edited from its own session', async () => {
+                mockEditableConversation(1);
+
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                expect(fetchedUrls()).toEqual([`http://${thoughtSpotHost}/conversation/v2/conv-1`]);
+                expect(renderedSrc).toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBeUndefined();
+                expectAppParams(renderedSrc);
+                // Its URL has the ids only before the hash; ThoughtSpot 27.3
+                // and later read them after it
+                const { hash } = new URL(renderedSrc);
+                expect(hash).toContain('tsmcpConvId=conv-1');
+                expect(hash).toContain('tsmcpMessageId=msg-1');
+            });
+
+            test('takes over a frame with its params only after the hash', async () => {
+                const params = `tsmcp=true&tsmcpConvId=conv-1&tsmcpMessageId=msg-1&tsmcpCreatedAt=${NOW - 8 * HOUR_MS}`;
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    `https://${thoughtSpotHost}/v2/${ORIGINAL_HASH}&${params}`,
+                );
+
+                const hash = new URL(renderedSrc).hash;
+                expect(hash).toContain('sessionId=fresh-session');
+                expect(hash).toContain('tsmcpConvId=conv-1');
+                // Older ThoughtSpot releases read the ids only before the hash
+                const query = new URL(renderedSrc).searchParams;
+                expect(query.get(Param.TsmcpConvId)).toBe('conv-1');
+                expect(query.get(Param.TsmcpMessageId)).toBe('msg-1');
+                expect(hash).not.toContain('tsmcp=true');
+                expect(hash).not.toContain('tsmcpCreatedAt');
+            });
+
+            test.each([
+                ['shows the session in the URL of a recent answer', {}, HOUR_MS, true],
+                ['does so in a frame of another org', { overrideOrgId: 7 }, HOUR_MS, true],
+                ['shows the notice for an expired answer', {}, 8 * HOUR_MS, false],
+            ])('when an answer can be neither checked nor loaded, %s', async (_label, viewConfig, ageMs, isShown) => {
+                fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => 'Invalid org id.' } as any);
+                const { renderedSrc } = await renderReplayFrame(viewConfig, mcpAnswerSrc(ageMs));
+
+                if (isShown) {
+                    expect(renderedSrc).toContain('sessionId=old-s');
+                    // Left to the answer page, whose own calls may work
+                    expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - HOUR_MS));
+                } else {
+                    expectUnresolvedNotice(renderedSrc);
+                }
+            });
+
+            test('shows the notice when a recent answer is known to have an edit that does not load', async () => {
+                mockEditableConversation(2);
+                const conversation = fetchMock.getMockImplementation();
+                fetchMock.mockImplementation(async (input: any, request: any) => {
+                    const url = typeof input === 'string' ? input : input.url;
+                    return url.includes('/load/public')
+                        ? { ok: false, status: 500, text: async () => 'Server error' } as any
+                        : conversation(input, request);
+                });
+                const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                expectUnresolvedNotice(renderedSrc);
+            });
+
+            test('leaves a recent agent answer that it cannot check to the answer page', async () => {
+                fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'Server error' } as any);
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(HOUR_MS, { messageId: '' }),
+                );
+
+                expect(renderedSrc).toContain('sessionId=old-s');
+                expect(pageCreatedAt(renderedSrc)).toBe(String(NOW - HOUR_MS));
+            });
+
+            test('shows the notice for an expired agent answer that it cannot check', async () => {
+                fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'Server error' } as any);
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(8 * HOUR_MS, { messageId: '' }),
+                );
+
+                expectUnresolvedNotice(renderedSrc);
+            });
+
+            test('shows the notice for a recent agent answer whose edit is unusable', async () => {
+                fetchMock.mockResolvedValue({
+                    ok: true,
+                    json: async () => ({ session: { state: { artifacts: {
+                        'answer-old-s-2': { version: 2, ref: { session_id: 'edit-s' } },
+                    } } } }),
+                } as any);
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(HOUR_MS, { messageId: '' }),
+                );
+
+                expectUnresolvedNotice(renderedSrc);
+            });
+
+            test.each([
+                ['was not edited', HOUR_MS],
+                ['was regenerated', 8 * HOUR_MS],
+            ])('does not have the answer page check an answer that %s', async (_label, ageMs) => {
+                mockEditableConversation(1);
+                const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(ageMs));
+
+                expect(pageCreatedAt(renderedSrc)).toBeNull();
+            });
+
+            test('shows the notice for an expired answer when the load fails', async () => {
+                fetchMock.mockImplementation(async () => ({
+                    ok: false, status: 500, text: async () => 'Server error',
+                } as any));
+
+                const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                expectUnresolvedNotice(renderedSrc);
+            });
+
+            test('regenerates an answer old enough to expire and marks it stale', async () => {
+                const { renderedSrc, frame } = await renderReplayFrame({}, mcpAnswerSrc(8 * HOUR_MS));
+
+                expect(fetchedUrls()).toEqual([
+                    `http://${thoughtSpotHost}/conversation/v2/conv-1/message/msg-1/load/public`,
+                ]);
+                expect(renderedSrc).toContain('sessionId=fresh-session');
+                expect(renderedSrc).not.toContain('sessionId=old-s');
+                expect(frame.dataset.tsStaleAnswer).toBe('true');
+                expectAppParams(renderedSrc);
+            });
+
+            describe('on a release whose answer page resolves answers', () => {
+                let release: jest.SpyInstance | undefined;
+                const onRelease = (version: string) => {
+                    release = jest.spyOn(authInstance, 'getReleaseVersion').mockReturnValue(version);
+                };
+                const hashParams = (src: string) => new URLSearchParams(src.split('#')[1].split('?')[1]);
+
+                afterEach(() => release?.mockRestore());
+
+                test.each([
+                    ['a conversation answer', 'msg-1', '27.3.0.cl'],
+                    ['an agent answer', '', '27.3.0.cl-104'],
+                    ['an answer on a version without a patch number', 'msg-1', '27.3'],
+                    ['an answer on a later major release', 'msg-1', '28.0.0.cl'],
+                ])('leaves %s to the page, and still marks it stale', async (_label, messageId, version) => {
+                    onRelease(version);
+                    const { renderedSrc, frame } = await renderReplayFrame(
+                        {},
+                        mcpAnswerSrc(8 * HOUR_MS, { messageId }),
+                    );
+
+                    expect(fetchMock).not.toHaveBeenCalled();
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).toBe('old-s');
+                    // Tells the page to resolve the answer
+                    expect(params.get(Param.TsmcpCreatedAt)).toBe(String(NOW - 8 * HOUR_MS));
+                    expect(params.get(Param.TsmcpConvId)).toBe('conv-1');
+                    expect(frame.dataset.tsStaleAnswer).toBe('true');
+                });
+
+                test.each([
+                    ['an older release', '27.2.0.cl', undefined],
+                    ['a release not known yet', '', undefined],
+                    ['a release it cannot read', 'master', undefined],
+                    ['a URL that does not say when the answer was made', '27.3.0.cl', ''],
+                ])('resolves the answer itself on %s', async (_label, version, createdAt) => {
+                    onRelease(version);
+                    mockEditableConversation(2);
+                    const url = new URL(mcpAnswerSrc(HOUR_MS));
+                    if (createdAt !== undefined) {
+                        url.searchParams.delete(Param.TsmcpCreatedAt);
+                    }
+                    const { renderedSrc } = await renderReplayFrame({}, url.href);
+
+                    expect(fetchMock).toHaveBeenCalled();
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).not.toBe('old-s');
+                    expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
+                });
+
+                test.each([
+                    ['shows the notice when the page cannot load the answer', 'MCP_ANSWER_LOAD_FAILED', true],
+                    ['keeps the frame on any other error', 'OTHER', false],
+                ])('%s', async (_label, code, isReplaced) => {
+                    onRelease('27.3.0.cl');
+                    renderIFrameSpy.mockImplementation(async function (this: any, src: string) {
+                        const frame = document.createElement('iframe');
+                        frame.src = src;
+                        this.setIframeElement(frame);
+                        this.handleInsertionIntoDOM(frame);
+                        this.subscribeToMessageEvents();
+                    });
+                    const host = document.createElement('div');
+                    document.body.appendChild(host);
+                    const observer = startAutoMCPFrameRenderer({ unresolvedAnswerNoticeText: 'Not available' });
+                    const source = document.createElement('iframe');
+                    source.src = mcpAnswerSrc(8 * HOUR_MS);
+                    host.appendChild(source);
+                    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                    const frame = host.querySelector('iframe');
+                    postMessageToParent(frame.contentWindow, {
+                        type: EmbedEvent.Error,
+                        data: { errorType: 'API', message: 'Failed', code },
+                    });
+                    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+                    expect(!!host.querySelector('iframe')).toBe(!isReplaced);
+                    expect(host.textContent).toBe(isReplaced ? 'Not available' : '');
+                    observer.disconnect();
+                });
+
+                test('still checks a recent answer, which the page does not do for every user', async () => {
+                    onRelease('27.3.0.cl');
+                    mockEditableConversation(2);
+                    const { renderedSrc } = await renderReplayFrame({}, mcpAnswerSrc(HOUR_MS));
+
+                    const params = hashParams(renderedSrc);
+                    expect(params.get('sessionId')).toBe('fresh-session');
+                    expect(params.has(Param.TsmcpCreatedAt)).toBe(false);
+                });
+
+                test('still resolves a stored chat, which names an answer by its position', async () => {
+                    onRelease('27.3.0.cl');
+                    await renderReplayFrame();
+
+                    expect(fetchMock).toHaveBeenCalled();
+                });
+            });
+
+            test('shows the notice, with no API call, for an expired answer it cannot regenerate', async () => {
+                // No message id, and no session ids to name a recipe by
+                const { renderedSrc } = await renderReplayFrame(
+                    {},
+                    mcpAnswerSrc(8 * HOUR_MS, { messageId: '', hash: '#/embed/conv-assist-answer' }),
+                );
+
+                expect(fetchMock).not.toHaveBeenCalled();
+                expectUnresolvedNotice(renderedSrc);
+            });
+        });
+    });
+
+    // ─── Loading placeholder
+    // ──────────────────────────────────────
+
+    describe('loading placeholder', () => {
+        /** The source frame's `srcdoc` when the renderer starts rendering the embed */
+        async function srcdocAtRender(
+            viewConfig: AutoMCPFrameRendererViewConfig,
+            hostSrcdoc?: string,
+        ): Promise<string | null> {
+            const iframe = document.createElement('iframe');
+            iframe.src = TSMCP_SRC;
+            if (hostSrcdoc) {
+                iframe.setAttribute('srcdoc', hostSrcdoc);
+            }
+            let srcdoc: string | null = null;
+            renderIFrameSpy.mockRestore();
+            renderIFrameSpy = jest.spyOn(TsEmbed.prototype as any, 'renderIFrame')
+                .mockImplementation(async () => {
+                    srcdoc = iframe.getAttribute('srcdoc');
+                });
+
+            const observer = startAutoMCPFrameRenderer(viewConfig);
+            document.body.appendChild(iframe);
+            await new Promise((r) => setTimeout(r, 50));
+            observer.disconnect();
+            return srcdoc;
+        }
+
+        test.each([
+            ['the default placeholder', {}, undefined, expect.stringContaining('Loading')],
+            ['loadingPlaceholderHtml', { loadingPlaceholderHtml: '<p>Custom</p>' }, undefined, '<p>Custom</p>'],
+            [
+                "the host's own srcdoc, over loadingPlaceholderHtml",
+                { loadingPlaceholderHtml: '<p>Custom</p>' },
+                '<p>Host</p>',
+                '<p>Host</p>',
+            ],
+        ])('the frame shows %s until the embed renders', async (_label, viewConfig, hostSrcdoc, expected) => {
+            expect(await srcdocAtRender(viewConfig, hostSrcdoc)).toEqual(expected);
         });
     });
 });
