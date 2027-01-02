@@ -18,6 +18,9 @@ export interface ActiveImpersonation {
 
 export type ImpersonationDetails = Omit<ActiveImpersonation, 'token'>;
 
+/** The end time on the clock of this computer, which can differ from the server's. */
+type StoredImpersonation = ActiveImpersonation & { localEndTimeInMillis: number };
+
 /**
  * `stopped`: stopped by the host or by the exit button.
  * `expired`: the time limit was reached.
@@ -42,10 +45,15 @@ export const impersonationEmitter = storeValueInWindow(
 
 let endTimer: ReturnType<typeof setTimeout> | undefined;
 
-const withoutToken = ({ token, ...details }: ActiveImpersonation): ImpersonationDetails => details;
+const withoutToken = (active: ActiveImpersonation): ImpersonationDetails => ({
+    targetUserIdentifier: active.targetUserIdentifier,
+    targetUserName: active.targetUserName,
+    sessionStartTimeInMillis: active.sessionStartTimeInMillis,
+    sessionEndTimeInMillis: active.sessionEndTimeInMillis,
+});
 
-const clearImpersonation = (): ActiveImpersonation | null => {
-    const active = getValueFromWindow<ActiveImpersonation | null>(impersonationKey) ?? null;
+const clearImpersonation = (): StoredImpersonation | null => {
+    const active = getValueFromWindow<StoredImpersonation | null>(impersonationKey) ?? null;
     clearTimeout(endTimer);
     storeValueInWindow(impersonationKey, null);
     return active;
@@ -74,9 +82,9 @@ export const resetImpersonation = (): void => {
  * timer does not run while the computer sleeps.
  */
 export const getActiveImpersonation = (): ActiveImpersonation | null => {
-    const active = getValueFromWindow<ActiveImpersonation | null>(impersonationKey);
+    const active = getValueFromWindow<StoredImpersonation | null>(impersonationKey);
     if (!active) return null;
-    if (Date.now() >= active.sessionEndTimeInMillis) {
+    if (Date.now() >= active.localEndTimeInMillis) {
         endImpersonation('expired');
         return null;
     }
@@ -86,15 +94,23 @@ export const getActiveImpersonation = (): ActiveImpersonation | null => {
 /**
  * Starts using the impersonation token for every embed in this page.
  * @param impersonation
+ * @param startedAtMillis when the start was asked for, on the clock of this computer.
  */
-export const beginImpersonation = (impersonation: ActiveImpersonation): ImpersonationDetails => {
+export const beginImpersonation = (
+    impersonation: ActiveImpersonation,
+    startedAtMillis = Date.now(),
+): ImpersonationDetails => {
     clearImpersonation();
-    storeValueInWindow(impersonationKey, impersonation);
+    // Only the length comes from the server: its clock can differ.
+    const lengthInMillis = impersonation.sessionEndTimeInMillis
+        - impersonation.sessionStartTimeInMillis;
+    const localEndTimeInMillis = lengthInMillis > 0
+        ? startedAtMillis + lengthInMillis
+        : impersonation.sessionEndTimeInMillis;
+    const stored: StoredImpersonation = { ...impersonation, localEndTimeInMillis };
+    storeValueInWindow(impersonationKey, stored);
     // Checks the time again, so a timer left in another copy of this file is harmless.
-    endTimer = setTimeout(
-        getActiveImpersonation,
-        impersonation.sessionEndTimeInMillis - Date.now(),
-    );
+    endTimer = setTimeout(getActiveImpersonation, localEndTimeInMillis - Date.now());
     const details = withoutToken(impersonation);
     impersonationEmitter.emit('started', details);
     return details;

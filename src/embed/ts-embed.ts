@@ -938,8 +938,10 @@ export class TsEmbed {
                     type: EmbedEvent.AuthExpire,
                     data: { authToken: impersonation.token },
                 });
-            } else if (!isStoppingImpersonation) {
-                endImpersonation('revoked');
+            } else {
+                // Also during a stop: the app waits for this answer before it
+                // answers the stop.
+                endImpersonation(isStoppingImpersonation ? 'stopped' : 'revoked');
             }
             return;
         }
@@ -1019,6 +1021,7 @@ export class TsEmbed {
         if (getActiveImpersonation()) {
             throw new Error(ERROR_MESSAGE.IMPERSONATION_ALREADY_ACTIVE);
         }
+        const startedAtMillis = Date.now();
         const response: any = await this.hostEventClient.triggerHostEvent(
             HostEvent.StartImpersonation,
             { userIdentifier: data.userIdentifier } as any,
@@ -1035,7 +1038,7 @@ export class TsEmbed {
             targetUserName: details.targetUserName,
             sessionStartTimeInMillis: details.sessionStartTimeInMillis,
             sessionEndTimeInMillis: details.sessionEndTimeInMillis,
-        });
+        }, startedAtMillis);
     }
 
     /**
@@ -1063,7 +1066,12 @@ export class TsEmbed {
         }
     }
 
-    private exitImpersonation = async () => {
+    private exitImpersonation = async (payload?: MessagePayload) => {
+        if (payload?.data?.stopped) {
+            // The app already stopped it on the server.
+            endImpersonation('stopped');
+            return;
+        }
         try {
             await this.stopImpersonation();
         } catch (e) {

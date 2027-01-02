@@ -19,13 +19,13 @@ const flush = async () => {
     }
 };
 
-const startReply = (endMs = Date.now() + HOUR_MS) => ({
+const startReply = (lengthMs = HOUR_MS, serverNowMs = Date.now()) => ({
     data: {
         impersonationToken: 'act-as-token',
         targetUserIdentifier: 'user-guid',
         targetUserName: 'jane',
-        sessionStartTimeInMillis: endMs - HOUR_MS,
-        sessionEndTimeInMillis: endMs,
+        sessionStartTimeInMillis: serverNowMs,
+        sessionEndTimeInMillis: serverNowMs + lengthMs,
     },
 });
 
@@ -144,17 +144,66 @@ describe('Impersonation for cookieless embeds', () => {
     test('the time limit ends it, with the timer or without it', async () => {
         await setup();
         jest.useFakeTimers();
-        send.mockResolvedValue(startReply(Date.now() + 1000));
+        send.mockResolvedValue(startReply(1000));
         await start();
         jest.advanceTimersByTime(1001);
         expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['expired']);
 
-        send.mockResolvedValue(startReply(Date.now() + 1000));
+        send.mockResolvedValue(startReply(1000));
         await start();
         // The computer slept: the clock moved, the timer did not run.
         jest.setSystemTime(Date.now() + 5000);
         expect(getActiveImpersonation()).toBeNull();
         expect(ended).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+        ['ahead of', 2 * HOUR_MS],
+        ['behind', -2 * HOUR_MS],
+    ])('a server clock %s this computer does not change the length', async (_name, skewMs) => {
+        await setup();
+        jest.useFakeTimers();
+        send.mockResolvedValue(startReply(1000, Date.now() + skewMs));
+        await start();
+        jest.advanceTimersByTime(999);
+        expect(getActiveImpersonation()).not.toBeNull();
+        jest.advanceTimersByTime(2);
+        expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['expired']);
+        // The host still gets the times of the server, and nothing internal.
+        expect(Object.keys(started.mock.calls[0][0].data).sort()).toEqual([
+            'sessionEndTimeInMillis', 'sessionStartTimeInMillis',
+            'targetUserIdentifier', 'targetUserName',
+        ]);
+    });
+
+    test('a token refused during a stop ends it at once, as stopped', async () => {
+        await setup();
+        await start();
+        let answerStop: (reply: any) => void;
+        send.mockReturnValue(new Promise((resolve) => { answerStop = resolve; }));
+        const stop = embed.trigger(HostEvent.StopImpersonation);
+        fetchMock.mockResolvedValue({ ok: false, status: 401 });
+
+        await (embed as any).updateAuthToken({}, jest.fn());
+
+        expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['stopped']);
+        answerStop({});
+        await stop;
+        expect(ended).toHaveBeenCalledTimes(1);
+    });
+
+    test('the exit button does not stop again what the app already stopped', async () => {
+        await setup();
+        await start();
+        send.mockClear();
+        postMessageToParent(getIFrameEl().contentWindow, {
+            type: EmbedEvent.ExitImpersonation,
+            data: { stopped: true },
+        });
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        await flush();
+        expect(send).not.toHaveBeenCalled();
+        expect(ended.mock.calls.map(([e]) => e.data.reason)).toEqual(['stopped']);
     });
 
     test('AuthExpire keeps a valid token and ends a revoked one', async () => {

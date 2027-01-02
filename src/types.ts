@@ -5056,7 +5056,8 @@ export enum EmbedEvent {
     ImpersonationEnded = 'ImpersonationEnded',
     /**
      * Internal event the ThoughtSpot app sends when the user clicks the exit button of
-     * the impersonation indicator.
+     * the impersonation indicator. `data.stopped` is true when the app already stopped
+     * the impersonation on the server.
      * @hidden
      */
     ExitImpersonation = 'ExitImpersonation',
