@@ -5206,6 +5206,27 @@ export enum EmbedEvent {
      * ```
      */
     TileError = 'TileError',
+    /**
+     * Emitted when impersonation of a user starts. The embed reloads as that user.
+     * `data` has `targetUserIdentifier`, `targetUserName`,
+     * `sessionStartTimeInMillis` and `sessionEndTimeInMillis`.
+     * @hidden
+     */
+    ImpersonationStarted = 'ImpersonationStarted',
+    /**
+     * Emitted when impersonation ends. The embed reloads as the admin. `data` has the
+     * same fields as {@link EmbedEvent.ImpersonationStarted}, and a `reason`:
+     * `stopped`, `expired` or `revoked`.
+     * @hidden
+     */
+    ImpersonationEnded = 'ImpersonationEnded',
+    /**
+     * Internal event the ThoughtSpot app sends when the user clicks the exit button of
+     * the impersonation indicator. `data.stopped` is true when the app already stopped
+     * the impersonation on the server.
+     * @hidden
+     */
+    ExitImpersonation = 'ExitImpersonation',
 }
 
 /**
@@ -8215,6 +8236,20 @@ export enum HostEvent {
      * ```
      */
     UpdateDataAppName = 'UpdateDataAppName',
+    /**
+     * Starts impersonation of a user. Only for `AuthType.TrustedAuthTokenCookieless`.
+     * Resolves with the impersonation details, and rejects when ThoughtSpot refuses.
+     * Payload: {@link ImpersonationRequest}.
+     * @hidden
+     */
+    StartImpersonation = 'StartImpersonation',
+    /**
+     * Stops the active impersonation. Pass `userIdentifier` only to end an
+     * impersonation that this page did not start, for example after a page refresh.
+     * Payload: {@link ImpersonationRequest}.
+     * @hidden
+     */
+    StopImpersonation = 'StopImpersonation',
 }
 
 /**

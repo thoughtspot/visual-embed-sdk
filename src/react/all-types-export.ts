@@ -82,6 +82,7 @@ export {
     RequiredVizRequest,
     ConversationScopedRequest,
     SpotterRefreshUsageLimitRequest,
+    ImpersonationRequest,
     OpenFilterRequest,
     OpenFilterLiveboardRequest,
     OpenFilterSpotterRequest,

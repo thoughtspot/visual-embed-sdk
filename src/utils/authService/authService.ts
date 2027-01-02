@@ -55,6 +55,31 @@ export async function verifyTokenService(
 }
 
 /**
+ * Returns true only when ThoughtSpot refuses the token. A network or server error
+ * is not a refusal, so it returns false.
+ * @param thoughtSpotHost : ThoughtSpot host to check the token against.
+ * @param authToken : Auth token to check.
+ */
+export async function isTokenRefusedService(
+    thoughtSpotHost: string,
+    authToken: string,
+): Promise<boolean> {
+    try {
+        const res = await fetch(`${thoughtSpotHost}${EndPoints.IS_ACTIVE}`, {
+            headers: {
+                Authorization: `Bearer ${authToken}`,
+                'x-requested-by': 'ThoughtSpot',
+            },
+            credentials: 'omit',
+        });
+        return res.status === 401;
+    } catch (e) {
+        logger.warn(`Token check failed : ${e.message}`);
+        return false;
+    }
+}
+
+/**
  *
  * @param authEndpoint
  */

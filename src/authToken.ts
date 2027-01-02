@@ -1,4 +1,5 @@
 import { ERROR_MESSAGE } from './errors';
+import { getActiveImpersonation } from './impersonation';
 import { EmbedConfig } from './types';
 import { getValueFromWindow, storeValueInWindow, formatTemplate } from './utils';
 import { fetchAuthTokenService, verifyTokenService } from './utils/authService/authService';
@@ -23,6 +24,11 @@ export const storeSSOAccessTokenInCache = (token: string | null): void => {
  * @param embedConfig
  */
 export async function getAuthenticationToken(embedConfig: EmbedConfig, skipvalidation: boolean = false): Promise<string> {
+    // While impersonating, every caller gets the impersonation token, also on a
+    // forced refresh: the host's token would silently switch back to the admin.
+    const impersonation = getActiveImpersonation();
+    if (impersonation) return impersonation.token;
+
     const cachedAuthToken = getCacheAuthToken();
     // Since we don't have token validation enabled , we cannot tell if the
     // cached token is valid or not. So we will always fetch a new token.

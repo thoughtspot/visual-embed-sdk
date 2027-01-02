@@ -1,4 +1,5 @@
 import { getEmbedConfig } from '../embed/embedConfig';
+import { impersonationEmitter } from '../impersonation';
 import { fetchSessionInfoService, fetchPreauthInfoService } from './authService';
 
 export type SessionInfo = {
@@ -173,3 +174,12 @@ export function resetCachedSessionInfo(): void {
 export function resetCachedPreauthInfo(): void {
     preauthInfo = null;
 }
+
+// Both caches hold details of the logged-in user. Registered at import, so this runs
+// before the embeds reload.
+const resetCachedInfo = () => {
+    resetCachedSessionInfo();
+    resetCachedPreauthInfo();
+};
+impersonationEmitter.on('started', resetCachedInfo);
+impersonationEmitter.on('ended', resetCachedInfo);

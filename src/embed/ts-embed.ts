@@ -32,6 +32,16 @@ import {
 } from '../utils/transport/iframe-transport';
 import { logger } from '../utils/logger';
 import { getAuthenticationToken } from '../authToken';
+import {
+    beginImpersonation,
+    endImpersonation,
+    getActiveImpersonation,
+    ImpersonationDetails,
+    ImpersonationEndReason,
+    impersonationEmitter,
+} from '../impersonation';
+import { isTokenRefusedService } from '../utils/authService/authService';
+import { reload } from '../utils/processTrigger';
 import { AnswerService } from '../utils/graphql/answerService/answerService';
 import {
     getEncodedQueryParamsString,
@@ -114,6 +124,11 @@ import {
     processApiInterceptResponse,
     processLegacyInterceptResponse,
 } from '../api-intercept';
+
+/** Longer than the delay inside `reload`, which sets the iframe source twice. */
+const IMPERSONATION_RELOAD_GUARD_MS = 200;
+const reloadingIframes = new WeakSet<HTMLIFrameElement>();
+let isStoppingImpersonation = false;
 
 /**
  * Global prefix for all ThoughtSpot postHash Params.
@@ -663,6 +678,8 @@ export class TsEmbed {
         window.addEventListener('message', this.messageEventListener);
 
         this.subscribedListeners.message = this.messageEventListener;
+        impersonationEmitter.on('started', this.onImpersonationStarted);
+        impersonationEmitter.on('ended', this.onImpersonationEnded);
     }
 
     /**
@@ -689,7 +706,13 @@ export class TsEmbed {
         }
     }
 
+    private unsubscribeToImpersonationEvents() {
+        impersonationEmitter.off('started', this.onImpersonationStarted);
+        impersonationEmitter.off('ended', this.onImpersonationEnded);
+    }
+
     private unsubscribeToMessageEvents() {
+        this.unsubscribeToImpersonationEvents();
         if (this.subscribedListeners.message) {
             window.removeEventListener('message', this.subscribedListeners.message);
             delete this.subscribedListeners.message;
@@ -697,6 +720,7 @@ export class TsEmbed {
     }
 
     private unsubscribeToEvents() {
+        this.unsubscribeToImpersonationEvents();
         Object.keys(this.subscribedListeners).forEach((key) => {
             window.removeEventListener(key, this.subscribedListeners[key]);
         });
@@ -905,6 +929,23 @@ export class TsEmbed {
         // false
         const autoLogin = autoLoginConfig ?? authType === AuthType.TrustedAuthTokenCookieless;
 
+        const impersonation = getActiveImpersonation();
+        if (impersonation) {
+            // The app also asks after a 5xx. End only when the token is refused, or
+            // the page returns to the admin while the server still impersonates.
+            if (!(await isTokenRefusedService(this.thoughtSpotHost, impersonation.token))) {
+                responder({
+                    type: EmbedEvent.AuthExpire,
+                    data: { authToken: impersonation.token },
+                });
+            } else {
+                // Also during a stop: the app waits for this answer before it
+                // answers the stop.
+                endImpersonation(isStoppingImpersonation ? 'stopped' : 'revoked');
+            }
+            return;
+        }
+
         try {
             await this.refreshAuthTokenForCookieless(responder, EmbedEvent.AuthExpire, false);
         } catch (e) {
@@ -942,6 +983,102 @@ export class TsEmbed {
         notifyAuthFailure(AuthFailureType.IDLE_SESSION_TIMEOUT);
     };
 
+    private onImpersonationStarted = (details: ImpersonationDetails) => {
+        this.executeCallbacks(EmbedEvent.ImpersonationStarted, { data: details });
+        this.reloadForImpersonation();
+    };
+
+    private onImpersonationEnded = (
+        details: ImpersonationDetails & { reason: ImpersonationEndReason },
+    ) => {
+        this.executeCallbacks(EmbedEvent.ImpersonationEnded, { data: details });
+        this.reloadForImpersonation();
+    };
+
+    /**
+     * Reloads the iframe so the app starts again as the new user. A pre-rendered
+     * iframe can belong to two embed objects, but must reload only once.
+     */
+    private reloadForImpersonation() {
+        const iFrame = this.iFrame;
+        if (!iFrame || reloadingIframes.has(iFrame)) return;
+        reloadingIframes.add(iFrame);
+        reload(iFrame);
+        setTimeout(() => reloadingIframes.delete(iFrame), IMPERSONATION_RELOAD_GUARD_MS);
+    }
+
+    /**
+     * Starts impersonation through the app, then switches every embed to the token.
+     * @param data
+     */
+    private async startImpersonation(data: any): Promise<ImpersonationDetails> {
+        if (this.embedConfig.authType !== AuthType.TrustedAuthTokenCookieless) {
+            throw new Error(ERROR_MESSAGE.IMPERSONATION_AUTH_TYPE);
+        }
+        if (!data?.userIdentifier) {
+            throw new Error(ERROR_MESSAGE.IMPERSONATION_USER_REQUIRED);
+        }
+        if (getActiveImpersonation()) {
+            throw new Error(ERROR_MESSAGE.IMPERSONATION_ALREADY_ACTIVE);
+        }
+        const startedAtMillis = Date.now();
+        const response: any = await this.hostEventClient.triggerHostEvent(
+            HostEvent.StartImpersonation,
+            { userIdentifier: data.userIdentifier } as any,
+        );
+        // The transport resolves with an Error when the app does not answer.
+        if (response instanceof Error) throw response;
+        const { impersonationToken, ...details } = response?.data ?? {};
+        if (!impersonationToken) {
+            throw new Error(ERROR_MESSAGE.IMPERSONATION_NO_TOKEN);
+        }
+        return beginImpersonation({
+            token: impersonationToken,
+            targetUserIdentifier: details.targetUserIdentifier,
+            targetUserName: details.targetUserName,
+            sessionStartTimeInMillis: details.sessionStartTimeInMillis,
+            sessionEndTimeInMillis: details.sessionEndTimeInMillis,
+        }, startedAtMillis);
+    }
+
+    /**
+     * Stops the impersonation of this page, or, as the admin, one that this page no
+     * longer holds the token of (for example after a browser refresh).
+     * @param data
+     */
+    private async stopImpersonation(data?: any): Promise<void> {
+        const userIdentifier =
+            getActiveImpersonation()?.targetUserIdentifier ?? data?.userIdentifier;
+        if (!userIdentifier) {
+            throw new Error(ERROR_MESSAGE.IMPERSONATION_USER_REQUIRED);
+        }
+        isStoppingImpersonation = true;
+        try {
+            const response: any = await this.hostEventClient.triggerHostEvent(
+                HostEvent.StopImpersonation,
+                { userIdentifier } as any,
+            );
+            if (response instanceof Error) throw response;
+        } finally {
+            isStoppingImpersonation = false;
+            // Go back to the admin even if the call failed.
+            endImpersonation('stopped');
+        }
+    }
+
+    private exitImpersonation = async (payload?: MessagePayload) => {
+        if (payload?.data?.stopped) {
+            // The app already stopped it on the server.
+            endImpersonation('stopped');
+            return;
+        }
+        try {
+            await this.stopImpersonation();
+        } catch (e) {
+            logger.error(`Stop impersonation failed, Error : ${e?.message ?? e}`);
+        }
+    };
+
     /**
      * Register APP_INIT event and sendback init payload
      */
@@ -960,6 +1097,7 @@ export class TsEmbed {
         const authInitHandler = this.createEmbedContainerHandler(EmbedEvent.AuthInit);
         this.on(EmbedEvent.AuthInit, authInitHandler, { start: false }, true);
         this.on(EmbedEvent.RefreshAuthToken, this.tokenRefresh, { start: false }, true);
+        this.on(EmbedEvent.ExitImpersonation, this.exitImpersonation, { start: false }, true);
     };
 
     /**
@@ -1782,6 +1920,13 @@ export class TsEmbed {
                 `Cannot trigger ${messageType} - iframe not available (likely due to auth failure)`,
             );
             return null;
+        }
+
+        if (messageType === HostEvent.StartImpersonation) {
+            return this.startImpersonation(data) as any;
+        }
+        if (messageType === HostEvent.StopImpersonation) {
+            return this.stopImpersonation(data) as any;
         }
 
         // send an empty object, this is needed for liveboard default handlers
